@@ -27,6 +27,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, lstat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -47,8 +48,20 @@ const MAX_LIST_ENTRIES = 500
 const MAX_TEXT_BYTES = 1024 * 1024
 /** Largest image the preview inlines (base64 data URL). */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-/** Request body cap for this route: a full editor save plus JSON overhead. */
-const MAX_WORKBENCH_BODY_BYTES = 3 * 1024 * 1024
+/** Largest upload (decoded bytes). */
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+/** Largest download (streamed raw). */
+const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
+/** Request body cap for this route: a base64 upload of {@link MAX_UPLOAD_BYTES} plus JSON overhead. */
+const MAX_WORKBENCH_BODY_BYTES = 30 * 1024 * 1024
+
+/** Name search bounds: breadth-first, shallow-first, time- and volume-capped. */
+const SEARCH_MAX_DEPTH = 8
+const SEARCH_MAX_VISITED = 20_000
+const SEARCH_MAX_RESULTS = 100
+const SEARCH_TIME_BUDGET_MS = 2_000
+/** Directories a name search never descends into (dependency/VCS noise). */
+const SEARCH_SKIP_DIRS = new Set(['.git', 'node_modules', '.pnpm'])
 
 /** Image extensions the panel previews inline. */
 const IMAGE_MIME: Record<string, string> = {
@@ -66,6 +79,17 @@ export interface WorkbenchEntry {
   symlink: boolean
   /** Symlink whose target is missing or unreadable. */
   broken: boolean
+  /** File byte size (absent on directories and broken links). */
+  size?: number
+  /** Modification time, unix ms (absent when stat failed). */
+  mtime?: number
+}
+
+/** One name-search hit. */
+export interface WorkbenchHit {
+  /** Workspace-relative path. */
+  rel: string
+  dir: boolean
 }
 
 /**
@@ -97,7 +121,11 @@ export function resolveRelPath(root: string, rel: unknown): string {
   return target
 }
 
-/** List one directory level: dirs first, case-insensitive, capped. */
+/**
+ * List one directory level: dirs first, case-insensitive, capped. Every row is
+ * stat'ed once (bounded concurrency) for size/mtime; the same stat resolves a
+ * symlink's TARGET kind, and its failure marks the link broken.
+ */
 async function listLevel(path: string): Promise<{ entries: WorkbenchEntry[]; truncated: boolean }> {
   const dirents = await readdir(path, { withFileTypes: true })
   const rows: WorkbenchEntry[] = []
@@ -112,19 +140,56 @@ async function listLevel(path: string): Promise<{ entries: WorkbenchEntry[]; tru
       broken: false,
     })
   }
-  // Symlink rows expose their TARGET kind (a dir link expands like a dir);
-  // links are rare, so a sequential probe is fine at this level cap.
-  for (const row of rows) {
-    if (!row.symlink) continue
-    try {
-      row.dir = (await stat(join(path, row.name))).isDirectory()
-    } catch {
-      row.broken = true
-      row.dir = false
-    }
+  for (let at = 0; at < rows.length; at += 64) {
+    await Promise.all(rows.slice(at, at + 64).map(async (row) => {
+      try {
+        const info = await stat(join(path, row.name))
+        row.dir = info.isDirectory()
+        row.mtime = Math.round(info.mtimeMs)
+        if (!row.dir) row.size = info.size
+      } catch {
+        if (row.symlink) { row.broken = true; row.dir = false }
+      }
+    }))
   }
   rows.sort((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })))
   return { entries: rows, truncated }
+}
+
+/**
+ * Breadth-first name search under the workspace root: shallow hits first,
+ * `.git`/`node_modules` and symlinked directories never entered, bounded by
+ * depth, visit count, result count, and wall-clock.
+ */
+async function searchNames(root: string, query: string): Promise<{ results: WorkbenchHit[]; truncated: boolean }> {
+  const needle = query.toLowerCase()
+  const results: WorkbenchHit[] = []
+  const queue: string[] = ['']
+  const deadline = Date.now() + SEARCH_TIME_BUDGET_MS
+  let visited = 0
+  let truncated = false
+  while (queue.length > 0) {
+    const rel = queue.shift() as string
+    if (Date.now() > deadline || visited >= SEARCH_MAX_VISITED) { truncated = true; break }
+    let dirents
+    try {
+      dirents = await readdir(rel === '' ? root : join(root, rel), { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const dirent of dirents) {
+      visited++
+      const childRel = rel === '' ? dirent.name : `${rel}/${dirent.name}`
+      const isDir = dirent.isDirectory() && !dirent.isSymbolicLink()
+      if (dirent.name.toLowerCase().includes(needle)) {
+        results.push({ rel: childRel, dir: isDir })
+        if (results.length >= SEARCH_MAX_RESULTS) return { results, truncated: true }
+      }
+      if (isDir && !SEARCH_SKIP_DIRS.has(dirent.name)
+        && childRel.split('/').length < SEARCH_MAX_DEPTH) queue.push(childRel)
+    }
+  }
+  return { results, truncated }
 }
 
 /**
@@ -158,10 +223,8 @@ async function readEntry(path: string): Promise<
   }
 }
 
-/** Atomic save: write a unique temp sibling, then rename over the target. */
-async function writeEntry(path: string, content: string): Promise<{ size: number }> {
-  const bytes = Buffer.from(content, 'utf8')
-  if (bytes.length > MAX_TEXT_BYTES) throw new Error(`文件超过 ${String(MAX_TEXT_BYTES / 1024)}KB 上限`)
+/** Atomic write: a unique temp sibling receives the bytes, then renames over the target. */
+async function writeBytes(path: string, bytes: Buffer): Promise<{ size: number }> {
   const tmp = join(dirname(path), `.${basename(path)}.yp-save-${randomUUID()}.tmp`)
   try {
     await writeFile(tmp, bytes, { flag: 'wx' })
@@ -171,6 +234,13 @@ async function writeEntry(path: string, content: string): Promise<{ size: number
     throw err
   }
   return { size: bytes.length }
+}
+
+/** Atomic editor save (UTF-8, size-capped). */
+async function writeEntry(path: string, content: string): Promise<{ size: number }> {
+  const bytes = Buffer.from(content, 'utf8')
+  if (bytes.length > MAX_TEXT_BYTES) throw new Error(`文件超过 ${String(MAX_TEXT_BYTES / 1024)}KB 上限`)
+  return writeBytes(path, bytes)
 }
 
 /**
@@ -195,7 +265,8 @@ async function handleWorkbenchRoute(
   }
   try {
     const body = JSON.parse(await readBody(req, MAX_WORKBENCH_BODY_BYTES)) as {
-      op?: unknown; sessionId?: unknown; rel?: unknown; to?: unknown; content?: unknown; dir?: unknown; recursive?: unknown
+      op?: unknown; sessionId?: unknown; rel?: unknown; to?: unknown; content?: unknown; dir?: unknown
+      recursive?: unknown; q?: unknown; dataB64?: unknown; overwrite?: unknown
     }
     if (typeof body.sessionId !== 'string' || body.sessionId.length === 0 || body.sessionId.length > 200) {
       respondJson(res, 400, { error: 'sessionId 缺失' })
@@ -210,11 +281,55 @@ async function handleWorkbenchRoute(
     if (body.op === 'list') {
       const path = resolveRelPath(root, body.rel ?? '')
       const level = await listLevel(path)
-      respondJson(res, 200, { root: true, name: basename(root), ...level })
+      // rootPath feeds the client's 复制绝对路径 action — the requester is the
+      // workspace's owner behind the trust tiers, not an anonymous reader.
+      respondJson(res, 200, { root: true, name: basename(root), rootPath: root, ...level })
       return
     }
     if (body.op === 'read') {
       respondJson(res, 200, await readEntry(resolveRelPath(root, body.rel)))
+      return
+    }
+    if (body.op === 'search' && typeof body.q === 'string') {
+      const query = body.q.trim()
+      if (query.length < 1 || query.length > 100) throw new Error('搜索词长度须在 1–100 字符')
+      respondJson(res, 200, await searchNames(root, query))
+      return
+    }
+    if (body.op === 'download') {
+      const path = resolveRelPath(root, body.rel)
+      if (path === root) throw new Error('不能下载工作区根')
+      const info = await stat(path)
+      if (info.isDirectory()) throw new Error('目标是目录')
+      if (info.size > MAX_DOWNLOAD_BYTES) throw new Error('文件超过下载上限')
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-length': info.size,
+        'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(basename(path))}`,
+      })
+      const stream = createReadStream(path)
+      // Headers are gone once streaming starts — a disk failure mid-stream can
+      // only sever the connection, which the browser reports as a failed download.
+      stream.on('error', () => { res.destroy() })
+      stream.pipe(res)
+      return
+    }
+    if (body.op === 'upload' && typeof body.dataB64 === 'string') {
+      const path = resolveRelPath(root, body.rel)
+      if (path === root) throw new Error('缺少文件名')
+      const bytes = Buffer.from(body.dataB64, 'base64')
+      if (bytes.length > MAX_UPLOAD_BYTES) throw new Error(`文件超过 ${String(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 上传上限`)
+      if (body.overwrite !== true) {
+        let exists = true
+        try {
+          await lstat(path)
+        } catch {
+          exists = false
+        }
+        if (exists) { respondJson(res, 409, { error: '目标已存在', exists: true }); return }
+      }
+      await mkdir(dirname(path), { recursive: true })
+      respondJson(res, 200, { ok: true, ...(await writeBytes(path, bytes)) })
       return
     }
     if (body.op === 'write' && typeof body.content === 'string') {

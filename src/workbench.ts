@@ -69,6 +69,22 @@ const IMAGE_MIME: Record<string, string> = {
   '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.avif': 'image/avif',
 }
 
+/** Extensions the GET serve route types beyond images (everything else is octet-stream). */
+const SERVE_MIME: Record<string, string> = {
+  ...IMAGE_MIME,
+  '.pdf': 'application/pdf',
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/x-m4v', '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.flac': 'audio/flac', '.ogg': 'audio/ogg',
+}
+
+/** Content-search bounds (over the same walk as the name search). */
+const GREP_MAX_FILE_BYTES = 512 * 1024
+const GREP_MAX_FILES = 1_500
+const GREP_MAX_RESULTS = 200
+const GREP_MAX_PER_FILE = 20
+const GREP_TIME_BUDGET_MS = 3_000
+
 /** One explorer row. */
 export interface WorkbenchEntry {
   name: string
@@ -154,6 +170,117 @@ async function listLevel(path: string): Promise<{ entries: WorkbenchEntry[]; tru
   }
   rows.sort((a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })))
   return { entries: rows, truncated }
+}
+
+/** One content-search hit: a matching line, clipped. */
+export interface WorkbenchGrepHit { rel: string; line: number; text: string }
+
+/**
+ * Content search: the same bounded walk as the name search, reading each
+ * candidate file (UTF-8, size-capped, NUL-bearing binaries skipped) and
+ * scanning lines case-insensitively.
+ */
+async function searchContent(root: string, query: string): Promise<{ results: WorkbenchGrepHit[]; truncated: boolean }> {
+  const needle = query.toLowerCase()
+  const results: WorkbenchGrepHit[] = []
+  const queue: string[] = ['']
+  const deadline = Date.now() + GREP_TIME_BUDGET_MS
+  let scanned = 0
+  let truncated = false
+  while (queue.length > 0) {
+    const rel = queue.shift() as string
+    if (Date.now() > deadline) { truncated = true; break }
+    let dirents
+    try {
+      dirents = await readdir(rel === '' ? root : join(root, rel), { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const dirent of dirents) {
+      const childRel = rel === '' ? dirent.name : `${rel}/${dirent.name}`
+      if (dirent.isDirectory() && !dirent.isSymbolicLink()) {
+        if (!SEARCH_SKIP_DIRS.has(dirent.name) && childRel.split('/').length < SEARCH_MAX_DEPTH) queue.push(childRel)
+        continue
+      }
+      if (!dirent.isFile()) continue
+      if (scanned >= GREP_MAX_FILES || Date.now() > deadline) { truncated = true; break }
+      scanned++
+      let bytes
+      try {
+        const info = await stat(join(root, childRel))
+        if (info.size > GREP_MAX_FILE_BYTES) continue
+        bytes = await readFile(join(root, childRel))
+      } catch {
+        continue
+      }
+      if (bytes.subarray(0, 8192).includes(0)) continue
+      const lines = bytes.toString('utf8').split('\n')
+      let inFile = 0
+      for (let at = 0; at < lines.length; at++) {
+        if (!lines[at].toLowerCase().includes(needle)) continue
+        results.push({ rel: childRel, line: at + 1, text: lines[at].trim().slice(0, 160) })
+        if (++inFile >= GREP_MAX_PER_FILE) break
+        if (results.length >= GREP_MAX_RESULTS) return { results, truncated: true }
+      }
+    }
+  }
+  return { results, truncated }
+}
+
+/**
+ * GET serve: raw file bytes for iframe/video/audio/img consumers that cannot
+ * send PUT bodies. Same trust gate and path validation as every PUT op; HTML
+ * and SVG answers carry a sandboxing CSP so served documents run in an opaque,
+ * no-same-origin context; Range requests stream 206 slices (video seeking).
+ */
+async function handleServe(ctx: Context, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  const sessionId = url.searchParams.get('sessionId') ?? ''
+  const rel = url.searchParams.get('rel') ?? ''
+  if (sessionId.length === 0 || sessionId.length > 200) { respondJson(res, 400, { error: 'sessionId 缺失' }); return }
+  const root = await resolveSessionCwd(ctx, sessionId)
+  if (root === undefined) { respondJson(res, 404, { error: '会话没有工作区' }); return }
+  const path = resolveRelPath(root, rel)
+  if (path === root) { respondJson(res, 400, { error: '缺少文件路径' }); return }
+  const info = await stat(path)
+  if (info.isDirectory()) { respondJson(res, 400, { error: '目标是目录' }); return }
+  if (info.size > MAX_DOWNLOAD_BYTES) { respondJson(res, 400, { error: '文件超过上限' }); return }
+  const ext = extname(path).toLowerCase()
+  const mime = SERVE_MIME[ext] ?? 'application/octet-stream'
+  const headers: Record<string, string | number> = {
+    'content-type': mime,
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+    'accept-ranges': 'bytes',
+  }
+  if (ext === '.html' || ext === '.htm' || ext === '.svg') {
+    headers['content-security-policy'] = 'sandbox allow-scripts'
+  }
+  const range = typeof req.headers.range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range) : null
+  let start = 0
+  let end = info.size - 1
+  let status = 200
+  if (range !== null && (range[1].length > 0 || range[2].length > 0)) {
+    if (range[1].length > 0) {
+      start = Number(range[1])
+      if (range[2].length > 0) end = Math.min(Number(range[2]), info.size - 1)
+    } else {
+      // Suffix form bytes=-N: the final N bytes.
+      start = Math.max(0, info.size - Number(range[2]))
+    }
+    if (start > end || start >= info.size) {
+      res.writeHead(416, { 'content-range': `bytes */${String(info.size)}` })
+      res.end()
+      return
+    }
+    status = 206
+    headers['content-range'] = `bytes ${String(start)}-${String(end)}/${String(info.size)}`
+  }
+  headers['content-length'] = end - start + 1
+  res.writeHead(status, headers)
+  const stream = createReadStream(path, { start, end })
+  stream.on('error', () => { res.destroy() })
+  stream.pipe(res)
 }
 
 /**
@@ -258,15 +385,23 @@ async function handleWorkbenchRoute(
 ): Promise<void> {
   if (scope.get().workbenchEnabled !== true) { respondJson(res, 404, { error: 'workbench disabled' }); return }
   if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
+  if (req.method === 'GET') {
+    try {
+      await handleServe(ctx, req, res)
+    } catch (err) {
+      respondJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
+    }
+    return
+  }
   if (req.method !== 'PUT') {
-    res.writeHead(405, { allow: 'PUT' })
+    res.writeHead(405, { allow: 'GET, PUT' })
     res.end()
     return
   }
   try {
     const body = JSON.parse(await readBody(req, MAX_WORKBENCH_BODY_BYTES)) as {
       op?: unknown; sessionId?: unknown; rel?: unknown; to?: unknown; content?: unknown; dir?: unknown
-      recursive?: unknown; q?: unknown; dataB64?: unknown; overwrite?: unknown
+      recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown
     }
     if (typeof body.sessionId !== 'string' || body.sessionId.length === 0 || body.sessionId.length > 200) {
       respondJson(res, 400, { error: 'sessionId 缺失' })
@@ -293,6 +428,10 @@ async function handleWorkbenchRoute(
     if (body.op === 'search' && typeof body.q === 'string') {
       const query = body.q.trim()
       if (query.length < 1 || query.length > 100) throw new Error('搜索词长度须在 1–100 字符')
+      if (body.mode === 'content') {
+        respondJson(res, 200, { mode: 'content', ...(await searchContent(root, query)) })
+        return
+      }
       respondJson(res, 200, await searchNames(root, query))
       return
     }

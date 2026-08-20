@@ -38,6 +38,7 @@ import { installSkills } from './skills.ts'
 import { installGit } from './git.ts'
 import { installArchived } from './archived.ts'
 import { installWorkbench } from './workbench.ts'
+import { installTerminal } from './terminal.ts'
 import { installPetAssets } from './pet-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
 
@@ -91,5 +92,6 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installGit(ctx, scope), 'ypuddin-dsh-tools: git')
   ctx.effect(() => installArchived(ctx, scope), 'ypuddin-dsh-tools: archived')
   ctx.effect(() => installWorkbench(ctx, scope), 'ypuddin-dsh-tools: workbench')
+  ctx.effect(() => installTerminal(ctx, scope), 'ypuddin-dsh-tools: terminal')
   ctx.effect(() => installPetAssets(ctx, scope), 'ypuddin-dsh-tools: pet-assets')
 }

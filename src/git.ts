@@ -301,6 +301,74 @@ async function gitLog(cwd: string, skip: number, count: number): Promise<{ commi
   return { commits }
 }
 
+/** One working-tree entry as the Git panel lists it. */
+export interface GitFileStatus {
+  path: string
+  /** Present in the index (added/modified/renamed staged half). */
+  staged: boolean
+  /** Working tree differs from the index. */
+  unstaged: boolean
+  untracked: boolean
+  /** Two-letter porcelain XY code for the row label. */
+  code: string
+  /** Rename origin when git reports one. */
+  renamedFrom?: string
+}
+
+/** A usable repo-relative path from the panel: sane length, no NUL (always passed after `--`). */
+function validRepoPath(path: unknown): path is string {
+  return typeof path === 'string' && path.length > 0 && path.length < 4096 && !path.includes('\0')
+}
+
+/** Parse `status --porcelain=v2` file rows into panel entries. */
+async function gitFileStatus(cwd: string): Promise<{ files: GitFileStatus[]; error?: string }> {
+  const res = await runGit(cwd, ['status', '--porcelain=v2', '--untracked-files=all'])
+  if (!res.ok) return { files: [], error: res.stderr.trim() || '不是 git 仓库' }
+  const files: GitFileStatus[] = []
+  for (const line of res.stdout.split('\n')) {
+    if (line.length === 0) continue
+    const kind = line[0]
+    if (kind === '1' || kind === '2') {
+      const parts = line.split(' ')
+      const xy = parts[1] ?? '..'
+      // Format: 1 XY sub mH mI mW hH hI path — the path starts at the 9th field
+      // (renames append "\torig" after it).
+      const rest = parts.slice(8).join(' ')
+      const [path, renamedFrom] = kind === '2' ? rest.split('\t') : [rest, undefined]
+      if (path === undefined || path.length === 0) continue
+      files.push({
+        path,
+        staged: xy[0] !== '.',
+        unstaged: xy[1] !== '.',
+        untracked: false,
+        code: xy.replace(/\./g, ' ').trim() || 'M',
+        ...(renamedFrom !== undefined ? { renamedFrom } : {}),
+      })
+    } else if (kind === '?') {
+      const path = line.slice(2)
+      if (path.length > 0) files.push({ path, staged: false, unstaged: false, untracked: true, code: '?' })
+    } else if (kind === 'u') {
+      const parts = line.split(' ')
+      const path = parts.slice(10).join(' ')
+      if (path.length > 0) files.push({ path, staged: false, unstaged: true, untracked: false, code: 'U!' })
+    }
+  }
+  return { files }
+}
+
+/** Unified diff of one file (staged or working tree); untracked files diff against /dev/null. */
+async function gitFileDiff(cwd: string, path: string, staged: boolean, untracked: boolean): Promise<{ ok: boolean; diff: string; message?: string }> {
+  const args = untracked
+    // --no-index exits 1 when the files differ — that IS the success case here.
+    ? ['diff', '--no-color', '--no-index', '--', '/dev/null', path]
+    : staged
+      ? ['diff', '--no-color', '--cached', '--', path]
+      : ['diff', '--no-color', '--', path]
+  const res = await runGit(cwd, args)
+  if (!res.ok && !untracked) return { ok: false, diff: '', message: res.stderr.trim() || 'git diff 失败' }
+  return { ok: true, diff: res.stdout.slice(0, 1024 * 1024) }
+}
+
 /**
  * Switch branches (`git switch <name> --`): creates a tracking branch when the
  * name matches a remote branch, refuses (with git's own message) rather than
@@ -337,6 +405,7 @@ async function handleGitRoute(
   try {
     const b = JSON.parse(await readBody(req, MAX_MANAGE_BODY_BYTES)) as {
       op?: unknown; sessionId?: unknown; skip?: unknown; count?: unknown; branch?: unknown; message?: unknown
+      path?: unknown; paths?: unknown; staged?: unknown; untracked?: unknown
     }
     if (typeof b.sessionId !== 'string' || b.sessionId.length === 0 || b.sessionId.length > 200) {
       respondJson(res, 400, { error: 'sessionId 缺失' })
@@ -371,6 +440,36 @@ async function handleGitRoute(
       const result = await gitPush(cwd)
       if (!result.ok) { respondJson(res, 400, { error: result.message }); return }
       respondJson(res, 200, { ...(await gitInfo(cwd)), message: result.message })
+      return
+    }
+    // --- working-tree panel ops (paths always ride after `--`, never as options) ---
+    if (b.op === 'filestatus') { respondJson(res, 200, await gitFileStatus(cwd)); return }
+    if (b.op === 'filediff' && validRepoPath(b.path)) {
+      const result = await gitFileDiff(cwd, b.path, b.staged === true, b.untracked === true)
+      respondJson(res, result.ok ? 200 : 400, result.ok ? { diff: result.diff } : { error: result.message ?? 'git diff 失败' })
+      return
+    }
+    if ((b.op === 'stage' || b.op === 'unstage' || b.op === 'discard') && Array.isArray(b.paths)) {
+      const paths = b.paths.filter(validRepoPath)
+      if (paths.length === 0 || paths.length > 200) { respondJson(res, 400, { error: '路径列表为空或过长' }); return }
+      const args = b.op === 'stage'
+        ? ['add', '--', ...paths]
+        : b.op === 'unstage'
+          ? ['restore', '--staged', '--', ...paths]
+          // discard: tracked working-tree changes only; untracked files are
+          // deleted through the file tree, never silently here.
+          : ['restore', '--worktree', '--', ...paths]
+      const result = await runGit(cwd, args)
+      if (!result.ok) { respondJson(res, 400, { error: result.stderr.trim() || `git ${b.op} 失败` }); return }
+      respondJson(res, 200, await gitFileStatus(cwd))
+      return
+    }
+    if (b.op === 'commitStaged' && typeof b.message === 'string') {
+      const text = b.message.trim()
+      if (text.length === 0 || text.length > 2000 || text.includes('\0')) { respondJson(res, 400, { error: '提交信息为空或过长' }); return }
+      const result = await runGit(cwd, ['commit', '-m', text])
+      if (!result.ok) { respondJson(res, 400, { error: (result.stderr + result.stdout).trim() || 'git commit 失败' }); return }
+      respondJson(res, 200, { message: result.stdout.trim(), ...(await gitFileStatus(cwd)) })
       return
     }
     respondJson(res, 400, { error: 'unknown op' })

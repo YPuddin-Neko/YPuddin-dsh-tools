@@ -26,6 +26,8 @@ import { SkillsPage } from './skills-page.ts'
 import { installUiOptimize } from './ui-optimize.ts'
 import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
+import { ArchivedPage } from './archived-page.ts'
+import { installWorkbench } from './workbench.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { PetPage } from './pet-page.ts'
@@ -49,6 +51,8 @@ export function apply(ctx: Context): void {
     subscribe: (callback) => sessions?.list?.subscribe(callback) ?? (() => undefined),
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
+  // The workbench follows the same current-session handle as the git bar.
+  ctx.effect(() => installWorkbench(store, sessionSource), 'ypuddin-dsh-tools: workbench')
   // The pet reads the same sessions service (plus the connection handle) with
   // its own structural face — richer fields, all optional.
   const petSources: PetSources = {
@@ -95,5 +99,6 @@ export function apply(ctx: Context): void {
   gatedSection(() => store.getSnapshot().value?.pluginsEnabled === true, { id: 'ypuddin-plugins', order: 32, label: '插件管理' }, PluginsPage)
   gatedSection(() => store.getSnapshot().value?.mcpEnabled === true, { id: 'ypuddin-mcp', order: 33, label: 'MCP 管理' }, McpPage)
   gatedSection(() => store.getSnapshot().value?.skillsEnabled === true, { id: 'ypuddin-skills', order: 34, label: 'Skills 管理' }, SkillsPage)
+  gatedSection(() => store.getSnapshot().value?.archivedEnabled === true, { id: 'ypuddin-archived', order: 36, label: '会话归档' }, ArchivedPage)
   gatedSection(() => store.getSnapshot().value?.petEnabled === true, { id: 'ypuddin-pet', order: 35, label: '宠物设置' }, PetPage)
 }

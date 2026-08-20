@@ -144,11 +144,13 @@ interface PersistenceLike { inspect(id: string): Promise<{ meta?: { cwd?: unknow
  * Resolve a session's working directory from the host's own records — the
  * validated absolute path the session was created in. Tries the attached
  * session store, then the live agent registry, then cold persistence.
+ * Shared with the 文件工作台 route, which scopes every file operation to
+ * this directory.
  * @param ctx - plugin context (services read via `ctx.get`, all optional).
  * @param sessionId - the conversation the browser half is showing.
  * @returns the header cwd, or undefined when the session is unknown.
  */
-async function resolveSessionCwd(ctx: Context, sessionId: string): Promise<string | undefined> {
+export async function resolveSessionCwd(ctx: Context, sessionId: string): Promise<string | undefined> {
   const pick = (cwd: unknown): string | undefined => (validCwd(cwd) ? cwd : undefined)
   const sessions = ctx.get('sessions') as HostSessionsLike | undefined
   try {

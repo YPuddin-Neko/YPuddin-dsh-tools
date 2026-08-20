@@ -24,7 +24,8 @@ const CLIENT_VERSION: string = pkg.version
 export type ToolsSettings = {
   enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
   visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean
-  pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean; petEnabled: boolean
+  pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean
+  archivedEnabled: boolean; workbenchEnabled: boolean; petEnabled: boolean
   petSize: number; petOpacity: number; petShowBadge: boolean; petGaze: boolean; petBlink: boolean; petWag: boolean
 }
 /** One user-configured pi-ai model as the vision page lists it. */

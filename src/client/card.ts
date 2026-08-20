@@ -1,8 +1,8 @@
 /**
  * The plugin card (设置 → 插件) — the way in to every toolbox feature. It carries
  * one compact chip per feature (远程访问 / 沙盒升级修复 / 视觉功能 / 原生功能优化 /
- * 插件管理 / MCP 管理 / Skills 管理); turning a feature on is what makes its
- * settings section appear in the nav.
+ * 插件管理 / MCP 管理 / Skills 管理 / Git 工具 / 会话归档 / 文件工作台 / 宠物);
+ * turning a feature on is what makes its settings section appear in the nav.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/card
  */
@@ -25,8 +25,10 @@ export function FeatureCard(props: Props) {
   const mcpOn = snapshot.value?.mcpEnabled === true
   const skillsOn = snapshot.value?.skillsEnabled === true
   const gitOn = snapshot.value?.gitEnabled === true
+  const archivedOn = snapshot.value?.archivedEnabled === true
+  const workbenchOn = snapshot.value?.workbenchEnabled === true
   const petOn = snapshot.value?.petEnabled === true
-  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'visionEnabled' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'petEnabled', next: boolean) => {
+  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'visionEnabled' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'archivedEnabled' | 'workbenchEnabled' | 'petEnabled', next: boolean) => {
     setSaving(field)
     try { await props.store.save({ [field]: next }) } finally { setSaving(undefined) }
   }
@@ -51,6 +53,8 @@ export function FeatureCard(props: Props) {
         createElement(FeatureChip, { label: 'MCP 管理', checked: mcpOn, disabled: busy('mcpEnabled'), onChange: (value) => { void toggle('mcpEnabled', value) } }),
         createElement(FeatureChip, { label: 'Skills 管理', checked: skillsOn, disabled: busy('skillsEnabled'), onChange: (value) => { void toggle('skillsEnabled', value) } }),
         createElement(FeatureChip, { label: 'Git 工具', checked: gitOn, disabled: busy('gitEnabled'), onChange: (value) => { void toggle('gitEnabled', value) } }),
+        createElement(FeatureChip, { label: '会话归档', checked: archivedOn, disabled: busy('archivedEnabled'), onChange: (value) => { void toggle('archivedEnabled', value) } }),
+        createElement(FeatureChip, { label: '文件工作台', checked: workbenchOn, disabled: busy('workbenchEnabled'), onChange: (value) => { void toggle('workbenchEnabled', value) } }),
         createElement(FeatureChip, { label: '宠物', checked: petOn, disabled: busy('petEnabled'), onChange: (value) => { void toggle('petEnabled', value) } }),
       ),
       snapshot.hint === 'restart' ? createElement('p', { className: 'yp-hint', style: { padding: '0 0 10px' }, role: 'status' }, '插件已更新,重启 DSH 后生效。') : null,

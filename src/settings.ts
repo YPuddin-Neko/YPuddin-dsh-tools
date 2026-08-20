@@ -26,6 +26,10 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   skillsEnabled: boolean
   /** Git 工具: branch selector above the composer + commit graph, backed by the git route; off by default. */
   gitEnabled: boolean
+  /** 会话归档: manage DSH's archived sessions (list/release/preview/delete); off by default. */
+  archivedEnabled: boolean
+  /** 文件工作台: right-side workspace file panel (tree/edit/preview), session-scoped; off by default. */
+  workbenchEnabled: boolean
   /** 宠物: the desk-pet widget mirroring the current session's state; off by default. */
   petEnabled: boolean
   /** 宠物大小: on-screen height in px. */
@@ -57,6 +61,8 @@ export const Config: z<ToolsSettings> = z.object({
   mcpEnabled: z.boolean().default(false),
   skillsEnabled: z.boolean().default(false),
   gitEnabled: z.boolean().default(false),
+  archivedEnabled: z.boolean().default(false),
+  workbenchEnabled: z.boolean().default(false),
   petEnabled: z.boolean().default(false),
   petSize: z.natural().min(120).max(600).default(320),
   petOpacity: z.natural().min(20).max(100).default(100),

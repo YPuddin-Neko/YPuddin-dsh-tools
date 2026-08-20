@@ -13,7 +13,9 @@
  *  - `./vision.ts` — 视觉功能, per-model image capability + a global vision fallback;
  *  - `./plugins.ts` / `./mcp.ts` / `./skills.ts` — 插件管理 / MCP 管理 / Skills 管理,
  *    three independent routes that edit the hot-reloaded patch layer and the
- *    skill root (`./manage-shared.ts` is their common plumbing).
+ *    skill root (`./manage-shared.ts` is their common plumbing);
+ *  - `./archived.ts` — 会话归档, management for DSH's one-way native archive;
+ *  - `./workbench.ts` — 文件工作台, the session-scoped workspace file API.
  *
  * The public exports below re-export each feature's testable surface so
  * `@ypuddin-neko/ypuddin-dsh-tools` keeps a single import point.
@@ -34,6 +36,8 @@ import { installPlugins } from './plugins.ts'
 import { installMcp } from './mcp.ts'
 import { installSkills } from './skills.ts'
 import { installGit } from './git.ts'
+import { installArchived } from './archived.ts'
+import { installWorkbench } from './workbench.ts'
 import { installPetAssets } from './pet-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
 
@@ -51,6 +55,8 @@ export { classifyConfigRequest } from './config-route.ts'
 export type { ConfigTier } from './config-route.ts'
 export { viableTargets, projectEscalationParameters, normalizeEscalationArguments } from './sandbox-escalation.ts'
 export { listVisionCatalog, messagesHaveImage, validateVisionSettings } from './vision.ts'
+export { encodeSessionSegment, ARCHIVED_ROUTE_PATH } from './archived.ts'
+export { resolveRelPath, isWithinRoot, WORKBENCH_ROUTE_PATH } from './workbench.ts'
 
 export const name = 'ypuddin-dsh-tools'
 
@@ -83,5 +89,7 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installMcp(ctx, scope), 'ypuddin-dsh-tools: mcp')
   ctx.effect(() => installSkills(ctx, scope), 'ypuddin-dsh-tools: skills')
   ctx.effect(() => installGit(ctx, scope), 'ypuddin-dsh-tools: git')
+  ctx.effect(() => installArchived(ctx, scope), 'ypuddin-dsh-tools: archived')
+  ctx.effect(() => installWorkbench(ctx, scope), 'ypuddin-dsh-tools: workbench')
   ctx.effect(() => installPetAssets(ctx, scope), 'ypuddin-dsh-tools: pet-assets')
 }

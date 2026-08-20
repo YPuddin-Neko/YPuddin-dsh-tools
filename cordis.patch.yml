@@ -1,0 +1,12 @@
+# YPuddin DSH Tools — allowlisted remote access for the DSH Web panel.
+#
+# The DSH webserver keeps its loopback bind. The plugin row runs an HTTP/WS
+# reverse proxy on 0.0.0.0:<port> that admits allowlisted client IPs only and
+# forwards to the loopback webserver, rewriting the Host of this-machine
+# requests to loopback so an allowlisted remote browser is treated as local
+# (see src/index.ts). No override of the connection trust fence is needed —
+# the fence only ever sees the rewritten loopback Host.
+
+- insert:
+    - id: ypuddin-dsh-tools
+      name: '@ypuddin-neko/ypuddin-dsh-tools'

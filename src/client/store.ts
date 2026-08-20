@@ -1,0 +1,127 @@
+/**
+ * Browser data layer: the config-route client and the React binding every
+ * settings surface (card + pages) subscribes to.
+ *
+ * Data rides the plugin's own loopback-pinned web route (`/ypuddin/settings`,
+ * GET/PUT) instead of `settingsScope`: the DSH API gateway serves only a
+ * hardcoded namespace allowlist to the browser, so a plugin-registered
+ * namespace never reaches the settings RPC. On a remote (relay) connection the
+ * route answers 403 and this UI degrades to read-only messaging, matching DSH's
+ * own remote-settings behavior.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/client/store
+ */
+
+import { useEffect, useState } from 'react'
+import pkg from '../../package.json' with { type: 'json' }
+
+const CONFIG_ROUTE_PATH = '/ypuddin/settings'
+
+/** Build-stamped version; the host half of the same build echoes the same value on the config route. */
+const CLIENT_VERSION: string = pkg.version
+
+/** The toolbox settings section as the browser reads and patches it (host-owned `visionManaged` excluded). */
+export type ToolsSettings = {
+  enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
+  visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean
+  pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean; petEnabled: boolean
+  petSize: number; petOpacity: number; petShowBadge: boolean; petGaze: boolean; petBlink: boolean; petWag: boolean
+}
+/** One user-configured pi-ai model as the vision page lists it. */
+export type VisionCatalogEntry = { key: string; provider: string; model: string; label: string; vision: boolean }
+type ConfigStatus = 'loading' | 'ready' | 'unavailable'
+/**
+ * `restart` — the running DSH process predates the installed plugin build
+ * (route missing or version mismatch), shown as a one-line notice.
+ */
+type ConfigHint = 'restart'
+/**
+ * Which machine this browser reached the config route from: `local` (the
+ * physical machine) may edit every feature; `remote` (an allowlisted remote
+ * client) may edit everything except the remote-access controls.
+ */
+export type ConfigTier = 'local' | 'remote'
+/** The store's published state: status, the settings value, write-ability, tier, catalog, and any restart hint. */
+export type ConfigSnapshot = { status: ConfigStatus; value: ToolsSettings | undefined; writable: boolean; tier: ConfigTier; hint?: ConfigHint; visionCatalog: VisionCatalogEntry[] }
+/** Props every settings surface receives: the shared store. */
+export type Props = { store: RemoteAccessStore }
+/** The DSH client-UI slot registry this plugin injects the card and sections into. */
+export type Slots = {
+  inject: (name: string, callback: () => (() => void) | undefined) => void
+  register: (options: object, component: unknown) => () => void
+}
+
+/** Loopback-route client: one GET on boot, merge-PUT on save, snapshot/subscribe for React. */
+export class RemoteAccessStore {
+  private snapshot: ConfigSnapshot = { status: 'loading', value: undefined, writable: false, tier: 'local', visionCatalog: [] }
+  private readonly listeners = new Set<() => void>()
+
+  getSnapshot(): ConfigSnapshot {
+    return this.snapshot
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  async load(): Promise<void> {
+    try {
+      const res = await fetch(CONFIG_ROUTE_PATH)
+      if (!res.ok) {
+        // 403 (a foreign/rebinding request) or an older DSH build whose config
+        // route pinned to loopback and refuses this remote read: either way the
+        // panel cannot manage settings until DSH is (re)started.
+        this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', visionCatalog: [] })
+        return
+      }
+      // An older DSH process serves this path as the SPA fallback (HTML) or
+      // answers without a version stamp — both mean "installed build newer
+      // than the running process", so the JSON parse throw lands in the same
+      // restart hint as an explicit mismatch.
+      const body = await res.json() as { value: ToolsSettings; version?: string; visionCatalog?: VisionCatalogEntry[]; scope?: ConfigTier }
+      const catalog = body.visionCatalog ?? []
+      const tier: ConfigTier = body.scope === 'remote' ? 'remote' : 'local'
+      if (body.version !== CLIENT_VERSION) {
+        this.publish({ status: 'ready', value: body.value, writable: true, tier, hint: 'restart', visionCatalog: catalog })
+        return
+      }
+      this.publish({ status: 'ready', value: body.value, writable: true, tier, visionCatalog: catalog })
+    } catch {
+      this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', visionCatalog: [] })
+    }
+  }
+
+  /**
+   * Merge-patch the settings section.
+   * @returns undefined on success, else the host's rejection message (schema
+   * or validator failure) for the form to show.
+   */
+  async save(patch: Partial<ToolsSettings>): Promise<string | undefined> {
+    try {
+      const res = await fetch(CONFIG_ROUTE_PATH, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(patch),
+      })
+      const body = await res.json().catch(() => undefined) as { value?: ToolsSettings; error?: string; visionCatalog?: VisionCatalogEntry[] } | undefined
+      if (!res.ok) return body?.error ?? `保存失败(HTTP ${String(res.status)})`
+      if (body?.value !== undefined) this.publish({ ...this.snapshot, status: 'ready', value: body.value, writable: true, visionCatalog: body.visionCatalog ?? this.snapshot.visionCatalog })
+      return undefined
+    } catch {
+      return '保存失败:无法连接服务器。'
+    }
+  }
+
+  private publish(next: ConfigSnapshot): void {
+    this.snapshot = next
+    for (const listener of [...this.listeners]) listener()
+  }
+}
+
+/** Subscribe a React component to the store and re-render on every publish. */
+export function useStore(store: RemoteAccessStore): ConfigSnapshot {
+  const [snapshot, setSnapshot] = useState(store.getSnapshot())
+  useEffect(() => store.subscribe(() => setSnapshot(store.getSnapshot())), [store])
+  return snapshot
+}

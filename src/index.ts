@@ -1,0 +1,87 @@
+/**
+ * @ypuddin-neko/ypuddin-dsh-tools — a small toolbox for the DSH Web panel.
+ *
+ * This entry is the host-side assembly only. It registers one settings section
+ * (schema in `./settings.ts`) and wires each feature through its own
+ * `install*` function, so a feature can be updated or removed by touching its
+ * module and one line here:
+ *
+ *  - `./config-route.ts` — the loopback config route the browser half reads and
+ *    writes settings through (shared plumbing for every feature);
+ *  - `./remote-access.ts` — 远程访问, the allowlisted reverse proxy + client shims;
+ *  - `./sandbox-escalation.ts` — 沙盒升级修复, the per-session tool-schema projection;
+ *  - `./vision.ts` — 视觉功能, per-model image capability + a global vision fallback;
+ *  - `./plugins.ts` / `./mcp.ts` / `./skills.ts` — 插件管理 / MCP 管理 / Skills 管理,
+ *    three independent routes that edit the hot-reloaded patch layer and the
+ *    skill root (`./manage-shared.ts` is their common plumbing).
+ *
+ * The public exports below re-export each feature's testable surface so
+ * `@ypuddin-neko/ypuddin-dsh-tools` keeps a single import point.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools
+ */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import { SETTINGS_NAMESPACE } from './constants.ts'
+import { Config, validateToolsSettings } from './settings.ts'
+import type { ToolsSettings } from './settings.ts'
+import { installConfigRoute } from './config-route.ts'
+import { installRemoteAccess } from './remote-access.ts'
+import { installSandboxEscalationFix } from './sandbox-escalation.ts'
+import { installVisionFeature } from './vision.ts'
+import { installPlugins } from './plugins.ts'
+import { installMcp } from './mcp.ts'
+import { installSkills } from './skills.ts'
+import { installGit } from './git.ts'
+import { installPetAssets } from './pet-assets.ts'
+import { installNativeOptimize } from './native-optimize.ts'
+
+// Public surface: identity + settings.
+export { SETTINGS_NAMESPACE }
+export { Config, validateToolsSettings }
+export type { ToolsSettings }
+export { PLUGIN_VERSION, CONFIG_ROUTE_PATH } from './constants.ts'
+
+// Public surface: per-feature testable helpers.
+export { parseAllowlistEntry, validateRemoteAccessSettings, normalizeRemoteAddress, buildAllowMatcher, injectClientShims } from './remote-access.ts'
+export type { RemoteAccessSettings, AllowlistRule } from './remote-access.ts'
+export { isLoopbackHostname, sampleOwnHostnames, loopbackTargetFor } from './hostnames.ts'
+export { classifyConfigRequest } from './config-route.ts'
+export type { ConfigTier } from './config-route.ts'
+export { viableTargets, projectEscalationParameters, normalizeEscalationArguments } from './sandbox-escalation.ts'
+export { listVisionCatalog, messagesHaveImage, validateVisionSettings } from './vision.ts'
+
+export const name = 'ypuddin-dsh-tools'
+
+export const inject = ['settings', 'webServer']
+
+/**
+ * Register the settings section and mount every feature: the config route, the
+ * remote-access proxy + shims, the sandbox-escalation fix, the vision feature,
+ * and the three management routes (插件 / MCP / Skills). Each `install*` is
+ * reconciled live against the settings value.
+ * @param ctx - plugin context carrying settings and webServer.
+ * @param config - composition-layer defaults from cordis.yml (schema-resolved).
+ */
+export function apply(ctx: Context, config?: ToolsSettings): void {
+  const scope: SettingsScope<ToolsSettings> = ctx.settings.register(SETTINGS_NAMESPACE, Config, {
+    ...(config === undefined ? {} : { base: config }),
+    applies: 'live',
+    validate: validateToolsSettings,
+  })
+  ctx.effect(() => installConfigRoute(ctx, scope), 'ypuddin-dsh-tools: config route')
+  ctx.effect(() => installRemoteAccess(ctx, scope), 'ypuddin-dsh-tools: remote access')
+  ctx.effect(() => installSandboxEscalationFix(
+    ctx,
+    () => scope.get().sandboxEscalationFix,
+    callback => scope.watch(() => { callback() }),
+  ), 'ypuddin-dsh-tools: sandbox-escalation-fix')
+  ctx.effect(() => installVisionFeature(ctx, scope), 'ypuddin-dsh-tools: vision')
+  ctx.effect(() => installNativeOptimize(scope), 'ypuddin-dsh-tools: native-optimize')
+  ctx.effect(() => installPlugins(ctx, scope), 'ypuddin-dsh-tools: plugins')
+  ctx.effect(() => installMcp(ctx, scope), 'ypuddin-dsh-tools: mcp')
+  ctx.effect(() => installSkills(ctx, scope), 'ypuddin-dsh-tools: skills')
+  ctx.effect(() => installGit(ctx, scope), 'ypuddin-dsh-tools: git')
+  ctx.effect(() => installPetAssets(ctx, scope), 'ypuddin-dsh-tools: pet-assets')
+}

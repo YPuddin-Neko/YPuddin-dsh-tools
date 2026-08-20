@@ -1,0 +1,70 @@
+/**
+ * Shared host plumbing for the three management features — 插件管理
+ * (`./plugins.ts`), MCP 管理 (`./mcp.ts`), and Skills 管理 (`./skills.ts`): the
+ * profile paths, the patch-document reader, the request-body reader, the
+ * trust-tier gate, and a JSON responder. Each feature mounts its own
+ * loopback-pinned route and reuses these.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/manage-shared
+ */
+
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { parseDocument } from 'yaml'
+import { sampleOwnHostnames } from './hostnames.ts'
+import { classifyConfigRequest } from './config-route.ts'
+
+/** The web profile directory (where the patch file and plugin deps live). */
+export function profileDir(): string {
+  const env = process.env.DSH_HOME
+  const home = env !== undefined && env.length > 0 ? env : join(homedir(), '.dsh')
+  return join(home, 'profiles', 'web')
+}
+
+/** Absolute path of this profile's user patch layer (the HMR-watched file). */
+export function patchPath(): string {
+  return join(profileDir(), 'cordis.patch.yml')
+}
+
+/** Parse the patch file into a `yaml` Document whose root is a sequence (created empty when absent/blank). */
+export async function readPatch(): Promise<ReturnType<typeof parseDocument>> {
+  let text = '[]\n'
+  try {
+    const raw = await readFile(patchPath(), 'utf8')
+    if (raw.trim().length > 0) text = raw
+  } catch {
+    // No patch file yet: start from an empty sequence.
+  }
+  return parseDocument(text)
+}
+
+/** Largest management PUT body: skill content can be sizeable, unlike a settings patch. */
+export const MAX_MANAGE_BODY_BYTES = 512 * 1024
+
+/** Read one request body up to the cap; over-cap rejects. */
+export function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length
+      if (total > maxBytes) { reject(new Error('body too large')); req.destroy(); return }
+      chunks.push(chunk)
+    })
+    req.on('end', () => { resolve(Buffer.concat(chunks).toString('utf8')) })
+    req.on('error', reject)
+  })
+}
+
+/** Whether a management request is a foreign/rebinding one that must be refused (same gate as the config route). */
+export function denied(req: IncomingMessage): boolean {
+  return classifyConfigRequest(req, sampleOwnHostnames()) === 'deny'
+}
+
+/** Write a JSON response with a status code. */
+export function respondJson(res: ServerResponse, status: number, body: object): void {
+  res.writeHead(status, { 'content-type': 'application/json' })
+  res.end(JSON.stringify(body))
+}

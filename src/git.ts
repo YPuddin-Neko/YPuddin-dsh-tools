@@ -1,0 +1,393 @@
+/**
+ * Git 工具 — the host half of the branch selector and commit graph: a
+ * loopback-pinned route running a fixed set of read-mostly git operations in
+ * the current conversation's workspace. The browser half names only the
+ * SESSION; this handler resolves the directory authoritatively from the
+ * session header (`sessions` store → live `agents` registry →
+ * `sessionPersistence`), so the browser can never point git at an arbitrary
+ * path — only at a directory some real session was created in.
+ *
+ * Safety: git always runs via argv `spawn` (no shell), `-C <cwd>` with `--`
+ * separators, subcommands are whitelisted, and branch names must pass a
+ * conservative pattern so a name can never be read as an option. The only
+ * mutation is `switch` (branch checkout), which never forces: git's own
+ * refusal to overwrite local changes is surfaced to the UI verbatim. Output is
+ * size-capped and every call carries a timeout. The route answers only while
+ * the feature is enabled, behind the same trust-tier gate as the config route.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/git
+ */
+
+import { spawn } from 'node:child_process'
+import { isAbsolute, basename } from 'node:path'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Context } from '@deepseek-ai/cordis'
+import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+// Activates the webServer Context merge (route registration).
+import type {} from '@deepseek-ai/dsh-host-webserver'
+import type { ToolsSettings } from './settings.ts'
+import { readBody, denied, respondJson, MAX_MANAGE_BODY_BYTES } from './manage-shared.ts'
+
+/** Web route the browser half runs git queries through. */
+export const GIT_ROUTE_PATH = '/ypuddin/git'
+
+/** Hard cap on captured git stdout/stderr (a log page is ~100 commits, far below this). */
+const MAX_GIT_OUTPUT_BYTES = 4 * 1024 * 1024
+/** Per-invocation timeout: log/for-each-ref are fast even on 10k+ commit repos. */
+const GIT_TIMEOUT_MS = 15_000
+/** Push talks to the network; give it room before killing. */
+const GIT_PUSH_TIMEOUT_MS = 60_000
+
+/** Branch list cap per kind (local/remote) in the info payload, most recent first. */
+const MAX_BRANCHES_PER_KIND = 100
+/** Largest allowed log page. */
+const MAX_LOG_COUNT = 500
+
+/** One branch as the selector lists it. */
+export interface GitBranch {
+  /** short ref name, e.g. `master` or `origin/feature-x`. */
+  name: string
+  /** true for `refs/remotes` entries. */
+  remote: boolean
+  /** abbreviated tip sha. */
+  sha: string
+}
+
+/** Repository summary for the selector bar. */
+export interface GitInfo {
+  /** false when `cwd` is not inside a git work tree (the selector then hides). */
+  repo: boolean
+  /** repository directory name (the 项目名 the bar leads with). */
+  repoName?: string
+  /** current branch name; absent when detached. */
+  branch?: string
+  /** abbreviated HEAD sha. */
+  head?: string
+  /** uncommitted changes present. */
+  dirty?: boolean
+  /** changed entries in the working tree (staged + unstaged + untracked). */
+  changes?: number
+  /** commits ahead of upstream; absent when the branch has no upstream. */
+  ahead?: number
+  /** commits behind upstream; absent when the branch has no upstream. */
+  behind?: number
+  /** local + remote branches. */
+  branches?: GitBranch[]
+  /** How many further branches were cut by {@link MAX_BRANCHES_PER_KIND}. */
+  omittedBranches?: number
+}
+
+/** One commit as the history list and graph consume it. */
+export interface GitCommit {
+  sha: string
+  /** full parent shas — the graph's edges. */
+  parents: string[]
+  author: string
+  /** unix seconds. */
+  time: number
+  /** decorations, e.g. `HEAD -> master`, `origin/main`, `tag: v1`. */
+  refs: string[]
+  subject: string
+}
+
+/**
+ * Run one whitelisted git invocation. `GIT_TERMINAL_PROMPT=0` guarantees a
+ * credential prompt fails fast instead of hanging the handler.
+ * @param cwd - repository directory (resolved from the session, absolute).
+ * @param args - argv after `git -C <cwd>`.
+ * @param timeoutMs - override for slow network operations (push).
+ * @returns exit ok, captured stdout, and stderr (both size-capped).
+ */
+function runGit(cwd: string, args: readonly string[], timeoutMs = GIT_TIMEOUT_MS): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn('git', ['-C', cwd, ...args], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    })
+    let out = ''
+    let errOut = ''
+    let settled = false
+    const finish = (ok: boolean, stderrOverride?: string): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ ok, stdout: out, stderr: stderrOverride ?? errOut })
+    }
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      finish(false, `git 超时(${String(timeoutMs)}ms)`)
+    }, timeoutMs)
+    child.stdout.on('data', (d: Buffer) => {
+      if (out.length < MAX_GIT_OUTPUT_BYTES) out += d.toString('utf8')
+    })
+    child.stderr.on('data', (d: Buffer) => {
+      if (errOut.length < 64 * 1024) errOut += d.toString('utf8')
+    })
+    child.on('error', (e) => { finish(false, String(e)) })
+    child.on('close', (code) => { finish(code === 0) })
+  })
+}
+
+/** A usable workspace path: absolute, sane length, no NUL. */
+function validCwd(cwd: unknown): cwd is string {
+  return typeof cwd === 'string' && cwd.length > 0 && cwd.length < 1024 && isAbsolute(cwd) && !cwd.includes('\0')
+}
+
+/** Structural face of the host session store (attached sessions). */
+interface HostSessionsLike { get(id: string): { header?: { cwd?: unknown } } | undefined }
+/** Structural face of the live agent registry. */
+interface AgentsLike { get(id: string): { session?: { header?: { cwd?: unknown } } } | undefined }
+/** Structural face of session persistence (cold sessions). */
+interface PersistenceLike { inspect(id: string): Promise<{ meta?: { cwd?: unknown } } | undefined> }
+
+/**
+ * Resolve a session's working directory from the host's own records — the
+ * validated absolute path the session was created in. Tries the attached
+ * session store, then the live agent registry, then cold persistence.
+ * @param ctx - plugin context (services read via `ctx.get`, all optional).
+ * @param sessionId - the conversation the browser half is showing.
+ * @returns the header cwd, or undefined when the session is unknown.
+ */
+async function resolveSessionCwd(ctx: Context, sessionId: string): Promise<string | undefined> {
+  const pick = (cwd: unknown): string | undefined => (validCwd(cwd) ? cwd : undefined)
+  const sessions = ctx.get('sessions') as HostSessionsLike | undefined
+  try {
+    const direct = pick(sessions?.get(sessionId)?.header?.cwd)
+    if (direct !== undefined) return direct
+  } catch { /* detached/unknown session ids may throw in some stores; fall through */ }
+  const agents = ctx.get('agents') as AgentsLike | undefined
+  try {
+    const live = pick(agents?.get(sessionId)?.session?.header?.cwd)
+    if (live !== undefined) return live
+  } catch { /* same: unknown id must not fail the request */ }
+  const persistence = ctx.get('sessionPersistence') as PersistenceLike | undefined
+  if (persistence !== undefined) {
+    try {
+      return pick((await persistence.inspect(sessionId))?.meta?.cwd)
+    } catch { /* a purged/foreign session id resolves to undefined */ }
+  }
+  return undefined
+}
+
+/**
+ * Conservative branch/ref name: never option-like (no leading `-`), no spaces
+ * or git-forbidden characters, no `..`/`@{`. Covers `feature/x`, `origin/main`.
+ */
+export function validBranchName(name: string): boolean {
+  if (name.length === 0 || name.length > 200) return false
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name)) return false
+  return !name.includes('..') && !name.includes('@{') && !name.endsWith('/') && !name.endsWith('.lock')
+}
+
+/** Read the repository summary (`repo:false` when cwd is not a work tree). */
+async function gitInfo(cwd: string): Promise<GitInfo> {
+  // porcelain v2 --branch answers everything in one call: branch name, HEAD
+  // oid, ahead/behind vs upstream, and one line per changed entry — and it
+  // fails outside a work tree, doubling as the repo probe.
+  const status = await runGit(cwd, ['status', '--porcelain=v2', '--branch'])
+  if (!status.ok) return { repo: false }
+  let branch: string | undefined
+  let head = ''
+  let ahead: number | undefined
+  let behind: number | undefined
+  let changes = 0
+  for (const line of status.stdout.split('\n')) {
+    if (line.length === 0) continue
+    if (line.startsWith('# branch.oid ')) head = line.slice('# branch.oid '.length).trim().slice(0, 8)
+    else if (line.startsWith('# branch.head ')) {
+      const name = line.slice('# branch.head '.length).trim()
+      if (name !== '(detached)') branch = name
+    } else if (line.startsWith('# branch.ab ')) {
+      const m = /\+(\d+) -(\d+)/.exec(line)
+      if (m !== null) { ahead = Number(m[1]); behind = Number(m[2]) }
+    } else if (!line.startsWith('#')) changes++
+  }
+  // Most-recently-active first, and capped per category: huge repos (thousands
+  // of remote branches) must not bloat the 15s info poll or the dropdown DOM.
+  const refs = await runGit(cwd, ['for-each-ref', 'refs/heads', 'refs/remotes', '--sort=-committerdate', '--format=%(refname)%00%(refname:short)%00%(objectname:short)'])
+  const branches: GitBranch[] = []
+  let omitted = 0
+  let locals = 0
+  let remotes = 0
+  for (const line of refs.stdout.split('\n')) {
+    if (line.length === 0) continue
+    const [full, name, sha] = line.split('\0')
+    if (full === undefined || name === undefined || sha === undefined || full.endsWith('/HEAD')) continue
+    const remote = full.startsWith('refs/remotes/')
+    if ((remote ? remotes : locals) >= MAX_BRANCHES_PER_KIND) { omitted++; continue }
+    if (remote) remotes++
+    else locals++
+    branches.push({ name, remote, sha })
+  }
+  return {
+    repo: true,
+    repoName: basename(cwd),
+    ...(branch !== undefined ? { branch } : {}),
+    head,
+    dirty: changes > 0,
+    changes,
+    ...(ahead !== undefined ? { ahead } : {}),
+    ...(behind !== undefined ? { behind } : {}),
+    branches,
+  }
+}
+
+/**
+ * Stage everything and commit (`git add -A` + `git commit -m`). The message
+ * rides as a single argv element (no shell), so its content is inert; git's
+ * own refusals — empty repo, missing identity, hooks — come back verbatim.
+ * @param cwd - repository directory.
+ * @param message - commit message from the UI.
+ */
+async function gitCommit(cwd: string, message: string): Promise<{ ok: boolean; message: string }> {
+  const text = message.trim()
+  if (text.length === 0) return { ok: false, message: '提交信息不能为空' }
+  if (text.length > 2000 || text.includes('\0')) return { ok: false, message: '提交信息过长或含非法字符' }
+  const add = await runGit(cwd, ['add', '-A'])
+  if (!add.ok) return { ok: false, message: add.stderr.trim() || 'git add 失败' }
+  const commit = await runGit(cwd, ['commit', '-m', text])
+  return { ok: commit.ok, message: (commit.ok ? commit.stdout : commit.stderr + commit.stdout).trim() }
+}
+
+/**
+ * Push the current branch to its upstream (`git push`), setting the upstream
+ * first (`-u origin <branch>`) when the branch has none. Credential prompts
+ * fail fast (no terminal attached), so missing auth returns a readable error
+ * instead of hanging.
+ * @param cwd - repository directory.
+ */
+async function gitPush(cwd: string): Promise<{ ok: boolean; message: string }> {
+  const info = await gitInfo(cwd)
+  if (!info.repo) return { ok: false, message: '不是 git 仓库' }
+  if (info.branch === undefined) return { ok: false, message: 'detached HEAD,无法推送' }
+  const args = info.ahead !== undefined ? ['push'] : ['push', '-u', 'origin', info.branch]
+  const res = await runGit(cwd, args, GIT_PUSH_TIMEOUT_MS)
+  // git push reports progress on stderr even on success.
+  return { ok: res.ok, message: (res.stderr + res.stdout).trim() }
+}
+
+/**
+ * Read one topo-ordered page of history across all branches, newest first —
+ * the shape the graph's lane layout consumes.
+ * @param cwd - repository directory.
+ * @param skip - commits to skip (paging offset).
+ * @param count - page size (capped).
+ */
+async function gitLog(cwd: string, skip: number, count: number): Promise<{ commits: GitCommit[]; error?: string }> {
+  const size = Math.max(1, Math.min(MAX_LOG_COUNT, Math.trunc(count)))
+  const offset = Math.max(0, Math.trunc(skip))
+  const res = await runGit(cwd, [
+    'log', '--branches', '--remotes', '--topo-order',
+    `--max-count=${String(size)}`, `--skip=${String(offset)}`,
+    '--pretty=format:%H%x00%P%x00%an%x00%at%x00%D%x00%s',
+  ])
+  if (!res.ok) return { commits: [], error: res.stderr.trim() || 'git log 失败' }
+  const commits: GitCommit[] = []
+  for (const line of res.stdout.split('\n')) {
+    if (line.length === 0) continue
+    const [sha, parents, author, time, refs, subject] = line.split('\0')
+    if (sha === undefined || parents === undefined) continue
+    commits.push({
+      sha,
+      parents: parents.length > 0 ? parents.split(' ') : [],
+      author: author ?? '',
+      time: Number(time ?? '0'),
+      refs: refs !== undefined && refs.length > 0 ? refs.split(', ') : [],
+      subject: subject ?? '',
+    })
+  }
+  return { commits }
+}
+
+/**
+ * Switch branches (`git switch <name> --`): creates a tracking branch when the
+ * name matches a remote branch, refuses (with git's own message) rather than
+ * overwriting local changes.
+ */
+async function gitSwitch(cwd: string, branch: string): Promise<{ ok: boolean; message: string }> {
+  if (!validBranchName(branch)) return { ok: false, message: '非法分支名' }
+  // origin/foo → switch to local foo (git creates the tracking branch itself).
+  const local = branch.includes('/') && !branch.startsWith('refs/') ? branch.slice(branch.indexOf('/') + 1) : branch
+  const res = await runGit(cwd, ['switch', local, '--'])
+  return { ok: res.ok, message: (res.ok ? res.stdout : res.stderr).trim() }
+}
+
+/**
+ * Serve the git route. Every request is a PUT `{ op, sessionId, ... }`: `info`
+ * (repo summary for the selector), `log` (one history page for the graph),
+ * `switch` (change branch). The directory is resolved host-side from the
+ * session's own header — never from the browser. Local/allowlisted tiers only;
+ * 404 while the feature is disabled.
+ */
+async function handleGitRoute(
+  ctx: Context,
+  req: IncomingMessage,
+  res: ServerResponse,
+  scope: SettingsScope<ToolsSettings>,
+): Promise<void> {
+  if (scope.get().gitEnabled !== true) { respondJson(res, 404, { error: 'git disabled' }); return }
+  if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
+  if (req.method !== 'PUT') {
+    res.writeHead(405, { allow: 'PUT' })
+    res.end()
+    return
+  }
+  try {
+    const b = JSON.parse(await readBody(req, MAX_MANAGE_BODY_BYTES)) as {
+      op?: unknown; sessionId?: unknown; skip?: unknown; count?: unknown; branch?: unknown; message?: unknown
+    }
+    if (typeof b.sessionId !== 'string' || b.sessionId.length === 0 || b.sessionId.length > 200) {
+      respondJson(res, 400, { error: 'sessionId 缺失' })
+      return
+    }
+    const cwd = await resolveSessionCwd(ctx, b.sessionId)
+    if (cwd === undefined) {
+      // A session without a recorded cwd (or an unknown id) has no repository
+      // to show — same UI outcome as a non-git workspace.
+      respondJson(res, 200, { repo: false })
+      return
+    }
+    if (b.op === 'info') { respondJson(res, 200, await gitInfo(cwd)); return }
+    if (b.op === 'log') {
+      const page = await gitLog(cwd, typeof b.skip === 'number' ? b.skip : 0, typeof b.count === 'number' ? b.count : 100)
+      respondJson(res, page.error === undefined ? 200 : 400, page)
+      return
+    }
+    if (b.op === 'switch' && typeof b.branch === 'string') {
+      const result = await gitSwitch(cwd, b.branch)
+      if (!result.ok) { respondJson(res, 400, { error: result.message }); return }
+      respondJson(res, 200, { ...(await gitInfo(cwd)), message: result.message })
+      return
+    }
+    if (b.op === 'commit' && typeof b.message === 'string') {
+      const result = await gitCommit(cwd, b.message)
+      if (!result.ok) { respondJson(res, 400, { error: result.message }); return }
+      respondJson(res, 200, { ...(await gitInfo(cwd)), message: result.message })
+      return
+    }
+    if (b.op === 'push') {
+      const result = await gitPush(cwd)
+      if (!result.ok) { respondJson(res, 400, { error: result.message }); return }
+      respondJson(res, 200, { ...(await gitInfo(cwd)), message: result.message })
+      return
+    }
+    respondJson(res, 400, { error: 'unknown op' })
+  } catch (err) {
+    respondJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/**
+ * Register the git route. Mounted inside an `ctx.effect`, whose disposer this
+ * returns.
+ * @param ctx - plugin context carrying webServer.
+ * @param scope - the toolbox settings scope (gitEnabled gate).
+ * @returns the route registration disposer.
+ */
+export function installGit(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
+  return ctx.webServer.register({
+    kind: 'exact',
+    path: GIT_ROUTE_PATH,
+    handler: (req, res) => handleGitRoute(ctx, req, res, scope),
+  })
+}

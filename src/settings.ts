@@ -1,0 +1,73 @@
+/**
+ * The toolbox settings section: one namespace carrying every feature's fields,
+ * its schema, and the whole-section validator that composes the per-feature
+ * validators.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/settings
+ */
+
+import z from '@deepseek-ai/schemastery'
+import { validateRemoteAccessSettings } from './remote-access.ts'
+import type { RemoteAccessSettings } from './remote-access.ts'
+import { validateVisionSettings } from './vision.ts'
+import type { VisionSettingsSlice } from './vision.ts'
+
+/** The whole toolbox settings section: remote access plus the standalone features. */
+export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice {
+  /** Project the sandbox-escalation tool surface per session (fixes third-party tool-call loops under full access); on by default. */
+  sandboxEscalationFix: boolean
+  /** Client-side UI tweaks (界面优化); off by default. First fix widens the composer stats line so it stops truncating. */
+  uiOptimize: boolean
+  /** 插件管理: enable/disable profile plugins + install/remove packages via the plugins route; off by default. */
+  pluginsEnabled: boolean
+  /** MCP 管理: add/remove MCP servers by editing the hot-reloaded patch layer; off by default. */
+  mcpEnabled: boolean
+  /** Skills 管理: add/remove skills in the user skill root; off by default. */
+  skillsEnabled: boolean
+  /** Git 工具: branch selector above the composer + commit graph, backed by the git route; off by default. */
+  gitEnabled: boolean
+  /** 宠物: the desk-pet widget mirroring the current session's state; off by default. */
+  petEnabled: boolean
+  /** 宠物大小: on-screen height in px. */
+  petSize: number
+  /** 宠物不透明度: 20–100 (%). */
+  petOpacity: number
+  /** 宠物状态徽章: show the emoji state badge near her head. */
+  petShowBadge: boolean
+  /** 宠物眼神跟随鼠标. */
+  petGaze: boolean
+  /** 宠物眨眼. */
+  petBlink: boolean
+  /** 宠物摇尾. */
+  petWag: boolean
+}
+
+/** Schema and composition-layer defaults for the toolbox settings section. */
+export const Config: z<ToolsSettings> = z.object({
+  enabled: z.boolean().default(false),
+  port: z.natural().min(1).max(65535).default(3081),
+  allowedClientIps: z.array(z.string()).default([]),
+  sandboxEscalationFix: z.boolean().default(true),
+  visionEnabled: z.boolean().default(false),
+  visionGlobalModel: z.string().default(''),
+  visionModels: z.array(z.string()).default([]),
+  visionManaged: z.dict(z.union([z.array(z.string()), z.const(null)])).default({}),
+  uiOptimize: z.boolean().default(false),
+  pluginsEnabled: z.boolean().default(false),
+  mcpEnabled: z.boolean().default(false),
+  skillsEnabled: z.boolean().default(false),
+  gitEnabled: z.boolean().default(false),
+  petEnabled: z.boolean().default(false),
+  petSize: z.natural().min(120).max(600).default(320),
+  petOpacity: z.natural().min(20).max(100).default(100),
+  petShowBadge: z.boolean().default(true),
+  petGaze: z.boolean().default(true),
+  petBlink: z.boolean().default(true),
+  petWag: z.boolean().default(true),
+})
+
+/** Whole-section validation: the remote-access fields plus the vision fields. */
+export function validateToolsSettings(value: ToolsSettings): void {
+  validateRemoteAccessSettings(value)
+  validateVisionSettings(value)
+}

@@ -1,0 +1,798 @@
+/**
+ * 宠物 — a desk-pet widget that mirrors the current conversation's live state
+ * with different expressions. Pure DOM (no react-dom), draggable, position
+ * persisted locally. Emoji placeholders render every state until real art is
+ * dropped in (the face layer is one element — swapping it for `<img>` sprites
+ * later touches nothing else).
+ *
+ * State sources (all plain getSnapshot/subscribe stores, no React):
+ *  - `sessions.list` — which session is current;
+ *  - `sessions.binding(current).session` — the ConversationSnapshot face:
+ *    `running`, `partial.blocks` (thinking vs answering), `runningCalls`
+ *    (tool name → action bucket), `pending` (approval/question waits),
+ *    `queue`, `lastAgentError`;
+ *  - `session.projections.faceOf('contextPressure')` — context percent;
+ *  - `connection.hostDescription` — undefined ⟺ host disconnected.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/client/pet
+ */
+
+import type { RemoteAccessStore } from './store.ts'
+
+/** Minimal observable store face (matches DSH's ObservableSnapshot). */
+interface Obs<T> { getSnapshot(): T; subscribe(callback: () => void): () => void }
+
+/** The ConversationSnapshot fields the pet reads (structural, host-version tolerant). */
+interface SnapLike {
+  running?: boolean
+  partial?: { blocks?: { kind?: string }[] } | null
+  runningCalls?: { name?: string }[]
+  pending?: { kind?: string }[]
+  queue?: { placement?: string }[]
+  lastAgentError?: string | null
+}
+
+/** The session face: the snapshot store plus the projections registry. */
+interface SessionFaceLike extends Obs<SnapLike> {
+  projections?: { faceOf(key: string): Obs<unknown> | undefined }
+}
+
+/** What the pet needs from the client services (all optional — absent = feature degrades). */
+export interface PetSources {
+  sessions?: {
+    list?: Obs<{ current?: string }>
+    binding?(id: string): { session?: SessionFaceLike } | undefined
+  }
+  connection?: { hostDescription?: Obs<unknown> }
+}
+
+/** Every pet state; asset files are named after these. */
+type PetState =
+  | 'idle' | 'thinking' | 'answering'
+  | 'tool-read' | 'tool-edit' | 'tool-run' | 'tool-web' | 'tool-agent' | 'tool'
+  | 'waiting' | 'happy' | 'error' | 'sleeping' | 'faint' | 'full'
+
+/** Placeholder faces until real art lands. */
+const FACES: Record<PetState, string> = {
+  'idle': '🐱',
+  'thinking': '🤔',
+  'answering': '✍️',
+  'tool-read': '🔍',
+  'tool-edit': '📝',
+  'tool-run': '⚙️',
+  'tool-web': '🌐',
+  'tool-agent': '📣',
+  'tool': '🔧',
+  'waiting': '🙋',
+  'happy': '🎉',
+  'error': '😿',
+  'sleeping': '😴',
+  'faint': '😵',
+  'full': '🤢',
+}
+
+/** Bubble label per state. */
+const LABELS: Record<PetState, string> = {
+  'idle': '待机中',
+  'thinking': '思考中……',
+  'answering': '正在回复',
+  'tool-read': '在找文件 / 读文件',
+  'tool-edit': '在改文件',
+  'tool-run': '在跑命令',
+  'tool-web': '在上网查资料',
+  'tool-agent': '在指挥子代理',
+  'tool': '在干活',
+  'waiting': '等你拍板!',
+  'happy': '搞定啦',
+  'error': '出错了……',
+  'sleeping': '睡着了 zzz',
+  'faint': '连不上主机了',
+  'full': '上下文快吃撑了',
+}
+
+/** Working states animate with a bob. */
+const WORKING = new Set<PetState>(['thinking', 'answering', 'tool-read', 'tool-edit', 'tool-run', 'tool-web', 'tool-agent', 'tool'])
+
+/** Map a model-facing tool name onto an action bucket. */
+function toolBucket(name: string): PetState {
+  if (/^(read|read_image|grep|glob)$/.test(name)) return 'tool-read'
+  if (/^(edit|write|str_replace_editor)$/.test(name)) return 'tool-edit'
+  if (/^(bash|pwsh)$/.test(name)) return 'tool-run'
+  if (/^web_/.test(name)) return 'tool-web'
+  if (/agent|send_message/.test(name)) return 'tool-agent'
+  return 'tool'
+}
+
+/** Asset route (host serves `<profile>/pet-assets/<name>`; 404s fall back to emoji). */
+const ASSET_ROUTE = '/ypuddin/pet-asset?name='
+/** Manifest endpoint: VPet-style scan of state folders → frame lists. */
+const MANIFEST_ROUTE = '/ypuddin/pet-asset?manifest=1'
+
+/** One sequence state's phases (frame paths relative to the asset root). */
+interface SeqPhases { start: string[]; loop: string[]; end: string[] }
+
+/** The bust eye rig (v1 circle-avatar fallback; coords in `size`-space). */
+interface PetRig {
+  size: number
+  maxShift: number
+  eyes: { x: number; y: number; w: number; h: number }[]
+}
+
+/** The full-body rig: tail pivot for the wag, blink overlay box, iris boxes (coords in w×h-space). */
+interface PetRig2 {
+  v: 2
+  w: number
+  h: number
+  maxShift: number
+  pivot: { x: number; y: number }
+  blink: { x: number; y: number; w: number; h: number }
+  eyes: { x: number; y: number; w: number; h: number }[]
+}
+
+const STYLE_ID = 'ypuddin-pet-style'
+/** localStorage key for the dragged position. */
+export const PET_POS_KEY = 'ypuddin-pet-pos'
+const POS_KEY = PET_POS_KEY
+/** Window event the settings page fires to snap the pet back to its default corner. */
+export const PET_RESET_EVENT = 'yp-pet-reset'
+/** Idle this long → sleeping. */
+const SLEEP_AFTER_MS = 5 * 60_000
+/** Celebrate this long after a run finishes. */
+const HAPPY_MS = 2_500
+
+/** Hold the last tool pose across brief gaps between calls (no desk↔thinking thrash). */
+const TOOL_HOLD_MS = 1_500
+/** Show the error face this long after a new agent error. */
+const ERROR_MS = 8_000
+/** Context percent that flips the idle face to "full". */
+const FULL_AT = 85
+
+const PET_CSS = `
+.yp-pet {
+  position: fixed; z-index: 60; width: 72px; height: 72px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--dsw-alias-bg-base, #fff); box-sizing: border-box;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.22));
+  box-shadow: 0 6px 24px rgba(0,0,0,.14);
+  cursor: grab; user-select: none; touch-action: none;
+}
+.yp-pet:active { cursor: grabbing; }
+.yp-pet.yp-pet-art { width: 92px; height: 92px; }
+.yp-pet.yp-pet-body {
+  width: auto; height: auto; border-radius: 0;
+  background: transparent; border: none; box-shadow: none;
+}
+.yp-pet-stage { position: relative; pointer-events: none; }
+.yp-pet-stage img { position: absolute; user-select: none; -webkit-user-drag: none; }
+.yp-pet-layer { left: 0; top: 0; width: 100%; height: 100%; }
+.yp-pet-seq { object-fit: contain; }
+.yp-pet-tail { animation: yp-pet-wag 2.6s ease-in-out infinite; }
+.yp-pet[data-anim="work"] .yp-pet-tail { animation-duration: 1.2s; }
+.yp-pet[data-state="sleeping"] .yp-pet-stage { filter: saturate(.85) brightness(.92); }
+.yp-pet[data-state="faint"] .yp-pet-stage { filter: grayscale(.8) brightness(.9); }
+@keyframes yp-pet-wag { 0%, 100% { transform: rotate(-13deg) } 50% { transform: rotate(15deg) } }
+.yp-pet-face { font-size: 36px; line-height: 1; pointer-events: none; }
+.yp-pet-rig {
+  position: absolute; inset: 2px; border-radius: 50%; overflow: hidden;
+  pointer-events: none; display: none;
+  animation: yp-pet-breathe 3.6s ease-in-out infinite; transform-origin: 50% 92%;
+}
+.yp-pet-rig img { position: absolute; display: block; }
+.yp-pet-rig .yp-pet-flat { left: 0; top: 0; width: 100%; height: 100%; }
+@keyframes yp-pet-breathe { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.015) } }
+.yp-pet[data-anim="work"] .yp-pet-face { animation: yp-pet-bob .9s ease-in-out infinite; }
+.yp-pet[data-anim="happy"] .yp-pet-face { animation: yp-pet-jump .5s ease-in-out 4; }
+.yp-pet[data-anim="waiting"] .yp-pet-face { animation: yp-pet-wave 1.1s ease-in-out infinite; }
+@keyframes yp-pet-bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-5px) } }
+@keyframes yp-pet-jump { 0%,100% { transform: translateY(0) scale(1) } 50% { transform: translateY(-10px) scale(1.08) } }
+@keyframes yp-pet-wave { 0%,100% { transform: rotate(-8deg) } 50% { transform: rotate(10deg) } }
+`
+
+/** Inject the pet stylesheet once; returns the remover. */
+function ensurePetStyles(): () => void {
+  let node = document.getElementById(STYLE_ID)
+  if (node === null) {
+    node = document.createElement('style')
+    node.id = STYLE_ID
+    node.textContent = PET_CSS
+    document.head.append(node)
+  }
+  const owned = node
+  return () => { owned.remove() }
+}
+
+/** The pet widget: a draggable full-body sprite driven by the state machine (art tells the state — no badge, no bubble). */
+class PetWidget {
+  private readonly root: HTMLElement
+  private readonly face: HTMLElement
+  private readonly unsubs: (() => void)[] = []
+  private faceUnsub: (() => void) | undefined
+  private ctxUnsub: (() => void) | undefined
+  private session: SessionFaceLike | undefined
+  private boundSession = ''
+  private ctxPercent: number | undefined
+  private readonly tick: number
+  private readonly bornAt = Date.now()
+  private lastActivity = Date.now()
+  private happyUntil = 0
+  private errorUntil = 0
+  private prevRunning = false
+  private prevError: string | null = null
+  private state: PetState = 'idle'
+  private disposed = false
+  /** Last mouse position, consumed by the rAF-throttled idle gaze. */
+  private mouseX = 0
+  private mouseY = 0
+  private gazeRaf = 0
+  private readonly onMouse: (e: MouseEvent) => void
+  private onReset: (() => void) | undefined
+  /** Layered idle art (loaded from the asset route; absent = emoji mode). */
+  private rig: PetRig | undefined
+  private rigEl: HTMLElement | undefined
+  private irisEls: HTMLElement[] = []
+  /** Full-body rig (preferred over the bust rig when present). */
+  private rig2: PetRig2 | undefined
+  private blinkEl: HTMLElement | undefined
+  private blinkTimer = 0
+  /** VPet-style frame sequences (highest-priority display mode). */
+  private seq: Map<string, SeqPhases> | undefined
+  private seqImg: HTMLImageElement | undefined
+  private seqFps = 8
+  private seqTimer = 0
+  /** What is playing right now. */
+  private playing: { state: string; phase: 'start' | 'loop' | 'end'; idx: number } | undefined
+  /** Folder the state machine wants next (switched at frame boundaries). */
+  private desiredSeq = 'idle'
+  /** One-shot reaction (摸头) overriding the desired state until its cycle ends. */
+  private transientSeq: string | undefined
+  private seqAspect = 0.625
+  /** Last tool bucket seen while running, held across brief inter-call gaps. */
+  private lastBucket: PetState | undefined
+  private lastBucketAt = 0
+  /** Per-folder loop position, so re-entering a state resumes instead of resetting. */
+  private readonly loopPos = new Map<string, number>()
+
+  constructor(private readonly store: RemoteAccessStore, private readonly sources: PetSources) {
+    this.face = document.createElement('span')
+    this.face.className = 'yp-pet-face'
+    this.root = document.createElement('div')
+    this.root.className = 'yp-pet'
+    this.root.append(this.face)
+    document.body.append(this.root)
+    this.restorePosition()
+    this.installDrag()
+    const list = sources.sessions?.list
+    if (list !== undefined) this.unsubs.push(list.subscribe(() => { this.update() }))
+    const host = sources.connection?.hostDescription
+    if (host !== undefined) this.unsubs.push(host.subscribe(() => { this.update() }))
+    // Periodic tick drives the sleep/happy/error timers even without events.
+    this.tick = window.setInterval(() => { this.update() }, 5_000)
+    // Idle gaze: the face leans a few px toward the cursor (rAF-throttled).
+    // Working states own the transform via their CSS animations, so the gaze
+    // only ever writes while idle and clears itself on leave.
+    this.onMouse = (e: MouseEvent): void => {
+      this.mouseX = e.clientX
+      this.mouseY = e.clientY
+      if (this.gazeRaf !== 0) return
+      this.gazeRaf = requestAnimationFrame(() => {
+        this.gazeRaf = 0
+        if (this.disposed) return
+        // Full-body: eyes track in every awake state; sleeping/fainted eyes rest.
+        const awake = this.rig2 !== undefined
+          ? this.state !== 'sleeping' && this.state !== 'faint'
+          : this.state === 'idle' || this.state === 'full'
+        if (!awake) {
+          if (this.face.style.transform !== '') this.face.style.transform = ''
+          for (const iris of this.irisEls) iris.style.transform = ''
+          return
+        }
+        const rect = this.root.getBoundingClientRect()
+        const dx = this.mouseX - (rect.left + rect.width / 2)
+        const dy = this.mouseY - (rect.top + rect.height * 0.2)
+        const len = Math.hypot(dx, dy)
+        if (this.rig2 !== undefined) {
+          const reach = this.rig2.maxShift / this.rig2.h * rect.height
+          const x = len > 0 ? dx / len * Math.min(reach, len / 30) : 0
+          const y = len > 0 ? dy / len * Math.min(reach, len / 30) : 0
+          const t = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`
+          for (const iris of this.irisEls) iris.style.transform = t
+          return
+        }
+        if (this.rig !== undefined && this.rigEl?.style.display === 'block') {
+          // Real pupil tracking: shift the iris layers inside their sockets.
+          const reach = this.rig.maxShift / this.rig.size * rect.width
+          const x = len > 0 ? dx / len * Math.min(reach, len / 30) : 0
+          const y = len > 0 ? dy / len * Math.min(reach, len / 30) : 0
+          const t = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`
+          for (const iris of this.irisEls) iris.style.transform = t
+          return
+        }
+        const reach = 4
+        const x = len > 0 ? dx / len * Math.min(reach, len / 40) : 0
+        const y = len > 0 ? dy / len * Math.min(reach, len / 40) : 0
+        this.face.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+      })
+    }
+    document.addEventListener('mousemove', this.onMouse, { passive: true })
+    this.onReset = (): void => {
+      try { localStorage.removeItem(POS_KEY) } catch { /* nothing to clear */ }
+      this.root.style.left = ''
+      this.root.style.top = ''
+      this.restorePosition()
+    }
+    window.addEventListener(PET_RESET_EVENT, this.onReset)
+    this.unsubs.push(store.subscribe(() => { this.applyConfig(); this.render() }))
+    void this.loadRig()
+    this.applyConfig()
+    this.update()
+  }
+
+  /** Current pet config with defaults (host may predate a field). Blink/wag/gaze are character behavior, not config. */
+  private cfg(): { size: number; opacity: number } {
+    const v = this.store.getSnapshot().value
+    return {
+      size: typeof v?.petSize === 'number' ? v.petSize : 320,
+      opacity: typeof v?.petOpacity === 'number' ? v.petOpacity : 100,
+    }
+  }
+
+  /** Apply size/opacity/wag to the DOM (live, no remount). */
+  private applyConfig(): void {
+    const c = this.cfg()
+    this.root.style.opacity = String(c.opacity / 100)
+    if (this.seq !== undefined && this.rigEl !== undefined) {
+      this.rigEl.style.height = `${String(c.size)}px`
+      this.rigEl.style.width = `${String(Math.round(c.size * this.seqAspect))}px`
+    } else if (this.rig2 !== undefined && this.rigEl !== undefined) {
+      this.rigEl.style.height = `${String(c.size)}px`
+      this.rigEl.style.width = `${String(Math.round(c.size * this.rig2.w / this.rig2.h))}px`
+    }
+  }
+
+  /** Display mode ladder: frame sequences → full-body rig → bust rig → emoji. */
+  private async loadRig(): Promise<void> {
+    if (await this.loadSequence()) return
+    if (await this.loadBodyRig()) return
+    await this.loadBustRig()
+  }
+
+  /** VPet-style sequence mode: needs at least an `idle` folder with loop frames. */
+  private async loadSequence(): Promise<boolean> {
+    try {
+      const res = await fetch(MANIFEST_ROUTE)
+      if (!res.ok) return false
+      const data = await res.json() as { fps?: number; states?: Record<string, Partial<SeqPhases>> }
+      const map = new Map<string, SeqPhases>()
+      for (const [state, v] of Object.entries(data.states ?? {})) {
+        const phases: SeqPhases = { start: v.start ?? [], loop: v.loop ?? [], end: v.end ?? [] }
+        if (phases.start.length + phases.loop.length + phases.end.length > 0) map.set(state, phases)
+      }
+      const idle = map.get('idle')
+      if (this.disposed || idle === undefined || idle.loop.length === 0) return false
+      this.seq = map
+      this.seqFps = typeof data.fps === 'number' ? Math.min(30, Math.max(2, data.fps)) : 8
+      const stage = document.createElement('div')
+      stage.className = 'yp-pet-stage'
+      const img = document.createElement('img')
+      img.className = 'yp-pet-layer yp-pet-seq'
+      img.draggable = false
+      img.addEventListener('load', () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          this.seqAspect = img.naturalWidth / img.naturalHeight
+          this.applyConfig()
+        }
+      })
+      stage.append(img)
+      this.seqImg = img
+      this.rigEl = stage
+      this.root.insertBefore(stage, this.face)
+      this.root.classList.add('yp-pet-body')
+      // Preload every frame so playback never flashes empty.
+      for (const phases of map.values()) {
+        for (const list of [phases.start, phases.loop, phases.end]) {
+          for (const f of list) new Image().src = ASSET_ROUTE + encodeURIComponent(f)
+        }
+      }
+      this.applyConfig()
+      this.playing = { state: 'idle', phase: idle.start.length > 0 ? 'start' : 'loop', idx: -1 }
+      this.seqTick()
+      this.render()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Map a pet state onto the best existing sequence folder (tool-* and answering → tool → idle). */
+  private seqFolderFor(state: PetState): string {
+    if (this.seq === undefined) return 'idle'
+    if (this.seq.has(state)) return state
+    // Typing out the reply is desk work too — reuse the tool art unless a
+    // dedicated answering folder exists.
+    if ((state.startsWith('tool-') || state === 'answering') && this.seq.has('tool')) return 'tool'
+    return 'idle'
+  }
+
+  /**
+   * Advance one frame. VPet grammar: `start` plays once, `loop` repeats,
+   * `end` plays once on the way out; the desired state is re-checked at every
+   * frame boundary so switches feel snappy but never tear a frame.
+   */
+  private seqTick(): void {
+    if (this.disposed || this.seq === undefined || this.seqImg === undefined) return
+    let p = this.playing
+    if (p === undefined) return
+    const target = this.transientSeq ?? this.desiredSeq
+    let frames = (this.seq.get(p.state) ?? { start: [], loop: [], end: [] })[p.phase]
+    p.idx++
+    if (p.phase === 'loop' && target !== p.state && p.idx < frames.length && frames.length > 0) {
+      // Leaving mid-pass: jump to the exit phase at this frame boundary — a
+      // 5-second loop must not delay a state switch until the pass ends.
+      // (A transient playing its own folder has target === state, so one-shot
+      // reactions still finish their full pass before clearing.)
+      p.phase = 'end'
+      p.idx = 0
+      frames = (this.seq.get(p.state) ?? { start: [], loop: [], end: [] }).end
+      if (frames.length === 0) p.idx = -1
+    } else if (p.idx >= frames.length || frames.length === 0) {
+      if (p.phase === 'start') {
+        p.phase = 'loop'
+        p.idx = 0
+      } else if (p.phase === 'loop') {
+        if (target !== p.state || (this.transientSeq !== undefined && this.transientSeq === p.state)) {
+          // Leaving (or a one-shot reaction finished its single loop pass).
+          if (this.transientSeq === p.state) this.transientSeq = undefined
+          p.phase = 'end'
+          p.idx = 0
+        } else {
+          p.idx = 0
+        }
+      } else {
+        // end finished → enter the target state. A folder without a start
+        // phase RESUMES its loop where it last left off — rapid tool↔thinking
+        // alternation must not reset the desk animation to frame 0 every call.
+        // (A start phase is a deliberate performance and still replays.)
+        const next = this.transientSeq ?? this.desiredSeq
+        const np = this.seq.get(next) ?? { start: [], loop: [], end: [] }
+        const resume = np.start.length > 0 ? 0 : Math.min(this.loopPos.get(next) ?? 0, Math.max(0, np.loop.length - 1))
+        p = { state: next, phase: np.start.length > 0 ? 'start' : 'loop', idx: np.start.length > 0 ? 0 : resume }
+        this.playing = p
+      }
+      frames = (this.seq.get(p.state) ?? { start: [], loop: [], end: [] })[p.phase]
+      if (frames.length === 0 && p.phase !== 'end') {
+        // A state with no art in this phase: hop to its exit handling next tick.
+        p.phase = 'end'
+        p.idx = -1
+      }
+    }
+    if (p.phase === 'loop' && p.idx >= 0) this.loopPos.set(p.state, p.idx)
+    const frame = frames[Math.min(Math.max(0, p.idx), Math.max(0, frames.length - 1))]
+    if (frame !== undefined) {
+      const encoded = encodeURIComponent(frame)
+      if (!this.seqImg.src.endsWith(encoded)) this.seqImg.src = ASSET_ROUTE + encoded
+    }
+    this.seqTimer = window.setTimeout(() => { this.seqTick() }, Math.round(1000 / this.seqFps))
+  }
+
+  /** Full-body mode: tail-wag layer + iris gaze + real blink overlay. */
+  private async loadBodyRig(): Promise<boolean> {
+    try {
+      const res = await fetch(`${ASSET_ROUTE}rig2.json`)
+      if (!res.ok) return false
+      const rig = await res.json() as PetRig2
+      if (this.disposed || rig.v !== 2 || !Array.isArray(rig.eyes) || rig.w <= 0 || rig.h <= 0) return false
+      const size = this.cfg().size
+      const stage = document.createElement('div')
+      stage.className = 'yp-pet-stage'
+      stage.style.width = `${String(Math.round(size * rig.w / rig.h))}px`
+      stage.style.height = `${String(size)}px`
+      const layer = (name: string, cls: string): HTMLImageElement => {
+        const img = document.createElement('img')
+        img.src = `${ASSET_ROUTE}${name}`
+        img.className = cls
+        img.draggable = false
+        stage.append(img)
+        return img
+      }
+      const place = (img: HTMLImageElement, b: { x: number; y: number; w: number; h: number }): void => {
+        img.style.left = `${String(b.x / rig.w * 100)}%`
+        img.style.top = `${String(b.y / rig.h * 100)}%`
+        img.style.width = `${String(b.w / rig.w * 100)}%`
+        img.style.height = `${String(b.h / rig.h * 100)}%`
+      }
+      const tail = layer('idle2-tail.png', 'yp-pet-layer yp-pet-tail')
+      tail.style.transformOrigin = `${String(rig.pivot.x / rig.w * 100)}% ${String(rig.pivot.y / rig.h * 100)}%`
+      layer('idle2-body.png', 'yp-pet-layer')
+      this.irisEls = rig.eyes.map((e, i) => {
+        const img = layer(`idle2-iris-${String(i)}.png`, '')
+        place(img, e)
+        return img
+      })
+      layer('idle2-front.png', 'yp-pet-layer')
+      const blink = layer('idle2-blink.png', '')
+      place(blink, rig.blink)
+      blink.style.display = 'none'
+      this.blinkEl = blink
+      this.rig2 = rig
+      this.rigEl = stage
+      this.root.insertBefore(stage, this.face)
+      this.root.classList.add('yp-pet-body')
+      this.scheduleBlink()
+      this.render()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Random natural blink loop (held closed while sleeping/fainted — render() owns that). */
+  private scheduleBlink(): void {
+    if (this.disposed || this.blinkEl === undefined) return
+    this.blinkTimer = window.setTimeout(() => {
+      const holding = this.state === 'sleeping' || this.state === 'faint'
+      if (!holding && this.blinkEl !== undefined && this.rigEl?.style.display !== 'none') {
+        this.blinkEl.style.display = 'block'
+        window.setTimeout(() => {
+          if (!this.disposed && this.state !== 'sleeping' && this.state !== 'faint' && this.blinkEl !== undefined) {
+            this.blinkEl.style.display = 'none'
+          }
+        }, 130)
+      }
+      this.scheduleBlink()
+    }, 2800 + Math.random() * 3600)
+  }
+
+  /** Bust circle-avatar mode (v1 fallback). */
+  private async loadBustRig(): Promise<void> {
+    try {
+      const res = await fetch(`${ASSET_ROUTE}rig.json`)
+      if (!res.ok) return
+      const rig = await res.json() as PetRig
+      if (this.disposed || !Array.isArray(rig.eyes) || rig.size <= 0) return
+      const container = document.createElement('div')
+      container.className = 'yp-pet-rig'
+      const layer = (name: string, cls: string): HTMLImageElement => {
+        const img = document.createElement('img')
+        img.src = `${ASSET_ROUTE}${name}`
+        img.className = cls
+        img.draggable = false
+        container.append(img)
+        return img
+      }
+      layer('idle-back.png', 'yp-pet-flat')
+      this.irisEls = rig.eyes.map((e, i) => {
+        const img = layer(`idle-iris-${String(i)}.png`, '')
+        img.style.left = `${String(e.x / rig.size * 100)}%`
+        img.style.top = `${String(e.y / rig.size * 100)}%`
+        img.style.width = `${String(e.w / rig.size * 100)}%`
+        img.style.height = `${String(e.h / rig.size * 100)}%`
+        return img
+      })
+      layer('idle-front.png', 'yp-pet-flat')
+      this.rig = rig
+      this.rigEl = container
+      this.root.insertBefore(container, this.face)
+      this.root.classList.add('yp-pet-art')
+      this.render()
+    } catch { /* asset route absent (old host) or bad rig: emoji mode stays */ }
+  }
+
+  /** Re-resolve the current session's face when the selection changes. */
+  private rebind(): void {
+    const current = this.sources.sessions?.list?.getSnapshot().current ?? ''
+    if (current === this.boundSession) return
+    this.boundSession = current
+    this.faceUnsub?.()
+    this.faceUnsub = undefined
+    this.ctxUnsub?.()
+    this.ctxUnsub = undefined
+    this.session = undefined
+    this.ctxPercent = undefined
+    if (current.length === 0) return
+    try {
+      this.session = this.sources.sessions?.binding?.(current)?.session
+    } catch {
+      this.session = undefined
+    }
+    if (this.session === undefined) return
+    this.faceUnsub = this.session.subscribe(() => { this.update() })
+    try {
+      const ctx = this.session.projections?.faceOf('contextPressure')
+      if (ctx !== undefined) {
+        const read = (): void => {
+          const value = ctx.getSnapshot() as { projectedTokens?: number; pressureTokens?: number; contextWindow?: number } | undefined
+          const used = value?.projectedTokens ?? value?.pressureTokens
+          this.ctxPercent = value?.contextWindow !== undefined && value.contextWindow > 0 && used !== undefined
+            ? Math.min(100, Math.round(used / value.contextWindow * 100))
+            : undefined
+        }
+        this.ctxUnsub = ctx.subscribe(() => { read(); this.update() })
+        read()
+      }
+    } catch {
+      this.ctxPercent = undefined
+    }
+  }
+
+  /** Recompute the state machine and re-render when it changed. */
+  private update(): void {
+    if (this.disposed) return
+    this.rebind()
+    const now = Date.now()
+    const snap = this.session?.getSnapshot()
+    const running = snap?.running === true
+    // Edges first: celebration on finish, grief on a fresh agent error.
+    if (this.prevRunning && !running) {
+      this.happyUntil = now + HAPPY_MS
+      this.lastActivity = now
+    }
+    if (running) this.lastActivity = now
+    this.prevRunning = running
+    const agentError = snap?.lastAgentError ?? null
+    if (agentError !== null && agentError !== this.prevError) {
+      this.errorUntil = now + ERROR_MS
+      this.happyUntil = 0
+    }
+    this.prevError = agentError
+    this.state = this.compute(snap, running, now)
+    this.render()
+    // Timers (happy/error decay) need one follow-up paint shortly after expiry.
+    if (this.happyUntil > now || this.errorUntil > now) {
+      window.setTimeout(() => { this.update() }, Math.min(this.happyUntil > now ? this.happyUntil - now : Infinity, this.errorUntil > now ? this.errorUntil - now : Infinity) + 50)
+    }
+  }
+
+  /** The state machine, highest priority first. */
+  private compute(snap: SnapLike | undefined, running: boolean, now: number): PetState {
+    const host = this.sources.connection?.hostDescription
+    // Grace period after mount: hostDescription is also undefined before the
+    // first connect, which is not a faint.
+    if (host !== undefined && host.getSnapshot() === undefined && now - this.bornAt > 5_000) return 'faint'
+    if ((snap?.pending?.length ?? 0) > 0) { this.lastActivity = now; return 'waiting' }
+    if (this.errorUntil > now) return 'error'
+    if (running) {
+      const calls = snap?.runningCalls ?? []
+      const last = calls[calls.length - 1]
+      if (last?.name !== undefined) {
+        const bucket = toolBucket(last.name)
+        this.lastBucket = bucket
+        this.lastBucketAt = now
+        return bucket
+      }
+      // Brief gaps between calls would flip her desk↔thinking on every tool
+      // invocation; hold the last tool pose through the gap instead.
+      if (this.lastBucket !== undefined && now - this.lastBucketAt < TOOL_HOLD_MS) return this.lastBucket
+      const blocks = snap?.partial?.blocks ?? []
+      const kind = blocks[blocks.length - 1]?.kind
+      return kind === 'text' ? 'answering' : 'thinking'
+    }
+    if (this.happyUntil > now) return 'happy'
+    if (this.ctxPercent !== undefined && this.ctxPercent >= FULL_AT) return 'full'
+    if (now - this.lastActivity > SLEEP_AFTER_MS) return 'sleeping'
+    return 'idle'
+  }
+
+  /** Paint the current state: the art carries the expression (no badge, no bubble; hover title only). */
+  private render(): void {
+    if (this.seq !== undefined || this.rig2 !== undefined) {
+      // Full-body mode: she is always on screen; sleeping/fainting dim the art.
+      if (this.seq !== undefined) this.desiredSeq = this.seqFolderFor(this.state)
+      this.face.style.display = 'none'
+      if (this.blinkEl !== undefined) {
+        const hold = this.state === 'sleeping' || this.state === 'faint'
+        if (hold) this.blinkEl.style.display = 'block'
+      }
+      if (this.root.getAttribute('data-state') !== this.state) this.root.setAttribute('data-state', this.state)
+    } else {
+      const useRig = this.rigEl !== undefined && (this.state === 'idle' || this.state === 'full')
+      if (this.rigEl !== undefined) this.rigEl.style.display = useRig ? 'block' : 'none'
+      this.face.style.display = useRig ? 'none' : ''
+    }
+    const face = FACES[this.state]
+    if (this.face.textContent !== face) this.face.textContent = face
+    const anim = WORKING.has(this.state) ? 'work' : this.state === 'happy' ? 'happy' : this.state === 'waiting' ? 'waiting' : ''
+    if (this.root.getAttribute('data-anim') !== anim) this.root.setAttribute('data-anim', anim)
+    this.root.title = LABELS[this.state]
+  }
+
+  /** Restore the saved position (clamped into the viewport) or use the default corner. */
+  private restorePosition(): void {
+    let pos: { x: number; y: number } | undefined
+    try {
+      const raw = localStorage.getItem(POS_KEY)
+      if (raw !== null) pos = JSON.parse(raw) as { x: number; y: number }
+    } catch { /* corrupted position resets to the default corner */ }
+    if (pos !== undefined && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+      this.root.style.left = `${String(Math.min(Math.max(0, pos.x), window.innerWidth - 80))}px`
+      this.root.style.top = `${String(Math.min(Math.max(0, pos.y), window.innerHeight - 80))}px`
+    } else {
+      this.root.style.right = '24px'
+      this.root.style.bottom = '110px'
+    }
+  }
+
+  /** Pointer drag with click-vs-drag discrimination (4px threshold). */
+  private installDrag(): void {
+    let startX = 0
+    let startY = 0
+    let baseLeft = 0
+    let baseTop = 0
+    let dragging = false
+    let moved = false
+    const onMove = (e: PointerEvent): void => {
+      if (!dragging) return
+      const dx = e.clientX - startX
+      const dy = e.clientY - startY
+      if (Math.abs(dx) + Math.abs(dy) > 4) moved = true
+      if (!moved) return
+      const x = Math.min(Math.max(-20, baseLeft + dx), window.innerWidth - Math.max(60, this.root.offsetWidth * 0.4))
+      const y = Math.min(Math.max(0, baseTop + dy), window.innerHeight - Math.max(60, this.root.offsetHeight * 0.4))
+      this.root.style.left = `${String(x)}px`
+      this.root.style.top = `${String(y)}px`
+      this.root.style.right = 'auto'
+      this.root.style.bottom = 'auto'
+    }
+    const onUp = (): void => {
+      if (!dragging) return
+      dragging = false
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      if (moved) {
+        const rect = this.root.getBoundingClientRect()
+        try { localStorage.setItem(POS_KEY, JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) })) } catch { /* private mode: position just not saved */ }
+      } else {
+        if (this.seq?.has('touch') === true && this.transientSeq === undefined) this.transientSeq = 'touch'
+      }
+    }
+    this.root.addEventListener('pointerdown', (e: PointerEvent) => {
+      dragging = true
+      moved = false
+      startX = e.clientX
+      startY = e.clientY
+      const rect = this.root.getBoundingClientRect()
+      baseLeft = rect.left
+      baseTop = rect.top
+      document.addEventListener('pointermove', onMove)
+      document.addEventListener('pointerup', onUp)
+    })
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    window.clearInterval(this.tick)
+    window.clearTimeout(this.blinkTimer)
+    window.clearTimeout(this.seqTimer)
+    document.removeEventListener('mousemove', this.onMouse)
+    if (this.onReset !== undefined) window.removeEventListener(PET_RESET_EVENT, this.onReset)
+    if (this.gazeRaf !== 0) cancelAnimationFrame(this.gazeRaf)
+    for (const un of this.unsubs) un()
+    this.faceUnsub?.()
+    this.ctxUnsub?.()
+    this.root.remove()
+  }
+}
+
+/**
+ * Install the pet: mounted while `petEnabled` is on; removed when it turns off.
+ * @param store - the toolbox settings store (petEnabled gate).
+ * @param sources - client services the pet observes.
+ * @returns the effect disposer.
+ */
+export function installPet(store: RemoteAccessStore, sources: PetSources): () => void {
+  const removeStyles = ensurePetStyles()
+  let pet: PetWidget | undefined
+  const sync = (): void => {
+    const on = store.getSnapshot().value?.petEnabled === true
+    if (on && pet === undefined) pet = new PetWidget(store, sources)
+    else if (!on && pet !== undefined) { pet.dispose(); pet = undefined }
+  }
+  const unsubscribe = store.subscribe(sync)
+  sync()
+  return () => {
+    unsubscribe()
+    pet?.dispose()
+    pet = undefined
+    removeStyles()
+  }
+}

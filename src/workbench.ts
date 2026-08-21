@@ -30,7 +30,7 @@ import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, lstat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join, relative, isAbsolute, sep } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from '@deepseek-ai/dsh-settings'
@@ -619,6 +619,170 @@ async function writeEntry(path: string, content: string): Promise<{ size: number
   return writeBytes(path, bytes)
 }
 
+// ---------- 产物 (session deliverables) ----------
+
+/** One produced file: absolute path, workspace-relative when inside it. */
+interface DeliverableItem {
+  path: string
+  /** Path relative to the session workspace, or null when outside it. */
+  rel: string | null
+  /** How many mutations touched this path across the session. */
+  count: number
+  /** Event seq of the latest mutation (recency order). */
+  lastSeq: number
+  /** Epoch ms of the latest mutation, when the event carried a time. */
+  lastTime: number | null
+  /** Whether the file still exists on disk right now. */
+  exists: boolean
+}
+
+/** Structural face of one registered tool's presenters (dsh-tools). */
+interface ToolPresentersFace {
+  presentCall?: (args: unknown) => unknown
+  presentResult?: (args: unknown, result: { content: unknown; isError: boolean; meta?: unknown }) => unknown
+}
+
+/**
+ * The registry scope tool presenters resolve in — mirroring the api proxy's
+ * own rule: a live agent is that scope itself (its chain passes through its
+ * preset), a cold session uses its preset's standing key, and anything
+ * unresolvable falls back to the global layer (presenters are pure display;
+ * a miss degrades to "no view", never to an error).
+ */
+async function presenterScope(ctx: Context, sessionId: string, agentPreset: unknown): Promise<unknown> {
+  try {
+    const live = (ctx.get('agents') as { get(id: string): unknown } | undefined)?.get(sessionId)
+    if (live !== undefined) return live
+  } catch { /* unknown ids may throw */ }
+  const presets = ctx.get('agentPresets') as { standingKeyFor(preset: unknown): Promise<unknown> } | undefined
+  if (presets === undefined) return undefined
+  try {
+    return await presets.standingKeyFor(agentPreset)
+  } catch {
+    return undefined
+  }
+}
+
+/** Paths a mutation view reports — DSH's own deliverables vocabulary: a diff
+ * card, or a generic card whose kind is `edit`. Every other card produced
+ * nothing to open (reads look, deletes remove, terminals run). Call views
+ * carry `locations`; result views (DiffResultView) carry only `diffs`, so
+ * both lists are read. */
+function viewLocations(view: unknown): string[] {
+  if (view === null || typeof view !== 'object') return []
+  const v = view as { card?: unknown; kind?: unknown; locations?: unknown; diffs?: unknown }
+  const isMutation = v.card === 'diff' || (v.card === 'generic' && v.kind === 'edit')
+  if (!isMutation) return []
+  const paths: string[] = []
+  const collect = (list: unknown): void => {
+    if (!Array.isArray(list)) return
+    for (const entry of list as { path?: unknown }[]) {
+      if (entry !== null && typeof entry === 'object' && typeof entry.path === 'string') paths.push(entry.path)
+    }
+  }
+  collect(v.locations)
+  collect(v.diffs)
+  return paths
+}
+
+/**
+ * List every file the session's tool calls produced, by replaying the
+ * session's own event log through DSH's presenter registry (`ctx.tools`) —
+ * the SAME derivation the conversation's per-turn「产物」footer uses, so any
+ * mutation tool that declares its writes (fs write/edit, str_replace_editor,
+ * future ones) joins without this plugin naming it. Errored results are
+ * skipped; presenters resolve in the global registry layer (preset-scoped
+ * custom tools simply do not count). Events come from the live session when
+ * attached, else from cold persistence.
+ */
+async function listDeliverables(ctx: Context, sessionId: string, root: string): Promise<{ items: DeliverableItem[] }> {
+  let events: unknown
+  let agentPreset: unknown
+  try {
+    const attached = (ctx.get('sessions') as { get(id: string): { events?: unknown; header?: { agentPreset?: unknown } } | undefined } | undefined)?.get(sessionId)
+    events = attached?.events
+    agentPreset = attached?.header?.agentPreset
+  } catch { /* unknown ids may throw in some stores */ }
+  if (!Array.isArray(events)) {
+    const persistence = ctx.get('sessionPersistence') as { inspect(id: string): Promise<{ events?: unknown; meta?: { agentPreset?: unknown } } | undefined> } | undefined
+    try {
+      const inspected = await persistence?.inspect(sessionId)
+      events = inspected?.events
+      agentPreset = inspected?.meta?.agentPreset
+    } catch { /* purged/foreign session: no deliverables */ }
+  }
+  if (!Array.isArray(events)) return { items: [] }
+  const tools = ctx.get('tools') as { get(name: string, scope?: unknown): ToolPresentersFace | undefined } | undefined
+  if (tools === undefined) return { items: [] }
+  // Presenters live in the scope chain (a preset registers its tools into its
+  // standing layer); resolving without the scope would miss every preset tool.
+  const scope = await presenterScope(ctx, sessionId, agentPreset)
+  const calls = new Map<string, { name: string; args: unknown }>()
+  const byPath = new Map<string, { count: number; lastSeq: number; lastTime: number | null }>()
+  for (const raw of events as { type?: unknown; seq?: unknown; time?: unknown; data?: unknown }[]) {
+    if (raw === null || typeof raw !== 'object' || typeof raw.data !== 'object' || raw.data === null) continue
+    if (raw.type === 'tool/call') {
+      const data = raw.data as { callId?: unknown; name?: unknown; arguments?: unknown }
+      if (typeof data.callId !== 'string' || typeof data.name !== 'string' || typeof data.arguments !== 'string') continue
+      try {
+        calls.set(data.callId, { name: data.name, args: JSON.parse(data.arguments) })
+      } catch { /* unparseable stored arguments: this call presents nothing */ }
+      continue
+    }
+    if (raw.type !== 'tool/result') continue
+    const data = raw.data as { message?: { content?: unknown; source?: { callId?: unknown } }; meta?: unknown }
+    const block = Array.isArray(data.message?.content) ? data.message.content[0] as { content?: unknown; isError?: unknown; toolCallId?: unknown } : undefined
+    const callId = typeof data.message?.source?.callId === 'string' ? data.message.source.callId
+      : typeof block?.toolCallId === 'string' ? block.toolCallId : undefined
+    if (callId === undefined || block === undefined || block.isError === true) continue
+    const call = calls.get(callId)
+    if (call === undefined) continue
+    const def = tools.get(call.name, scope)
+    if (def === undefined) continue
+    // Union of both presenters' paths: the pending call view carries
+    // `locations`, the completed result view carries `diffs` (the client
+    // merges the two into one node; here they are read separately).
+    const paths = new Set<string>()
+    try {
+      for (const path of viewLocations(def.presentResult?.(call.args, { content: block.content, isError: false, ...data.meta === undefined ? {} : { meta: data.meta } }))) paths.add(path)
+    } catch { /* a throwing presenter contributes nothing, same as the proxy's soft-fall */ }
+    try {
+      for (const path of viewLocations(def.presentCall?.(call.args))) paths.add(path)
+    } catch { /* same soft-fall */ }
+    for (const path of paths) {
+      if (!isAbsolute(path)) continue
+      const seq = typeof raw.seq === 'number' ? raw.seq : 0
+      const time = typeof raw.time === 'number' ? raw.time : null
+      const entry = byPath.get(path)
+      if (entry === undefined) byPath.set(path, { count: 1, lastSeq: seq, lastTime: time })
+      else {
+        entry.count += 1
+        if (seq >= entry.lastSeq) { entry.lastSeq = seq; entry.lastTime = time }
+      }
+    }
+  }
+  const items: DeliverableItem[] = []
+  for (const [path, entry] of byPath) {
+    const relPath = relative(root, path)
+    const inside = relPath.length > 0 && !relPath.startsWith('..') && !isAbsolute(relPath)
+    let exists = false
+    try {
+      await stat(path)
+      exists = true
+    } catch { /* deleted since */ }
+    items.push({
+      path,
+      rel: inside ? relPath.split(sep).join('/') : null,
+      count: entry.count,
+      lastSeq: entry.lastSeq,
+      lastTime: entry.lastTime,
+      exists,
+    })
+  }
+  items.sort((a, b) => b.lastSeq - a.lastSeq)
+  return { items: items.slice(0, MAX_LIST_ENTRIES) }
+}
+
 /**
  * Serve the workbench route. Every request is a PUT `{ op, sessionId, ... }`:
  * `list` (one tree level), `read`, `write`, `create` (file or directory),
@@ -675,6 +839,10 @@ async function handleWorkbenchRoute(
     if (root === undefined) {
       // A session without a recorded cwd has no workspace to browse.
       respondJson(res, 200, { root: false })
+      return
+    }
+    if (body.op === 'deliverables') {
+      respondJson(res, 200, await listDeliverables(ctx, body.sessionId, root))
       return
     }
     if (body.op === 'list') {

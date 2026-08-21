@@ -58,6 +58,9 @@ select.yp-input{cursor:pointer}
 .yp-save{appearance:none;border:1px solid transparent;border-radius:8px;padding:5px 14px;font:inherit;font-size:13px;line-height:1.5;cursor:pointer;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3)}
 .yp-save:disabled{opacity:.4;cursor:default}
 .yp-save:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.yp-wbtoggle{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:18px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer}
+.yp-wbtoggle:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.yp-wbtoggle svg{flex:none}
 `
 
 /** Mount the plugin stylesheet once; the disposer removes it on unload. */

@@ -30,6 +30,7 @@ import type { GitSessionSource } from './git-ui.ts'
 import { ArchivedPage, setArchivedSessionsRefresh } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
 import { WorkbenchPage } from './workbench-page.ts'
+import { WorkbenchToggle } from './workbench-toggle.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { PetPage } from './pet-page.ts'
@@ -83,6 +84,9 @@ export function apply(ctx: Context): void {
   // namespace the Host serves with the card registered under that key. (rc.5
   // was a `list` slot keyed by id/order — incompatible; do not carry both.)
   slots.inject('settings.plugin.item', () => slots.register({ name: 'settings.plugin.item', key: 'ypuddin-dsh-tools', inject: injectProps }, FeatureCard))
+  // The 工作台 toggle rides the conversation header's top-right utilities row
+  // (beside Session log); the component hides itself while the feature is off.
+  slots.inject('conversation.session.header.utilities', () => slots.register({ name: 'conversation.session.header.utilities', id: 'ypuddin-workbench-toggle', inject: injectProps }, WorkbenchToggle))
   // Each section exists only while its feature is on: the card toggle is the
   // way in, and turning a feature off removes its nav entry.
   const gatedSection = (

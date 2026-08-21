@@ -27,6 +27,8 @@ import { buildWebPanel } from './workbench-web.ts'
 import type { WebPanel, WebMode } from './workbench-web.ts'
 import { buildTermPanel } from './workbench-term.ts'
 import type { TermPanel } from './workbench-term.ts'
+import { buildDeliverablesPanel } from './workbench-deliverables.ts'
+import type { DeliverablesPanel } from './workbench-deliverables.ts'
 import { renderMermaidBlocks } from './workbench-mermaid.ts'
 
 /** Route the files page talks to (PUT ops + GET serve, session-scoped). */
@@ -70,44 +72,33 @@ const WIDTH_KEY = 'yp-wb-width'
 const OPEN_KEY = 'yp-wb-open'
 /** Window event the 工作台设置 page dispatches to reset the remembered panel width. */
 export const WB_WIDTH_RESET_EVENT = 'ypuddin-wb-width-reset'
+/** Window event the header 工作台 button dispatches to toggle the panel. */
+export const WB_TOGGLE_EVENT = 'ypuddin-wb-toggle'
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 
 const PANEL_CSS = `
-.yp-wb-handle {
-  position: fixed;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 91;
-  writing-mode: vertical-rl;
-  letter-spacing: 3px;
-  padding: 12px 5px;
-  font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25));
-  border-right: none;
-  border-radius: 9px 0 0 9px;
-  background: var(--dsw-alias-bg-layer-2, #f6f7f8);
-  color: var(--dsw-alias-label-secondary, #666);
-  cursor: pointer;
-  opacity: .8;
-  transition: opacity .16s, color .16s;
-}
-.yp-wb-handle:hover { opacity: 1; color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb {
   position: fixed;
-  top: 0;
+  top: 0; /* lowered at open time to clear the header, keeping the toggle clickable */
   right: 0;
   bottom: 0;
   z-index: 92;
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  border-left: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.22));
-  box-shadow: -10px 0 32px rgba(0,0,0,.16);
+  background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-layer-1, #fff));
+  border-left: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.22));
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.22));
   color: var(--dsw-alias-label-primary, #1f2329);
   font-size: 13px;
+  /* Slide on the AppFrame sidebar's own collapse curve (ui-theme base.css tokens). */
+  transition: transform var(--ds-transition-duration-slow, .3s) var(--ds-ease-in-out, cubic-bezier(.4,0,.2,1));
+  will-change: transform;
 }
+.yp-wb[data-open="false"] { transform: translateX(calc(100% + 2px)); pointer-events: none; }
+.yp-wb[data-open="true"] { transform: translateX(0); }
+/* Dragging writes widths at pointer cadence; easing would detach the edge from the handle. */
+.yp-wb[data-dragging] { transition: none; }
+@media (prefers-reduced-motion: reduce) { .yp-wb { transition: none; } }
 .yp-wb-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 2; }
 
 .yp-wb-head {
@@ -724,6 +715,31 @@ const PANEL_CSS = `
 .yp-wb-termclose:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.16)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-termbody { flex: 1; min-height: 0; position: relative; background: var(--dsw-alias-bg-layer-1, #111418); }
 .yp-wb-termhost { position: absolute; inset: 0; padding: 6px 4px 6px 8px; }
+
+.yp-wb-dlvpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.yp-wb-dlvhint { font-size: 12px; color: var(--dsw-alias-label-tertiary, #8a919e); margin-right: auto; align-self: center; }
+.yp-wb-dlvscroll { flex: 1; overflow: auto; padding: 4px 6px 14px; }
+.yp-wb-dlvrow {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: inherit;
+}
+.yp-wb-dlvrow:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.07)); }
+.yp-wb-dlvrow:disabled { cursor: default; opacity: .55; }
+.yp-wb-dlvrow:disabled:hover { background: transparent; }
+.yp-wb-dlvrow[data-gone="true"] .yp-wb-dlvname { text-decoration: line-through; }
+.yp-wb-dlvname { font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-primary, #1f2329); white-space: nowrap; }
+.yp-wb-dlvdir { font-size: 11.5px; color: var(--dsw-alias-label-tertiary, #8a919e); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.yp-wb-dlvmeta { font-size: 11px; color: var(--dsw-alias-label-tertiary, #8a919e); white-space: nowrap; font-variant-numeric: tabular-nums; }
 `
 
 // ---------- small helpers ----------
@@ -812,6 +828,7 @@ const ICONS = {
   git: ['M4.2 5.6v5', 'M4.2 5.6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z', 'M4.2 13.8a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z', 'M11.8 7.4a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z', 'M11.8 7.4c0 3.4-4.6 2.6-7 3.6'],
   globe: ['M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12z', 'M2 8h12', 'M8 2c2.3 2.6 2.3 9.4 0 12c-2.3-2.6-2.3-9.4 0-12z'],
   term: ['M2.5 3.5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z', 'M4.5 6l2 2-2 2', 'M8 10.5h3.5'],
+  box: ['M2.5 5.2 8 2.5l5.5 2.7v5.6L8 13.5l-5.5-2.7z', 'M2.5 5.2 8 7.9l5.5-2.7', 'M8 7.9v5.6'],
 }
 
 /** Compose one icon button. */
@@ -854,7 +871,9 @@ const MD_EXT = /\.(?:md|markdown)$/i
 const HTML_EXT = /\.(?:html?|svg)$/i
 
 /**
- * Mount the file workbench: the right-edge handle plus the four-page dock.
+ * Mount the file workbench: a right-hand sidebar-styled dock, slid in and out
+ * (on the AppFrame sidebar's own animation curve) by the header 工作台 button
+ * dispatching {@link WB_TOGGLE_EVENT}.
  * @param store - the shared settings store (workbenchEnabled gate).
  * @param sessions - current-session handle (id + change subscription).
  * @returns the disposer tearing everything down.
@@ -869,16 +888,10 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
 
   // ---------- static DOM ----------
-  const handle = document.createElement('button')
-  handle.type = 'button'
-  handle.className = 'yp-wb-handle'
-  handle.textContent = '工作台'
-  handle.title = '打开工作台(文件 / Git / 浏览器 / 终端)'
-  handle.style.display = 'none'
-
   const panel = document.createElement('div')
   panel.className = 'yp-wb'
   panel.style.display = 'none'
+  panel.dataset.open = 'false'
 
   const resizer = document.createElement('div')
   resizer.className = 'yp-wb-resize'
@@ -906,6 +919,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   const navGit = mkNav('Git', ICONS.git)
   const navWeb = mkNav('浏览器', ICONS.globe)
   const navTerm = mkNav('终端', ICONS.term)
+  const navDlv = mkNav('产物', ICONS.box)
 
   const pages = document.createElement('div')
   pages.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column'
@@ -917,7 +931,9 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   webPage.className = 'yp-wb-page'
   const termPage = document.createElement('div')
   termPage.className = 'yp-wb-page'
-  pages.append(filesPage, gitPage, webPage, termPage)
+  const dlvPage = document.createElement('div')
+  dlvPage.className = 'yp-wb-page'
+  pages.append(filesPage, gitPage, webPage, termPage, dlvPage)
 
   const statusBar = document.createElement('p')
   statusBar.className = 'yp-wb-status'
@@ -1057,7 +1073,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   body.append(tree, view)
   filesPage.append(toolbar, newRow, tabsbar, body)
   panel.append(resizer, head, nav, pages, statusBar)
-  document.body.append(handle, panel, uploadInput, uploadDirInput)
+  document.body.append(panel, uploadInput, uploadDirInput)
 
   // ---------- state ----------
   let mounted = false
@@ -1082,10 +1098,11 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   let menuEl: HTMLDivElement | null = null
   const tabs: TabRec[] = []
   let activeTab: TabRec | undefined
-  let activePage: 'files' | 'git' | 'web' | 'term' = 'files'
+  let activePage: 'files' | 'git' | 'web' | 'term' | 'dlv' = 'files'
   let gitPanel: GitPanel | undefined
   let webPanel: WebPanel | undefined
   let termPanel: TermPanel | undefined
+  let dlvPanel: DeliverablesPanel | undefined
 
   const setStatus = (message: string, kind: 'info' | 'error' = 'error'): void => {
     statusBar.textContent = message
@@ -1109,16 +1126,18 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     `${WORKBENCH_ROUTE}?op=serve&sessionId=${encodeURIComponent(sessionId ?? '')}&rel=${encodeURIComponent(rel)}`
 
   // ---------- page switching ----------
-  const showPage = (page: 'files' | 'git' | 'web' | 'term'): void => {
+  const showPage = (page: 'files' | 'git' | 'web' | 'term' | 'dlv'): void => {
     activePage = page
     filesPage.dataset.active = String(page === 'files')
     gitPage.dataset.active = String(page === 'git')
     webPage.dataset.active = String(page === 'web')
     termPage.dataset.active = String(page === 'term')
+    dlvPage.dataset.active = String(page === 'dlv')
     navFiles.dataset.active = String(page === 'files')
     navGit.dataset.active = String(page === 'git')
     navWeb.dataset.active = String(page === 'web')
     navTerm.dataset.active = String(page === 'term')
+    navDlv.dataset.active = String(page === 'dlv')
     if (page === 'git') {
       if (gitPanel === undefined) {
         gitPanel = buildGitPanel({ getSessionId: () => sessionId, setStatus })
@@ -1137,11 +1156,25 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       }
       termPanel.onShow()
     }
+    if (page === 'dlv') {
+      if (dlvPanel === undefined) {
+        dlvPanel = buildDeliverablesPanel({
+          getSessionId: () => sessionId,
+          // Opening a produced file lands in the 文件 editor — switch there so
+          // the tab that just opened is actually visible.
+          openFile: (rel) => { void openFile(rel); showPage('files') },
+          setStatus,
+        })
+        dlvPage.appendChild(dlvPanel.el)
+      }
+      dlvPanel.onShow()
+    }
   }
   navFiles.addEventListener('click', () => { showPage('files') })
   navGit.addEventListener('click', () => { showPage('git') })
   navWeb.addEventListener('click', () => { showPage('web') })
   navTerm.addEventListener('click', () => { showPage('term') })
+  navDlv.addEventListener('click', () => { showPage('dlv') })
 
   // ---------- context menu ----------
   const closeMenu = (): void => {
@@ -2153,12 +2186,25 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     panel.style.width = `${String(clamped)}px`
   }
 
+  // Keep the panel below the header row the toggle button sits in, so the
+  // button stays clickable while the panel is open (a true toggle). The
+  // button's own rect is the measurement — no DSH header class names assumed;
+  // without a header (home screen) the panel simply spans the full height.
+  const syncTop = (): void => {
+    const toggle = document.querySelector('.yp-wbtoggle')
+    const top = toggle === null ? 0 : Math.max(0, Math.round(toggle.getBoundingClientRect().bottom + 12))
+    panel.style.top = `${String(top)}px`
+  }
+  const onPanelResize = (): void => { if (open) syncTop() }
+  window.addEventListener('resize', onPanelResize)
+
   const setOpen = (next: boolean): void => {
     if (next === open) return
     if (!next && !confirmLeaveAll()) return
     open = next
-    panel.style.display = next ? '' : 'none'
-    handle.style.display = next || !mounted ? 'none' : ''
+    if (next) syncTop()
+    // The panel stays mounted; data-open drives the sidebar-curve slide.
+    panel.dataset.open = String(next)
     try { localStorage.setItem(OPEN_KEY, next ? '1' : '0') } catch { /* storage may be blocked */ }
     if (next) {
       showPage('files')
@@ -2168,16 +2214,19 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       closeMenu()
     }
   }
-  handle.addEventListener('click', () => { setOpen(true) })
+  const onToggle = (): void => { if (mounted) setOpen(!open) }
+  window.addEventListener(WB_TOGGLE_EVENT, onToggle)
   closeBtn.addEventListener('click', () => { setOpen(false) })
 
   resizer.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     resizer.setPointerCapture(e.pointerId)
+    panel.dataset.dragging = ''
     const onMove = (ev: PointerEvent): void => { applyWidth(window.innerWidth - ev.clientX) }
     const onUp = (): void => {
       resizer.removeEventListener('pointermove', onMove)
       resizer.removeEventListener('pointerup', onUp)
+      delete panel.dataset.dragging
       try { localStorage.setItem(WIDTH_KEY, String(panel.offsetWidth)) } catch { /* storage may be blocked */ }
     }
     resizer.addEventListener('pointermove', onMove)
@@ -2228,12 +2277,13 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
         wasOpen = localStorage.getItem(OPEN_KEY) === '1'
       } catch { /* storage may be blocked */ }
       applyWidth(width)
-      handle.style.display = ''
+      // Render (still slid out); restoring a remembered open state slides in.
+      panel.style.display = ''
       if (wasOpen) setOpen(true)
     } else {
       open = false
+      panel.dataset.open = 'false'
       panel.style.display = 'none'
-      handle.style.display = 'none'
       closeMenu()
     }
   }
@@ -2244,6 +2294,8 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     unsubscribeStore()
     unsubscribeSessions()
     window.removeEventListener(WB_WIDTH_RESET_EVENT, onWidthReset)
+    window.removeEventListener(WB_TOGGLE_EVENT, onToggle)
+    window.removeEventListener('resize', onPanelResize)
     if (searchTimer !== undefined) clearTimeout(searchTimer)
     if (hlRaf !== undefined) cancelAnimationFrame(hlRaf)
     document.removeEventListener('pointerdown', onGlobalDown, true)
@@ -2251,7 +2303,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     gitPanel?.dispose()
     webPanel?.dispose()
     termPanel?.dispose()
-    handle.remove()
+    dlvPanel?.dispose()
     panel.remove()
     uploadInput.remove()
     uploadDirInput.remove()

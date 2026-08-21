@@ -63,7 +63,7 @@ export function WorkbenchPage(props: Props): ReactNode {
   }
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, '工作台设置'),
-    h('p', { className: 'yp-intro' }, '会话右侧的文件 / Git / 浏览器 / 终端面板。'),
+    h('p', { className: 'yp-intro' }, '会话右侧的文件 / Git / 浏览器 / 终端 / 产物面板。'),
     snapshot.hint === 'restart' ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, '运行中的 DSH 还是旧版插件,重启 DSH 后这些设置才能保存。') : null,
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, `保存失败:${err}`) : null,
     h('div', { style: ROW },

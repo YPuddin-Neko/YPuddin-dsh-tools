@@ -193,7 +193,7 @@ function locateSessionDir(persistence: PersistenceFace, header: HeaderLike, sess
  * operation queue.
  * @returns the archive set after the write.
  */
-async function removeFromArchive(ctx: Context, sessionId: string): Promise<readonly string[]> {
+async function removeFromArchive(ctx: Context, sessionIds: readonly string[]): Promise<readonly string[]> {
   const registry = ctx.get('workspaceRegistry') as RegistryFace | undefined
   if (registry?.archivedSessionIds === undefined) throw new Error('workspaceRegistry 不可用')
   const enqueue = registry.enqueueOperation
@@ -201,11 +201,12 @@ async function removeFromArchive(ctx: Context, sessionId: string): Promise<reado
   if (typeof enqueue !== 'function' || typeof setState !== 'function') {
     throw new Error('DSH 版本不兼容:注册表内部接口已变动,无法写归档集合(升级插件适配后重试)')
   }
+  const drop = new Set(sessionIds)
   await enqueue.call(registry, async () => {
     const state = registry.state
     if (state?.archivedSessionIds === undefined) throw new Error('workspace registry 未启动')
-    if (!state.archivedSessionIds.includes(sessionId)) return
-    await setState.call(registry, { ...state, archivedSessionIds: state.archivedSessionIds.filter(id => id !== sessionId) })
+    if (!state.archivedSessionIds.some(id => drop.has(id))) return
+    await setState.call(registry, { ...state, archivedSessionIds: state.archivedSessionIds.filter(id => !drop.has(id)) })
   })
   return registry.archivedSessionIds
 }
@@ -266,7 +267,19 @@ function blocksText(blocks: unknown): string {
 
 // --- op handlers ---
 
-/** List the archived sessions with titles, sizes, and liveness flags. */
+/**
+ * List the archived sessions with titles, sizes, and liveness flags.
+ *
+ * Doubles as the lazy sweep completing {@link handleDelete}: an archived id
+ * whose artifact is gone and which is neither live nor running is dead — it
+ * is detached from every workspace (also healing pre-existing orphans left by
+ * older builds), removed from the archive set in one batched write, and
+ * excluded from the response. The order makes the sweep invisible: detaching
+ * happens while the id is still archived (hidden), and by the time the
+ * un-archive push goes out no workspace owns the id, so no client has
+ * anything to render — the flash a delete-time un-archive used to cause
+ * cannot occur. A failing sweep degrades to listing the row as missing.
+ */
 async function handleList(ctx: Context): Promise<{ items: ArchivedItem[]; totalBytes: number }> {
   const ids = [...archivedIds(ctx)]
   if (ids.length === 0) return { items: [], totalBytes: 0 }
@@ -317,6 +330,17 @@ async function handleList(ctx: Context): Promise<{ items: ArchivedItem[]; totalB
       running: isRunning(ctx, id),
     })
   }
+  const dead = items.filter(item => item.missing && !item.live && !item.running)
+  if (dead.length > 0) {
+    try {
+      for (const item of dead) await detachFromWorkspaces(ctx, item.id)
+      await removeFromArchive(ctx, dead.map(item => item.id))
+      const pruned = new Set(dead.map(item => item.id))
+      const kept = items.filter(item => !pruned.has(item.id))
+      kept.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+      return { items: kept, totalBytes }
+    } catch { /* sweep failure degrades to listing the rows as missing */ }
+  }
   items.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
   return { items, totalBytes }
 }
@@ -324,19 +348,22 @@ async function handleList(ctx: Context): Promise<{ items: ArchivedItem[]; totalB
 /** Release one session back to its workspace slot. */
 async function handleUnarchive(ctx: Context, sessionId: string): Promise<{ ok: true; archivedSessionIds: readonly string[] }> {
   if (!archivedIds(ctx).includes(sessionId)) throw new Error(`会话 ${sessionId} 不在归档集合中`)
-  return { ok: true, archivedSessionIds: await removeFromArchive(ctx, sessionId) }
+  return { ok: true, archivedSessionIds: await removeFromArchive(ctx, [sessionId]) }
 }
 
 /**
- * Delete one archived session's on-disk directory, detach the id from every
- * workspace's ownership account, then prune the archive entry — in that
- * order, so the un-hide never exposes a row whose history is gone. Refuses
+ * Delete one archived session's on-disk directory and detach the id from
+ * every workspace's ownership account — while deliberately LEAVING the id in
+ * the archive set. Un-archiving here used to race the workspace-detach push
+ * to the client: for one paint the sidebar saw "unarchived but still owned"
+ * and flashed a dead row before it vanished. Keeping the id archived means
+ * the session stays hidden at every observable instant of the delete; the
+ * list sweep in {@link handleList} prunes the dead id later, when no
+ * workspace owns it and un-hiding it can no longer render anything. Refuses
  * running sessions; a live idle session is evicted from the in-memory store
  * first so it cannot resurface in the workspace afterward. When the artifact
- * is already gone, the workspace detach + archive prune still run (this is
- * also the cleanup path for a pre-existing ghost: archive it again, then
- * delete). When the artifact exists but cannot be located safely, NOTHING is
- * pruned — pruning without deleting would silently unarchive the session.
+ * is already gone, the workspace detach still runs. When the artifact exists
+ * but cannot be located safely, nothing is touched.
  *
  * `pushed` reports whether the removal reached every connected client through
  * DSH's own live channel: detaching an in-memory session emits
@@ -376,7 +403,6 @@ async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true
   }
   if (header === undefined) {
     await detachFromWorkspaces(ctx, sessionId)
-    await removeFromArchive(ctx, sessionId)
     return { ok: true, deleted: false, pushed: live, reason: 'no-artifact' }
   }
   const located = locateSessionDir(persistence, header, sessionId)
@@ -386,7 +412,6 @@ async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true
   const sizeBytes = (await sizeOf(located.dir)) ?? 0
   await rm(located.dir, { recursive: true, force: true })
   await detachFromWorkspaces(ctx, sessionId)
-  await removeFromArchive(ctx, sessionId)
   return { ok: true, deleted: true, pushed: live, sizeBytes }
 }
 

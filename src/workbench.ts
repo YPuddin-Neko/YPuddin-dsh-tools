@@ -339,6 +339,143 @@ async function probeEmbeddable(url: string): Promise<{ reachable: boolean; forbi
   }
 }
 
+/** Largest proxied document (a very large HTML page is still bounded). */
+const MAX_PROXY_BYTES = 12 * 1024 * 1024
+/** Proxy fetch deadline. */
+const PROXY_TIMEOUT_MS = 15_000
+
+/**
+ * SSRF guard for the reverse proxy: refuse loopback and literal private /
+ * link-local / unique-local IPs so the "browser" cannot be turned into an
+ * internal port scanner. A hostname that is a DOMAIN is allowed (the route
+ * already sits behind the local/allowlisted trust tier — the same audience
+ * that can open a shell); only obvious internal *literals* are blocked. Not a
+ * DNS-rebinding defense (Node fetch hides the resolved address), which the
+ * trust tier makes an acceptable residual, matching the browser tab's own
+ * loopback refusal.
+ */
+function isBlockedProxyHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '0.0.0.0') return true
+  if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (v4 !== null) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if (a === 127 || a === 10 || a === 0) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a === 169 && b === 254) return true // link-local + cloud metadata (169.254.169.254)
+  }
+  return false
+}
+
+/** HTML-escape a URL for safe interpolation into an attribute. */
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/**
+ * The in-frame runtime injected into every proxied page. A `<base>` makes the
+ * page's own relative resources resolve to the REAL origin (the browser loads
+ * CSS/JS/images/fonts straight from the site — those carry no X-Frame-Options,
+ * so they render). This script keeps SAME-SITE navigation inside the proxy:
+ * plain link clicks and GET form submits are rewritten to the proxy endpoint
+ * (the frame's real document origin stays ours, so `location` is relative to
+ * us, while `document.baseURI` is the real page — the URL math below relies on
+ * exactly that split). Cross-page JS fetch/XHR to the real origin still fails
+ * CORS — server-rendered pages (docs, wikis, news, search results) work; heavy
+ * single-page apps may not, which is the documented trade-off.
+ * @param proxyPath - the proxy endpoint path (`/ypuddin/workbench?op=proxy&url=`).
+ */
+function proxyRuntime(proxyPath: string): string {
+  return `<script>(function(){
+  var P=${JSON.stringify(proxyPath)};
+  function wrap(u){try{return P+encodeURIComponent(new URL(u,document.baseURI).href);}catch(e){return u;}}
+  function nav(u){try{var a=new URL(u,document.baseURI);if(a.protocol!=='http:'&&a.protocol!=='https:')return false;location.href=wrap(a.href);return true;}catch(e){return false;}}
+  document.addEventListener('click',function(e){
+    if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    var n=e.target;while(n&&n.nodeName!=='A')n=n.parentNode;
+    if(!n)return;var h=n.getAttribute('href');
+    if(!h||h.charAt(0)==='#'||h.lastIndexOf('javascript:',0)===0)return;
+    var t=n.getAttribute('target');if(t&&t!=='_self')return;
+    if(nav(h))e.preventDefault();
+  },true);
+  document.addEventListener('submit',function(e){
+    var f=e.target;if(!f||(f.method||'get').toLowerCase()!=='get'||!f.action)return;
+    try{var u=new URL(f.action,document.baseURI);
+      for(var i=0;i<f.elements.length;i++){var el=f.elements[i];if(el.name&&!el.disabled)u.searchParams.set(el.name,el.value);}
+      e.preventDefault();location.href=wrap(u.href);}catch(_){}
+  },true);
+})();</script>`
+}
+
+/**
+ * Reverse-proxy one page so the iframe can display sites that refuse framing.
+ * The iframe loads THIS same-origin endpoint (no X-Frame-Options of ours), the
+ * host fetches the target HTML, strips any framing/CSP `<meta>` and injects a
+ * `<base href>` + the {@link proxyRuntime}. Only `text/html` is proxied — any
+ * other content type redirects the frame to the real URL (a direct download /
+ * media file has no framing constraint). SSRF-guarded, size- and time-bounded,
+ * and it never forwards the site's Set-Cookie into our origin.
+ */
+async function handleProxy(rawUrl: string, res: ServerResponse): Promise<void> {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    respondJson(res, 400, { error: '非法网址' })
+    return
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') { respondJson(res, 400, { error: '仅支持 http/https' }); return }
+  if (isBlockedProxyHost(parsed.hostname)) { respondJson(res, 403, { error: '拒绝代理本机 / 内网地址' }); return }
+  const controller = new AbortController()
+  const timer = setTimeout(() => { controller.abort() }, PROXY_TIMEOUT_MS)
+  try {
+    const upstream = await fetch(parsed, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        // A real desktop UA + Accept so sites serve their normal HTML, not a
+        // bot/upgrade page. No cookies flow either way.
+        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36',
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      },
+    })
+    const type = upstream.headers.get('content-type') ?? ''
+    const finalUrl = upstream.url.length > 0 ? upstream.url : parsed.href
+    if (isBlockedProxyHost(new URL(finalUrl).hostname)) { respondJson(res, 403, { error: '重定向到了内网地址' }); return }
+    if (!type.toLowerCase().includes('text/html')) {
+      // Not a page — hand the frame the real URL (a file download / media has
+      // no framing constraint, and streaming arbitrary bytes is out of scope).
+      res.writeHead(302, { location: finalUrl })
+      res.end()
+      return
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer())
+    if (buf.length > MAX_PROXY_BYTES) { respondJson(res, 413, { error: '页面过大,无法代理' }); return }
+    let html = buf.toString('utf8')
+    // Drop any in-document framing/CSP directives the site set via <meta>.
+    html = html.replace(/<meta[^>]+http-equiv=["']?(content-security-policy|x-frame-options)["']?[^>]*>/gi, '')
+    const inject = `<base href="${escapeAttr(finalUrl)}">${proxyRuntime(`${WORKBENCH_ROUTE_PATH}?op=proxy&url=`)}`
+    // Inject right after <head> (or <html>, or at the very top as a fallback).
+    if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, match => match + inject)
+    else if (/<html[^>]*>/i.test(html)) html = html.replace(/<html[^>]*>/i, match => match + inject)
+    else html = inject + html
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+    })
+    res.end(html)
+  } catch {
+    res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' })
+    res.end('<!doctype html><meta charset="utf-8"><body style="font:14px system-ui;padding:24px;color:#e5534b">无法加载该网页(超时或网络错误)。</body>')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * GET serve: raw file bytes for iframe/video/audio/img consumers that cannot
  * send PUT bodies. Same trust gate and path validation as every PUT op; HTML
@@ -502,6 +639,10 @@ async function handleWorkbenchRoute(
       const url = new URL(req.url ?? '/', 'http://localhost')
       if (url.searchParams.get('op') === 'chunk') {
         await handleChunk(url.searchParams.get('name') ?? '', res)
+        return
+      }
+      if (url.searchParams.get('op') === 'proxy') {
+        await handleProxy(url.searchParams.get('url') ?? '', res)
         return
       }
       await handleServe(ctx, req, res)

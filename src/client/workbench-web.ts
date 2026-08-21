@@ -50,6 +50,19 @@ export function normalizeWebUrl(raw: string): string | undefined {
 
 interface ProbeResult { reachable: boolean; forbidden?: boolean; status?: number; finalUrl?: string }
 
+/**
+ * How a tab loads a page:
+ * - `proxy` (default): the host reverse-proxies the page (`?op=proxy`) so
+ *   sites that refuse framing still display; the iframe stays sandboxed
+ *   (opaque origin) over our own-origin proxied HTML.
+ * - `direct`: sandboxed iframe straight to the real URL — best fidelity for
+ *   sites that allow embedding, but blank on sites that refuse it.
+ * - `unlock`: iframe to the real URL with NO sandbox — the site runs on its
+ *   own real origin with its cookies (logins work); still cross-origin to the
+ *   DSH panel, which it can never read.
+ */
+type WebMode = 'proxy' | 'direct' | 'unlock'
+
 interface WebTab {
   title: string
   /** Panel navigation history and cursor. */
@@ -58,10 +71,15 @@ interface WebTab {
   chip: HTMLButtonElement
   chipLabel: HTMLSpanElement
   host: HTMLDivElement
-  /** Sandbox dropped for this tab (session-only; site runs with its real origin + cookies). */
-  noSandbox: boolean
-  /** URLs the user chose to iframe despite a blocked probe verdict. */
+  /** This tab's load strategy (session-only). */
+  mode: WebMode
+  /** URLs the user chose to direct-iframe despite a blocked probe verdict. */
   forced: Set<string>
+}
+
+/** Build the same-origin proxy URL for a target page. */
+function proxyUrl(target: string): string {
+  return `${WORKBENCH_ROUTE}?op=proxy&url=${encodeURIComponent(target)}`
 }
 
 /**
@@ -86,6 +104,12 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     btn.title = tip
     return btn
   }
+  const mkSeg = (label: string): HTMLButtonElement => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.textContent = label
+    return btn
+  }
   const backBtn = mk('◀', '后退')
   const fwdBtn = mk('▶', '前进')
   const reloadBtn = mk('⟳', '刷新')
@@ -98,19 +122,19 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
   const externalBtn = mk('↗', '在系统浏览器打开')
   bar.append(backBtn, fwdBtn, reloadBtn, address, goBtn, externalBtn)
 
-  // Per-tab sandbox state line: green = sandboxed (safe, anonymous), red =
-  // unlocked (the site runs with its real origin/cookies). The action toggles
-  // the ACTIVE tab and re-renders its current page.
+  // Per-tab load-mode line: a segmented [代理 | 直连 | 解锁] switch plus a
+  // one-line description of the active mode. Switching re-renders the tab.
   const sbx = document.createElement('div')
   sbx.className = 'yp-wb-sbx'
   const sbxDot = document.createElement('span')
   sbxDot.className = 'yp-wb-sbx-dot'
+  const seg = document.createElement('div')
+  seg.className = 'yp-wb-seg'
+  const modeBtns: Record<WebMode, HTMLButtonElement> = { proxy: mkSeg('代理'), direct: mkSeg('直连'), unlock: mkSeg('解锁') }
+  seg.append(modeBtns.proxy, modeBtns.direct, modeBtns.unlock)
   const sbxText = document.createElement('span')
   sbxText.className = 'yp-wb-sbx-text'
-  const sbxAct = document.createElement('button')
-  sbxAct.type = 'button'
-  sbxAct.className = 'yp-wb-sbx-act'
-  sbx.append(sbxDot, sbxText, sbxAct)
+  sbx.append(sbxDot, seg, sbxText)
 
   const stage = document.createElement('div')
   stage.className = 'yp-wb-webstage'
@@ -153,15 +177,14 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     reloadBtn.disabled = tab === undefined || tab.at < 0
     externalBtn.disabled = tab === undefined || tab.at < 0
     address.value = tab !== undefined && tab.at >= 0 ? tab.stack[tab.at] : ''
-    const off = tab?.noSandbox === true
-    sbx.dataset.off = String(off)
-    sbxText.textContent = off
-      ? '沙箱已解锁:本标签页内的网站以真实身份运行(带它自己的 Cookie / 登录态)。'
-      : '沙箱模式:已启用 · 网页以匿名隔离源运行,无法访问面板与登录态,部分网站会因此受限。'
-    sbxAct.textContent = off ? '恢复沙箱' : '临时解锁(不安全)'
-    sbxAct.title = off
-      ? '重新以匿名隔离沙箱加载本标签页'
-      : '去掉沙箱属性:网站将以它的真实源运行(可用登录态/下载/人机验证),依旧无法读取 DSH 面板'
+    const mode: WebMode = tab?.mode ?? 'proxy'
+    for (const key of ['proxy', 'direct', 'unlock'] as const) modeBtns[key].dataset.active = String(mode === key)
+    sbx.dataset.off = String(mode === 'unlock')
+    sbxText.textContent = mode === 'proxy'
+      ? '代理模式:经本机代理加载,可显示拒绝嵌入的站点(多数网站);复杂单页应用可能不完整。'
+      : mode === 'direct'
+        ? '直连模式:匿名隔离沙箱直接嵌入,还原度最高;但拒绝被嵌入的站点会是空白。'
+        : '已解锁:网站以真实身份运行(带自己的 Cookie / 登录态),依旧读不到 DSH 面板。'
   }
 
   const activate = (tab: WebTab | undefined): void => {
@@ -171,14 +194,41 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     syncBar()
   }
 
-  /** Render `url` into a tab: probe first, then either iframe it or show why not. */
+  /** Drop a sandboxed/plain iframe for `src` into the tab. */
+  const mountFrame = (tab: WebTab, src: string, sandboxed: boolean): void => {
+    const frame = document.createElement('iframe')
+    frame.className = 'yp-wb-webframe'
+    if (sandboxed) frame.setAttribute('sandbox', FRAME_SANDBOX)
+    frame.setAttribute('referrerpolicy', 'no-referrer')
+    frame.src = src
+    tab.host.appendChild(frame)
+  }
+
+  /**
+   * Render `url` into a tab per its mode. `proxy` (default) points the iframe
+   * at our same-origin proxy endpoint (works for framing-refusing sites);
+   * `direct` probes and shows a reason panel when the site refuses embedding;
+   * `unlock` drops the sandbox so the real site runs with its own origin.
+   */
   const render = async (tab: WebTab, url: string): Promise<void> => {
+    if (tab.mode === 'proxy') {
+      tab.host.textContent = ''
+      // The proxied HTML is our own origin, so it MUST stay sandboxed
+      // (opaque) — the site's scripts must never run on the DSH origin.
+      mountFrame(tab, proxyUrl(url), true)
+      return
+    }
+    if (tab.mode === 'unlock') {
+      tab.host.textContent = ''
+      mountFrame(tab, url, false)
+      return
+    }
+    // direct: probe, and offer options when the site refuses embedding.
     tab.host.textContent = ''
     const loading = document.createElement('div')
     loading.className = 'yp-wb-empty'
     loading.textContent = '正在检查该网站能否嵌入…'
     tab.host.appendChild(loading)
-
     let probe: ProbeResult = { reachable: false }
     const sessionId = deps.getSessionId()
     if (sessionId !== undefined) {
@@ -193,25 +243,16 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     }
     if (active !== tab || tab.stack[tab.at] !== url) return
     tab.host.textContent = ''
-
     if (probe.reachable && probe.forbidden === true && !tab.forced.has(url)) {
       tab.host.appendChild(reasonPanel(tab, url,
-        '该网站声明拒绝被嵌入(X-Frame-Options / CSP frame-ancestors)。',
-        '大多数大型网站(搜索引擎、社交、代码托管等)都禁止在 iframe 中打开——这是浏览器强制的安全策略。可以在系统浏览器打开;也可以「仍要加载」试试(探测是匿名请求,部分站点对真实访问其实放行)。'))
+        '该网站拒绝被直接嵌入(X-Frame-Options / CSP frame-ancestors)。',
+        '直连模式下浏览器会拦成空白。建议改用「代理」模式(经本机代理加载,可显示);也可在系统浏览器打开,或仍要直连试试。'))
       return
     }
-    const frame = document.createElement('iframe')
-    frame.className = 'yp-wb-webframe'
-    // Sandboxed (default): opaque origin, anonymous. Unlocked: no sandbox
-    // attribute — the site runs on its own real origin with its cookies (it
-    // still cannot touch the DSH panel: normal cross-origin isolation).
-    if (!tab.noSandbox) frame.setAttribute('sandbox', FRAME_SANDBOX)
-    frame.setAttribute('referrerpolicy', 'no-referrer')
-    frame.src = url
-    tab.host.appendChild(frame)
+    mountFrame(tab, url, true)
   }
 
-  /** The "cannot embed" panel: open-externally + load-anyway actions. */
+  /** The "cannot embed" panel: switch-to-proxy + open-externally + force-direct. */
   const reasonPanel = (tab: WebTab, url: string, headline: string, detail: string): HTMLElement => {
     const wrap = document.createElement('div')
     wrap.className = 'yp-wb-webreason'
@@ -223,26 +264,40 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     p.textContent = detail
     const acts = document.createElement('div')
     acts.className = 'yp-wb-webreason-acts'
+    const useProxy = document.createElement('button')
+    useProxy.type = 'button'
+    useProxy.className = 'yp-wb-btn yp-wb-btn-primary'
+    useProxy.textContent = '改用代理模式'
+    useProxy.title = '经本机代理加载该网页——可显示拒绝直接嵌入的站点'
+    useProxy.addEventListener('click', () => { setMode('proxy') })
     const open = document.createElement('button')
     open.type = 'button'
-    open.className = 'yp-wb-btn yp-wb-btn-primary'
-    open.textContent = '在系统浏览器打开 ↗'
+    open.className = 'yp-wb-btn'
+    open.textContent = '系统浏览器打开 ↗'
     open.addEventListener('click', () => { window.open(url, '_blank', 'noopener,noreferrer') })
     const anyway = document.createElement('button')
     anyway.type = 'button'
     anyway.className = 'yp-wb-btn'
-    anyway.textContent = '仍要加载'
-    anyway.title = '忽略探测结论,直接用 iframe 加载(若站点确实拒绝,会显示浏览器的空白拒绝页)'
+    anyway.textContent = '仍要直连'
+    anyway.title = '忽略探测结论,直连 iframe 加载(若站点确实拒绝,会是浏览器的空白拒绝页)'
     anyway.addEventListener('click', () => {
       tab.forced.add(url)
       void render(tab, url)
     })
-    acts.append(open, anyway)
+    acts.append(useProxy, open, anyway)
     const u = document.createElement('div')
     u.className = 'yp-wb-webreason-u'
     u.textContent = url
     wrap.append(h, p, acts, u)
     return wrap
+  }
+
+  /** Switch the active tab's load mode and re-render its current page. */
+  const setMode = (mode: WebMode): void => {
+    if (active === undefined || active.mode === mode) return
+    active.mode = mode
+    syncBar()
+    if (active.at >= 0) void render(active, active.stack[active.at])
   }
 
   const navigate = (raw: string): void => {
@@ -277,10 +332,10 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     host.className = 'yp-wb-webhost'
     const blank = document.createElement('div')
     blank.className = 'yp-wb-empty'
-    blank.textContent = '输入网址开始浏览。内容运行在隔离沙箱里;拒绝被嵌入的站点会显示原因并提供「在系统浏览器打开」。'
+    blank.textContent = '输入网址开始浏览。默认「代理」模式经本机代理加载,可显示拒绝被嵌入的站点;需要登录态可切「解锁」。'
     host.appendChild(blank)
     stage.appendChild(host)
-    const tab: WebTab = { title: `标签 ${String(counter)}`, stack: [], at: -1, chip, chipLabel, host, noSandbox: false, forced: new Set() }
+    const tab: WebTab = { title: `标签 ${String(counter)}`, stack: [], at: -1, chip, chipLabel, host, mode: 'proxy', forced: new Set() }
     chip.addEventListener('click', (e) => {
       if (e.target === close) { closeTab(tab); return }
       activate(tab)
@@ -304,12 +359,9 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     void render(active, url)
   }
 
-  sbxAct.addEventListener('click', () => {
-    if (active === undefined) return
-    active.noSandbox = !active.noSandbox
-    syncBar()
-    if (active.at >= 0) void render(active, active.stack[active.at])
-  })
+  modeBtns.proxy.addEventListener('click', () => { setMode('proxy') })
+  modeBtns.direct.addEventListener('click', () => { setMode('direct') })
+  modeBtns.unlock.addEventListener('click', () => { setMode('unlock') })
   address.addEventListener('keydown', (e) => { if (e.key === 'Enter') navigate(address.value) })
   goBtn.addEventListener('click', () => { navigate(address.value) })
   backBtn.addEventListener('click', () => {

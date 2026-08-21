@@ -30,7 +30,6 @@ import type { GitSessionSource } from './git-ui.ts'
 import { ArchivedPage, setArchivedSessionsRefresh } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
 import { WorkbenchPage } from './workbench-page.ts'
-import type { TasksSource, SessionLite as TaskSessionLite, JobLite as TaskJobLite } from './workbench-tasks.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { PetPage } from './pet-page.ts'
@@ -46,23 +45,21 @@ export function apply(ctx: Context): void {
   void store.load()
   ctx.effect(() => installUiOptimize(store), 'ypuddin-dsh-tools: ui-optimize')
   // The `sessions` client service carries the current conversation id; its
-  // list store fires on session switches, so the git bar follows the user.
-  // Read via ctx.get (optional service — absent on builds without it).
-  // The `sessions` client service's list snapshot carries `current`, plus the
-  // full `byId` and `jobsBySession` the 任务 panel reads; its manager selects.
+  // list store fires on session switches, so the git bar and workbench follow
+  // the user. Read via ctx.get (optional service — absent on builds without it).
   const sessions = ctx.get('sessions') as {
     list?: {
-      getSnapshot(): { current?: string; byId?: Record<string, TaskSessionLite>; jobsBySession?: Record<string, readonly TaskJobLite[]> }
+      getSnapshot(): { current?: string }
       subscribe(cb: () => void): () => void
     }
     manager?: { select?(id: string): void }
     /** Full list re-pull from the host (DSH `sessions.refresh()`). */
     refresh?: () => void | Promise<void>
   } | undefined
-  // After the archived page releases/deletes a session on the host out-of-band,
-  // re-pull DSH's session list so its pull-only summary store converges without
-  // a manual page refresh (stale summaries were surfacing deleted sessions as
-  // dead 「session-not-found」rows).
+  // Fallback for archive-page deletes the host could not announce live (the
+  // session was not in memory, so no `host/session-removed` frame fired): a
+  // one-off list re-pull keeps this client's summary store from serving the
+  // dead session until reconnect. See archived-page.ts for the full story.
   if (typeof sessions?.refresh === 'function') {
     setArchivedSessionsRefresh(() => { void sessions.refresh?.() })
   }
@@ -71,17 +68,8 @@ export function apply(ctx: Context): void {
     subscribe: (callback) => sessions?.list?.subscribe(callback) ?? (() => undefined),
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
-  // The 任务 panel is offered only when the sessions list store is present.
-  const tasksSource: TasksSource | undefined = sessions?.list === undefined ? undefined : {
-    snapshot: () => {
-      const snap = sessions.list?.getSnapshot()
-      return { current: snap?.current, byId: snap?.byId ?? {}, jobsBySession: snap?.jobsBySession ?? {} }
-    },
-    subscribe: (callback) => sessions.list?.subscribe(callback) ?? (() => undefined),
-    select: (id) => { sessions.manager?.select?.(id) },
-  }
   // The workbench follows the same current-session handle as the git bar.
-  ctx.effect(() => installWorkbench(store, sessionSource, tasksSource), 'ypuddin-dsh-tools: workbench')
+  ctx.effect(() => installWorkbench(store, sessionSource), 'ypuddin-dsh-tools: workbench')
   // The pet reads the same sessions service (plus the connection handle) with
   // its own structural face — richer fields, all optional.
   const petSources: PetSources = {

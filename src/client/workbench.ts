@@ -28,8 +28,6 @@ import type { WebPanel, WebMode } from './workbench-web.ts'
 import { buildTermPanel } from './workbench-term.ts'
 import type { TermPanel } from './workbench-term.ts'
 import { renderMermaidBlocks } from './workbench-mermaid.ts'
-import { buildTasksPanel } from './workbench-tasks.ts'
-import type { TasksPanel, TasksSource } from './workbench-tasks.ts'
 
 /** Route the files page talks to (PUT ops + GET serve, session-scoped). */
 const WORKBENCH_ROUTE = '/ypuddin/workbench'
@@ -726,36 +724,6 @@ const PANEL_CSS = `
 .yp-wb-termclose:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.16)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-termbody { flex: 1; min-height: 0; position: relative; background: var(--dsw-alias-bg-layer-1, #111418); }
 .yp-wb-termhost { position: absolute; inset: 0; padding: 6px 4px 6px 8px; }
-
-.yp-wb-taskspanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.yp-wb-tasksscroll { flex: 1; overflow: auto; padding-bottom: 14px; }
-.yp-wb-tasksec { padding: 9px 12px 4px; font-size: 11.5px; font-weight: 600; color: var(--dsw-alias-label-tertiary, #8a919e); position: sticky; top: 0; background: var(--dsw-alias-bg-layer-1, #fff); }
-.yp-wb-taskrow { display: flex; align-items: center; gap: 8px; padding: 5px 12px; min-height: 30px; }
-.yp-wb-taskrow.yp-wb-subrow { cursor: pointer; height: 30px; margin: 0 6px; padding: 0 8px; border-radius: 8px; }
-.yp-wb-taskrow.yp-wb-subrow:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.07)); }
-.yp-wb-taskkind {
-  flex: none;
-  min-width: 42px;
-  text-align: center;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .3px;
-  padding: 2px 5px;
-  border-radius: 5px;
-  color: var(--dsw-alias-label-secondary, #5a5f66);
-  background: var(--dsw-alias-bg-layer-3, rgba(128,128,128,.14));
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-.yp-wb-taskmain { flex: 1; min-width: 0; }
-.yp-wb-tasklabel { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary, #1f2329); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.yp-wb-taskmeta { font-size: 11px; color: var(--dsw-alias-label-tertiary, #8a919e); font-variant-numeric: tabular-nums; }
-.yp-wb-taskrow[data-status="running"] .yp-wb-taskkind { color: #fff; background: var(--dsw-alias-button-primary-fill, #3b6ad4); }
-.yp-wb-taskrow[data-status="failed"] .yp-wb-taskmeta,
-.yp-wb-taskrow[data-status="killed"] .yp-wb-taskmeta { color: var(--dsw-alias-label-error, #e5534b); }
-.yp-wb-taskdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-label-dimmed, #8a919e); }
-.yp-wb-taskdot[data-state="running"] { background: #3b82f6; box-shadow: 0 0 0 3px color-mix(in srgb, #3b82f6 24%, transparent); }
-.yp-wb-taskdot[data-state="waiting"] { background: #e0a020; }
-.yp-wb-taskdot[data-state="done"] { background: #2ea043; }
 `
 
 // ---------- small helpers ----------
@@ -844,7 +812,6 @@ const ICONS = {
   git: ['M4.2 5.6v5', 'M4.2 5.6a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z', 'M4.2 13.8a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z', 'M11.8 7.4a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z', 'M11.8 7.4c0 3.4-4.6 2.6-7 3.6'],
   globe: ['M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12z', 'M2 8h12', 'M8 2c2.3 2.6 2.3 9.4 0 12c-2.3-2.6-2.3-9.4 0-12z'],
   term: ['M2.5 3.5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z', 'M4.5 6l2 2-2 2', 'M8 10.5h3.5'],
-  tasks: ['M2.5 4.2h3v3h-3z', 'M2.5 9.2h3v3h-3z', 'M7.5 5.6h6', 'M7.5 10.6h6'],
 }
 
 /** Compose one icon button. */
@@ -892,7 +859,7 @@ const HTML_EXT = /\.(?:html?|svg)$/i
  * @param sessions - current-session handle (id + change subscription).
  * @returns the disposer tearing everything down.
  */
-export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSessionSource, tasks?: TasksSource): () => void {
+export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSessionSource): () => void {
   let styleEl: HTMLStyleElement | null = document.getElementById(STYLE_ID) as HTMLStyleElement | null
   if (styleEl === null) {
     styleEl = document.createElement('style')
@@ -939,7 +906,6 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   const navGit = mkNav('Git', ICONS.git)
   const navWeb = mkNav('浏览器', ICONS.globe)
   const navTerm = mkNav('终端', ICONS.term)
-  const navTasks = tasks !== undefined ? mkNav('任务', ICONS.tasks) : undefined
 
   const pages = document.createElement('div')
   pages.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column'
@@ -951,9 +917,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   webPage.className = 'yp-wb-page'
   const termPage = document.createElement('div')
   termPage.className = 'yp-wb-page'
-  const tasksPage = document.createElement('div')
-  tasksPage.className = 'yp-wb-page'
-  pages.append(filesPage, gitPage, webPage, termPage, tasksPage)
+  pages.append(filesPage, gitPage, webPage, termPage)
 
   const statusBar = document.createElement('p')
   statusBar.className = 'yp-wb-status'
@@ -1118,11 +1082,10 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   let menuEl: HTMLDivElement | null = null
   const tabs: TabRec[] = []
   let activeTab: TabRec | undefined
-  let activePage: 'files' | 'git' | 'web' | 'term' | 'tasks' = 'files'
+  let activePage: 'files' | 'git' | 'web' | 'term' = 'files'
   let gitPanel: GitPanel | undefined
   let webPanel: WebPanel | undefined
   let termPanel: TermPanel | undefined
-  let tasksPanel: TasksPanel | undefined
 
   const setStatus = (message: string, kind: 'info' | 'error' = 'error'): void => {
     statusBar.textContent = message
@@ -1146,18 +1109,16 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     `${WORKBENCH_ROUTE}?op=serve&sessionId=${encodeURIComponent(sessionId ?? '')}&rel=${encodeURIComponent(rel)}`
 
   // ---------- page switching ----------
-  const showPage = (page: 'files' | 'git' | 'web' | 'term' | 'tasks'): void => {
+  const showPage = (page: 'files' | 'git' | 'web' | 'term'): void => {
     activePage = page
     filesPage.dataset.active = String(page === 'files')
     gitPage.dataset.active = String(page === 'git')
     webPage.dataset.active = String(page === 'web')
     termPage.dataset.active = String(page === 'term')
-    tasksPage.dataset.active = String(page === 'tasks')
     navFiles.dataset.active = String(page === 'files')
     navGit.dataset.active = String(page === 'git')
     navWeb.dataset.active = String(page === 'web')
     navTerm.dataset.active = String(page === 'term')
-    if (navTasks !== undefined) navTasks.dataset.active = String(page === 'tasks')
     if (page === 'git') {
       if (gitPanel === undefined) {
         gitPanel = buildGitPanel({ getSessionId: () => sessionId, setStatus })
@@ -1176,19 +1137,11 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       }
       termPanel.onShow()
     }
-    if (page === 'tasks' && tasks !== undefined) {
-      if (tasksPanel === undefined) {
-        tasksPanel = buildTasksPanel(tasks)
-        tasksPage.appendChild(tasksPanel.el)
-      }
-      tasksPanel.onShow()
-    }
   }
   navFiles.addEventListener('click', () => { showPage('files') })
   navGit.addEventListener('click', () => { showPage('git') })
   navWeb.addEventListener('click', () => { showPage('web') })
   navTerm.addEventListener('click', () => { showPage('term') })
-  navTasks?.addEventListener('click', () => { showPage('tasks') })
 
   // ---------- context menu ----------
   const closeMenu = (): void => {
@@ -2298,7 +2251,6 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     gitPanel?.dispose()
     webPanel?.dispose()
     termPanel?.dispose()
-    tasksPanel?.dispose()
     handle.remove()
     panel.remove()
     uploadInput.remove()

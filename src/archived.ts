@@ -337,8 +337,16 @@ async function handleUnarchive(ctx: Context, sessionId: string): Promise<{ ok: t
  * also the cleanup path for a pre-existing ghost: archive it again, then
  * delete). When the artifact exists but cannot be located safely, NOTHING is
  * pruned — pruning without deleting would silently unarchive the session.
+ *
+ * `pushed` reports whether the removal reached every connected client through
+ * DSH's own live channel: detaching an in-memory session emits
+ * `session/disposed`, which the api proxy relays as a `host/session-removed`
+ * frame that drops the summary from each client's list store incrementally.
+ * A session that was NOT in memory has no Session object to dispose (and
+ * hand-emitting the event would mis-trigger persistence/telemetry listeners),
+ * so `pushed: false` tells the caller its own client must reconcile instead.
  */
-async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true; deleted: boolean; reason?: string; sizeBytes?: number }> {
+async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true; deleted: boolean; pushed: boolean; reason?: string; sizeBytes?: number }> {
   if (!archivedIds(ctx).includes(sessionId)) throw new Error(`会话 ${sessionId} 不在归档集合中`)
   if (isRunning(ctx, sessionId)) throw new Error('会话正在运行中,无法删除')
   const sessions = ctx.get('sessions') as SessionsFace | undefined
@@ -369,7 +377,7 @@ async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true
   if (header === undefined) {
     await detachFromWorkspaces(ctx, sessionId)
     await removeFromArchive(ctx, sessionId)
-    return { ok: true, deleted: false, reason: 'no-artifact' }
+    return { ok: true, deleted: false, pushed: live, reason: 'no-artifact' }
   }
   const located = locateSessionDir(persistence, header, sessionId)
   if (located === undefined) {
@@ -379,7 +387,7 @@ async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true
   await rm(located.dir, { recursive: true, force: true })
   await detachFromWorkspaces(ctx, sessionId)
   await removeFromArchive(ctx, sessionId)
-  return { ok: true, deleted: true, sizeBytes }
+  return { ok: true, deleted: true, pushed: live, sizeBytes }
 }
 
 /** Read a bounded message preview of one archived session. */

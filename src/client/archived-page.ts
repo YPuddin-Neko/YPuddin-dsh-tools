@@ -15,16 +15,20 @@ import { putJson, ROW, GROW } from './manage-client.ts'
 const ARCHIVED_ROUTE = '/ypuddin/archived'
 
 /**
- * Re-pull DSH's own session list after a release/delete. Our archived route
- * mutates sessions on the host out-of-band (rm + workspace detach + un-hide):
- * workspace pushes do keep row membership fresh, but the client's session-list
- * summary store is pull-only (connect time + explicit `refresh()`), so it can
- * keep serving a deleted session's summary — the user hit a dead
- * 「session-not-found」ghost row that only a manual page refresh cleared.
- * Re-pulling after each mutation is that refresh scoped to the list store:
- * summaries, titles and the 任务 panel's per-session jobs converge live.
- * index.ts wires the hook to DSH's `sessions.refresh()`; it is a no-op when
- * that service is absent.
+ * Narrow reconciliation fallback for DELETES the host could not announce.
+ *
+ * Deleting an in-memory session needs no client work at all: the host detaches
+ * it, DSH emits `session/disposed`, and the api proxy pushes a
+ * `host/session-removed` frame that drops the summary from EVERY connected
+ * client's list store incrementally (release needs even less — an archived
+ * session cannot run, so its pulled summary can never go stale, and row
+ * visibility rides the workspace push). The one hole is deleting a session
+ * that was NOT in memory: no Session object exists to dispose, so no removal
+ * frame fires and this client's summary store would keep the dead entry until
+ * reconnect — the old 「session-not-found」ghost. Only for that case (the host
+ * answers `pushed: false`, or an old host predating the field answers nothing)
+ * do we re-pull the list once via DSH's `sessions.refresh()`. index.ts wires
+ * the hook; it is a no-op when that service is absent.
  */
 let refreshSessionsHook: (() => void) | undefined
 
@@ -101,18 +105,22 @@ export function ArchivedPage(): ReactNode {
   /** Run one mutation per id, sequentially; refresh afterwards either way. */
   const runOn = useCallback(async (op: 'unarchive' | 'delete', ids: readonly string[]) => {
     setBusy(true); setErr(''); setArmed(null)
+    // Deletes the host announced over its live channel need no client work;
+    // only an unannounced one (session not in memory, or an old host that
+    // predates `pushed`) leaves this client's list store stale.
+    let unannounced = false
     try {
-      for (const sessionId of ids) await putJson(ARCHIVED_ROUTE, { op, sessionId })
+      for (const sessionId of ids) {
+        const result = await putJson<{ pushed?: boolean }>(ARCHIVED_ROUTE, { op, sessionId })
+        if (op === 'delete' && result.pushed !== true) unannounced = true
+      }
     } catch (e: unknown) {
       setErr(String(e))
+      if (op === 'delete') unannounced = true
     } finally {
       setBusy(false)
       refresh()
-      // Converge DSH's client session stores with what we just did on the
-      // host — the manual page refresh the user previously needed, scoped to
-      // the session list: deleted sessions drop their stale summaries instead
-      // of lingering as dead rows.
-      refreshSessionsHook?.()
+      if (unannounced) refreshSessionsHook?.()
     }
   }, [refresh])
 

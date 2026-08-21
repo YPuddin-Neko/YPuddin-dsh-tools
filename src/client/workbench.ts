@@ -79,7 +79,7 @@ const UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 const PANEL_CSS = `
 .yp-wb {
   position: fixed;
-  top: 0; /* lowered at open time to clear the header, keeping the toggle clickable */
+  top: 0;
   right: 0;
   bottom: 0;
   z-index: 92;
@@ -87,7 +87,6 @@ const PANEL_CSS = `
   flex-direction: column;
   background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-layer-1, #fff));
   border-left: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.22));
-  border-top: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.22));
   color: var(--dsw-alias-label-primary, #1f2329);
   font-size: 13px;
   /* Slide on the AppFrame sidebar's own collapse curve (ui-theme base.css tokens). */
@@ -98,7 +97,14 @@ const PANEL_CSS = `
 .yp-wb[data-open="true"] { transform: translateX(0); }
 /* Dragging writes widths at pointer cadence; easing would detach the edge from the handle. */
 .yp-wb[data-dragging] { transition: none; }
-@media (prefers-reduced-motion: reduce) { .yp-wb { transition: none; } }
+/* While open, the app content yields the panel's exact width: body padding
+   shrinks the AppFrame's own measured box, so DSH's column solver reflows the
+   三列 layout and nothing is ever covered — the header row with the 工作台
+   button included. Same curve as the slide, so panel and content move as one
+   (the native left sidebar's content-push, mirrored). */
+body { transition: padding-right var(--ds-transition-duration-slow, .3s) var(--ds-ease-in-out, cubic-bezier(.4,0,.2,1)); }
+body[data-yp-wb-dragging] { transition: none; }
+@media (prefers-reduced-motion: reduce) { .yp-wb, body { transition: none; } }
 .yp-wb-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 2; }
 
 .yp-wb-head {
@@ -2180,31 +2186,31 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   })
 
   // ---------- panel open/close + resize ----------
+  // The app yields exactly the open panel's width: body padding shrinks the
+  // AppFrame's own measured box (it tracks its element, not the window), so
+  // DSH's column solver reflows and nothing is ever covered — the header row
+  // with the 工作台 button included. Closed or feature-off clears the reserve.
+  const syncReserve = (): void => {
+    document.body.style.paddingRight = mounted && open ? panel.style.width : ''
+  }
   const applyWidth = (width: number): void => {
     const max = Math.min(980, Math.round(window.innerWidth * 0.9))
     const clamped = Math.max(320, Math.min(max, Math.round(width)))
     panel.style.width = `${String(clamped)}px`
+    syncReserve()
   }
-
-  // Keep the panel below the header row the toggle button sits in, so the
-  // button stays clickable while the panel is open (a true toggle). The
-  // button's own rect is the measurement — no DSH header class names assumed;
-  // without a header (home screen) the panel simply spans the full height.
-  const syncTop = (): void => {
-    const toggle = document.querySelector('.yp-wbtoggle')
-    const top = toggle === null ? 0 : Math.max(0, Math.round(toggle.getBoundingClientRect().bottom + 12))
-    panel.style.top = `${String(top)}px`
-  }
-  const onPanelResize = (): void => { if (open) syncTop() }
+  // Window resizes re-clamp the width (and with it the reserve).
+  const onPanelResize = (): void => { if (open) applyWidth(panel.offsetWidth) }
   window.addEventListener('resize', onPanelResize)
 
   const setOpen = (next: boolean): void => {
     if (next === open) return
     if (!next && !confirmLeaveAll()) return
     open = next
-    if (next) syncTop()
-    // The panel stays mounted; data-open drives the sidebar-curve slide.
+    // The panel stays mounted; data-open drives the sidebar-curve slide and
+    // the body reserve pushes the app content aside on the same curve.
     panel.dataset.open = String(next)
+    syncReserve()
     try { localStorage.setItem(OPEN_KEY, next ? '1' : '0') } catch { /* storage may be blocked */ }
     if (next) {
       showPage('files')
@@ -2221,12 +2227,16 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   resizer.addEventListener('pointerdown', (e) => {
     e.preventDefault()
     resizer.setPointerCapture(e.pointerId)
+    // Both the panel and the body reserve follow the pointer raw — easing
+    // would detach the content edge from the drag handle.
     panel.dataset.dragging = ''
+    document.body.dataset.ypWbDragging = ''
     const onMove = (ev: PointerEvent): void => { applyWidth(window.innerWidth - ev.clientX) }
     const onUp = (): void => {
       resizer.removeEventListener('pointermove', onMove)
       resizer.removeEventListener('pointerup', onUp)
       delete panel.dataset.dragging
+      delete document.body.dataset.ypWbDragging
       try { localStorage.setItem(WIDTH_KEY, String(panel.offsetWidth)) } catch { /* storage may be blocked */ }
     }
     resizer.addEventListener('pointermove', onMove)
@@ -2284,6 +2294,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       open = false
       panel.dataset.open = 'false'
       panel.style.display = 'none'
+      syncReserve()
       closeMenu()
     }
   }
@@ -2293,6 +2304,8 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   return () => {
     unsubscribeStore()
     unsubscribeSessions()
+    document.body.style.paddingRight = ''
+    delete document.body.dataset.ypWbDragging
     window.removeEventListener(WB_WIDTH_RESET_EVENT, onWidthReset)
     window.removeEventListener(WB_TOGGLE_EVENT, onToggle)
     window.removeEventListener('resize', onPanelResize)

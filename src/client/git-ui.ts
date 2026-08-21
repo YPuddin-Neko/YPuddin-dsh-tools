@@ -18,23 +18,13 @@
  */
 
 import type { RemoteAccessStore } from './store.ts'
-import { layoutGraph } from './git-graph.ts'
-import type { GraphLayout } from './git-graph.ts'
+import { layoutGraph, graphSvg, badgeKind, timeAgo } from './git-graph.ts'
 
 const GIT_ROUTE = '/ypuddin/git'
 /** Page size for the graph's incremental history loads. */
 const LOG_PAGE = 200
-/** Lane geometry: px per lane column and per row. */
-const LANE_W = 10
+/** Overlay commit-row height in px (the graph SVG rows follow it). */
 const ROW_H = 30
-/** Lanes beyond this clamp to the last column (keeps ancient wide history readable). */
-const MAX_LANES = 20
-/** Lanes from this index on render faded, so deep parallel history stops dominating the left edge. */
-const FADE_LANE = 12
-/** The trunk's fixed color (matches the brand blue of the HEAD badge). */
-const TRUNK_COLOR = '#3b6ad4'
-/** Side-branch palette (warm/muted, distinct from the trunk blue). */
-const LANE_COLORS = ['#f28e2b', '#59a14f', '#e15759', '#b07aa1', '#76b7b2', '#c9a227', '#9c755f']
 
 /** Where the current conversation's session id comes from. */
 export interface GitSessionSource {
@@ -222,16 +212,6 @@ function branchIcon(): SVGSVGElement {
   return svg
 }
 
-/** Relative time label for a unix-seconds stamp. */
-function timeAgo(unix: number): string {
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - unix))
-  if (s < 3600) return `${String(Math.max(1, Math.floor(s / 60)))} 分钟前`
-  if (s < 86400) return `${String(Math.floor(s / 3600))} 小时前`
-  if (s < 86400 * 30) return `${String(Math.floor(s / 86400))} 天前`
-  const d = new Date(unix * 1000)
-  return `${String(d.getFullYear())}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 /** Find the composer textbox: textarea first, contenteditable/role=textbox fallback. */
 function findComposer(): HTMLElement | undefined {
   for (const box of document.querySelectorAll<HTMLTextAreaElement>('textarea')) {
@@ -264,64 +244,6 @@ function findComposerCard(): HTMLElement | undefined {
 }
 
 
-const SVG_NS = 'http://www.w3.org/2000/svg'
-
-/**
- * Render the WHOLE loaded graph as one continuous SVG column (height =
- * rows × ROW_H). A single surface keeps every lane an unbroken line — per-row
- * cells leave hairline seams at row boundaries.
- */
-function graphSvg(layout: GraphLayout): SVGSVGElement {
-  const laneCount = Math.min(layout.laneCount, MAX_LANES)
-  const width = laneCount * LANE_W + 8
-  const svg = document.createElementNS(SVG_NS, 'svg')
-  svg.setAttribute('width', String(width))
-  svg.setAttribute('height', String(layout.rows.length * ROW_H))
-  const x = (lane: number): number => (Math.min(lane, MAX_LANES - 1) + 0.5) * LANE_W + 2
-  // The trunk (the lane carrying the most commits) is always brand blue; each
-  // side line gets one warm color — color = which line, blue = the main line.
-  const dotsPerLane = new Map<number, number>()
-  for (const row of layout.rows) dotsPerLane.set(row.lane, (dotsPerLane.get(row.lane) ?? 0) + 1)
-  let trunkLane = 0
-  let best = -1
-  for (const [lane, count] of dotsPerLane) if (count > best) { best = count; trunkLane = lane }
-  const color = (lane: number): string => (lane === trunkLane ? TRUNK_COLOR : LANE_COLORS[lane % LANE_COLORS.length])
-  const line = (x1: number, y1: number, x2: number, y2: number, stroke: string, faded: boolean): void => {
-    const p = document.createElementNS(SVG_NS, 'path')
-    p.setAttribute('d', x1 === x2
-      ? `M${String(x1)} ${String(y1)} L${String(x2)} ${String(y2)}`
-      : `M${String(x1)} ${String(y1)} C${String(x1)} ${String((y1 + y2) / 2)} ${String(x2)} ${String((y1 + y2) / 2)} ${String(x2)} ${String(y2)}`)
-    p.setAttribute('stroke', stroke)
-    p.setAttribute('stroke-width', '1.8')
-    p.setAttribute('fill', 'none')
-    // Deep lanes fade so ancient parallel history stops dominating the left edge.
-    if (faded) p.setAttribute('stroke-opacity', '0.32')
-    svg.append(p)
-  }
-  layout.rows.forEach((row, i) => {
-    const top = i * ROW_H
-    const mid = top + ROW_H / 2
-    for (const lane of row.through) line(x(lane), top, x(lane), top + ROW_H, color(lane), lane >= FADE_LANE)
-    for (const seg of row.into) line(x(seg.fromLane), top, x(seg.toLane), mid, color(seg.colorLane), Math.min(seg.fromLane, seg.toLane) >= FADE_LANE)
-    for (const seg of row.outof) line(x(seg.fromLane), mid, x(seg.toLane), top + ROW_H, color(seg.colorLane), Math.min(seg.fromLane, seg.toLane) >= FADE_LANE)
-  })
-  layout.rows.forEach((row, i) => {
-    const dot = document.createElementNS(SVG_NS, 'circle')
-    dot.setAttribute('cx', String(x(row.lane)))
-    dot.setAttribute('cy', String(i * ROW_H + ROW_H / 2))
-    dot.setAttribute('r', '3.4')
-    dot.setAttribute('fill', color(row.lane))
-    svg.append(dot)
-  })
-  return svg
-}
-
-/** Badge kind for a decoration ref. */
-function badgeKind(ref: string): 'head' | 'tag' | 'branch' {
-  if (ref.includes('HEAD')) return 'head'
-  if (ref.startsWith('tag: ')) return 'tag'
-  return 'branch'
-}
 
 /** The graph overlay: dim backdrop + centered panel, incrementally-loaded lane graph. */
 class GraphOverlay {
@@ -404,7 +326,7 @@ class GraphOverlay {
       row.title = `${c.sha}\n${c.subject}`
       rows.append(row)
     })
-    const body = el('div', 'yp-gitbody', graphSvg(layout), rows)
+    const body = el('div', 'yp-gitbody', graphSvg(layout, ROW_H), rows)
     this.list.textContent = ''
     this.list.append(body)
     this.list.scrollTop = keep

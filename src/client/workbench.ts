@@ -558,6 +558,40 @@ body[data-yp-wb-dragging] { transition: none; }
   color: var(--dsw-alias-label-tertiary, #8a919e);
 }
 .yp-wb-gitsechead .yp-wb-act { display: inline-flex; }
+
+/* 历史 tab: shared lane-graph SVG next to two-line commit rows (heights must
+   match HIST_ROW_H exactly or dots drift off their rows). */
+.yp-wb-gitbody { display: flex; align-items: flex-start; padding: 4px 8px 0 6px; }
+.yp-wb-gitbody > svg { flex: 0 0 auto; display: block; }
+.yp-wb-githrows { flex: 1; min-width: 0; }
+.yp-wb-githrow {
+  height: 38px; box-sizing: border-box; min-width: 0;
+  display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  padding: 0 8px 0 4px; border-radius: 6px; cursor: pointer;
+}
+.yp-wb-githrow:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.07)); }
+.yp-wb-githrow-line1 { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.yp-wb-githrow-subject {
+  flex: 1; min-width: 0; font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--dsw-alias-label-primary, #1f2329);
+}
+.yp-wb-githrow[data-merge] .yp-wb-githrow-subject { color: var(--dsw-alias-label-tertiary, #8a919e); }
+.yp-wb-githrow-meta {
+  font-size: 11px; color: var(--dsw-alias-label-tertiary, #8a919e);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.yp-wb-githrow-sha { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.yp-wb-gitbadge {
+  flex: 0 0 auto; font-size: 10px; font-weight: 500; padding: 1.5px 8px;
+  border-radius: 999px; white-space: nowrap; max-width: 110px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.yp-wb-gitbadge[data-kind="head"] { background: var(--dsw-alias-button-primary-fill, #3b6ad4); color: var(--dsw-alias-label-primary-foreground, #fff); }
+.yp-wb-gitbadge[data-kind="tag"] { background: rgba(232,163,61,.16); color: #a2740f; }
+.yp-wb-gitbadge[data-kind="branch"] { background: rgba(100,116,139,.13); color: var(--dsw-alias-label-secondary, #5a5f66); }
+.yp-wb-githfoot { padding: 8px 12px 4px; font-size: 11px; opacity: .5; text-align: center; }
 .yp-wb-gitrow { margin: 0 6px; padding-left: 6px; border-radius: 8px; }
 .yp-wb-gitcode {
   flex: none;

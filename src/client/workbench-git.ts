@@ -13,11 +13,16 @@
  */
 
 import { escapeHtml } from './workbench-hl.ts'
+import { layoutGraph, graphSvg, badgeKind, timeAgo } from './git-graph.ts'
 
 const GIT_ROUTE = '/ypuddin/git'
+/** History page size (one incremental load). */
+const HIST_PAGE = 60
+/** History commit-row height in px — the lane SVG's rows follow it exactly. */
+const HIST_ROW_H = 38
 
 interface GitFileStatus { path: string; staged: boolean; unstaged: boolean; untracked: boolean; code: string; renamedFrom?: string }
-interface GitCommitRow { sha: string; author: string; time: number; refs: string[]; subject: string }
+interface GitCommitRow { sha: string; parents: string[]; author: string; time: number; refs: string[]; subject: string }
 
 /** Panel factory result: element, show-time refresh hook, teardown. */
 export interface GitPanel { el: HTMLElement; refresh(): void; dispose(): void }
@@ -125,6 +130,9 @@ export function buildGitPanel(deps: {
   let armedDiscard = ''
   let busy = false
   let isRepo = true
+  /** History paging: no more pages behind, and one load in flight. */
+  let histDone = false
+  let histLoading = false
 
   const closeDiff = (): void => {
     diffView.style.display = 'none'
@@ -249,6 +257,13 @@ export function buildGitPanel(deps: {
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
   }
 
+  /**
+   * The 历史 tab as a lane graph: the same continuous SVG column the 图谱
+   * overlay draws (shared `graphSvg`, row height matched to these two-line
+   * rows), next to rows of ref badges + subject over a mono sha / author /
+   * relative-time meta line. Clicking a row opens the commit's diff; a footer
+   * reports paging state (scrolling near the bottom loads more).
+   */
   const renderHistory = (): void => {
     lists.textContent = ''
     if (commits.length === 0) {
@@ -258,25 +273,46 @@ export function buildGitPanel(deps: {
       lists.appendChild(empty)
       return
     }
+    const rows = document.createElement('div')
+    rows.className = 'yp-wb-githrows'
     for (const commit of commits) {
       const row = document.createElement('div')
-      row.className = 'yp-wb-row yp-wb-githistrow'
-      const wrap = document.createElement('span')
-      wrap.className = 'yp-wb-name'
-      wrap.style.whiteSpace = 'normal'
-      const subject = document.createElement('div')
-      subject.style.cssText = 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+      row.className = 'yp-wb-githrow'
+      if (commit.parents.length > 1) row.dataset.merge = ''
+      const line1 = document.createElement('div')
+      line1.className = 'yp-wb-githrow-line1'
+      // `origin/HEAD` mirrors the default branch — pure noise as a badge.
+      for (const ref of commit.refs.filter(r => r !== 'origin/HEAD').slice(0, 3)) {
+        const badge = document.createElement('span')
+        badge.className = 'yp-wb-gitbadge'
+        badge.dataset.kind = badgeKind(ref)
+        badge.textContent = ref.replace(/^tag: /, '')
+        badge.title = ref
+        line1.appendChild(badge)
+      }
+      const subject = document.createElement('span')
+      subject.className = 'yp-wb-githrow-subject'
       subject.textContent = commit.subject
+      line1.appendChild(subject)
       const meta = document.createElement('div')
-      meta.style.cssText = 'font-size:11px;color:var(--dsw-alias-label-tertiary,#8a919e);font-variant-numeric:tabular-nums'
-      const refs = commit.refs.length > 0 ? ` · ${commit.refs.slice(0, 2).join(', ')}` : ''
-      meta.textContent = `${commit.sha.slice(0, 8)} · ${commit.author} · ${fmtWhen(commit.time)}${refs}`
-      wrap.append(subject, meta)
-      row.appendChild(wrap)
-      row.title = commit.subject
+      meta.className = 'yp-wb-githrow-meta'
+      const sha = document.createElement('span')
+      sha.className = 'yp-wb-githrow-sha'
+      sha.textContent = commit.sha.slice(0, 8)
+      meta.append(sha, ` · ${commit.author} · ${timeAgo(commit.time)}`)
+      row.append(line1, meta)
+      row.title = `${commit.sha}\n${commit.author} · ${fmtWhen(commit.time)}\n${commit.subject}`
       row.addEventListener('click', () => { void openCommit(commit) })
-      lists.appendChild(row)
+      rows.appendChild(row)
     }
+    const body = document.createElement('div')
+    body.className = 'yp-wb-gitbody'
+    body.append(graphSvg(layoutGraph(commits), HIST_ROW_H), rows)
+    lists.appendChild(body)
+    const foot = document.createElement('div')
+    foot.className = 'yp-wb-githfoot'
+    foot.textContent = histDone ? `${String(commits.length)} 个提交 · 已到最早` : '下滑加载更早…'
+    lists.appendChild(foot)
   }
 
   const render = (): void => {
@@ -320,20 +356,41 @@ export function buildGitPanel(deps: {
     lists.appendChild(section('未跟踪', untracked.map(file => buildFileRow(file, false))))
   }
 
+  /** Load one history page: `append` keeps the loaded window and scroll, a fresh load resets both. */
+  const loadHistory = (append: boolean): void => {
+    const sessionId = deps.getSessionId()
+    if (sessionId === undefined || histLoading) return
+    histLoading = true
+    gput<{ commits?: GitCommitRow[]; repo?: boolean }>({ op: 'log', sessionId, skip: append ? commits.length : 0, count: HIST_PAGE })
+      .then((res) => {
+        if (res.repo === false || res.commits === undefined) {
+          isRepo = false
+          commits = []
+          histDone = true
+        } else {
+          isRepo = true
+          histDone = res.commits.length < HIST_PAGE
+          commits = append ? [...commits, ...res.commits] : res.commits
+        }
+        if (!append) closeDiff()
+        const keep = lists.scrollTop
+        render()
+        if (append) lists.scrollTop = keep
+      })
+      .catch((err: unknown) => { deps.setStatus(err instanceof Error ? err.message : String(err)) })
+      .finally(() => { histLoading = false })
+  }
+  lists.addEventListener('scroll', () => {
+    if (mode !== 'history' || histDone) return
+    if (lists.scrollTop + lists.clientHeight > lists.scrollHeight - 300) loadHistory(true)
+  })
+
   const refresh = (): void => {
     const sessionId = deps.getSessionId()
     if (sessionId === undefined) { isRepo = false; files = []; commits = []; render(); return }
     if (mode === 'history') {
-      gput<{ commits?: GitCommitRow[]; repo?: boolean }>({ op: 'log', sessionId, skip: 0, count: 60 })
-        .then((res) => {
-          if (res.repo === false || res.commits === undefined) { isRepo = false; commits = [] } else {
-            isRepo = true
-            commits = res.commits
-          }
-          closeDiff()
-          render()
-        })
-        .catch((err: unknown) => { deps.setStatus(err instanceof Error ? err.message : String(err)) })
+      histDone = false
+      loadHistory(false)
       return
     }
     gput<{ files?: GitFileStatus[]; error?: string; repo?: boolean }>({ op: 'filestatus', sessionId })

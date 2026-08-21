@@ -24,6 +24,7 @@ const CLIENT_VERSION: string = pkg.version
 export type ToolsSettings = {
   enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
   visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean; imageMaxMb: number
+  optStatsWide: boolean; optChatNav: boolean
   pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean
   archivedEnabled: boolean; workbenchEnabled: boolean; petEnabled: boolean
   workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number

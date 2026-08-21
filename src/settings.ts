@@ -18,6 +18,10 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   sandboxEscalationFix: boolean
   /** Client-side UI tweaks (界面优化); off by default. First fix widens the composer stats line so it stops truncating. */
   uiOptimize: boolean
+  /** 原生功能优化子项:composer 状态行加宽(去掉窄列宽截断);随总开关生效。 */
+  optStatsWide: boolean
+  /** 原生功能优化子项:左缘对话导航栏(每条用户消息一个刻度,悬浮预览/点击跳转);随总开关生效。 */
+  optChatNav: boolean
   /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH's 3.5MB default). Patches attachment-local; needs a restart. */
   imageMaxMb: number
   /** 插件管理: enable/disable profile plugins + install/remove packages via the plugins route; off by default. */
@@ -63,6 +67,8 @@ export const Config: z<ToolsSettings> = z.object({
   visionModels: z.array(z.string()).default([]),
   visionManaged: z.dict(z.union([z.array(z.string()), z.const(null)])).default({}),
   uiOptimize: z.boolean().default(false),
+  optStatsWide: z.boolean().default(true),
+  optChatNav: z.boolean().default(true),
   imageMaxMb: z.natural().min(0).max(200).default(0),
   pluginsEnabled: z.boolean().default(false),
   mcpEnabled: z.boolean().default(false),

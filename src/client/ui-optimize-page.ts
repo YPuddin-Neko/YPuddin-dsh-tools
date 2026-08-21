@@ -1,18 +1,48 @@
 /**
- * 原生功能优化 settings page: the assembly-level tweaks that back the
- * `uiOptimize` feature. Registered only while the feature is on (the card chip
- * is the way in). Today it explains the directory-picker swap and lets the user
- * raise DSH's 3.5MB single-image send cap (`imageMaxMb`). Both are cordis
- * patch-layer edits, so a change here takes effect after the next DSH restart.
+ * 原生功能优化 settings page: per-item switches for the tweaks bundled under
+ * the `uiOptimize` feature — 状态行加宽 / 对话导航栏 (browser-side, apply
+ * live) — plus the single-image send cap (`imageMaxMb`, a cordis patch-layer
+ * edit that needs a DSH restart). The directory-picker swap has no row here:
+ * it simply rides the feature's master switch. Registered only while the
+ * feature is on (the card chip is the way in).
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/ui-optimize-page
  */
 
-import { createElement, useEffect, useState } from 'react'
+import { createElement as h, useEffect, useState } from 'react'
 import { useStore } from './store.ts'
-import type { Props } from './store.ts'
+import type { Props, ToolsSettings } from './store.ts'
+import { Toggle } from './ui.ts'
 
-/** The 原生功能优化 page: directory-picker note + image-cap input. */
+/** One live-apply switch row (label + hint + right-aligned switch). */
+function SwitchRow(props: {
+  store: Props['store']
+  field: 'optStatsWide' | 'optChatNav'
+  label: string
+  hint: string
+  onError: (message: string) => void
+}): ReturnType<typeof h> {
+  const snapshot = useStore(props.store)
+  // An old host that predates the field behaves as "on" (the pre-split bundle).
+  const checked = snapshot.value?.[props.field] !== false
+  const [saving, setSaving] = useState(false)
+  const flip = async (next: boolean): Promise<void> => {
+    setSaving(true)
+    try {
+      const failure = await props.store.save({ [props.field]: next } as Partial<ToolsSettings>)
+      props.onError(failure ?? '')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return h('div', { className: 'yp-field', style: { flexDirection: 'row', alignItems: 'center', gap: '12px' } },
+    h('span', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } },
+      h('span', { className: 'yp-label' }, props.label),
+      h('p', { className: 'yp-hint', style: { margin: 0 } }, props.hint)),
+    h(Toggle, { checked, disabled: !snapshot.writable || saving, onChange: (value: boolean) => { void flip(value) } }))
+}
+
+/** The 原生功能优化 page: per-item switches + image-cap input. */
 export function UiOptimizePage(props: Props) {
   const snapshot = useStore(props.store)
   const writable = snapshot.writable && snapshot.status === 'ready'
@@ -40,34 +70,43 @@ export function UiOptimizePage(props: Props) {
   }
 
   if (snapshot.status === 'loading') {
-    return createElement('section', { className: 'yp-section' },
-      createElement('h2', { className: 'yp-heading' }, '原生功能优化'),
-      createElement('p', { className: 'yp-intro', role: 'status' }, '正在读取……'))
+    return h('section', { className: 'yp-section' },
+      h('h2', { className: 'yp-heading' }, '原生功能优化'),
+      h('p', { className: 'yp-intro', role: 'status' }, '正在读取……'))
   }
 
-  return createElement('section', { className: 'yp-section' },
-    createElement('h2', { className: 'yp-heading' }, '原生功能优化'),
-    createElement('p', { className: 'yp-intro' }, '对 DSH 原生行为的装配级替代与放宽。改动写入 profile 补丁层,重启 DSH 后生效。'),
-    createElement('div', { className: 'yp-fields' },
-      createElement('div', { className: 'yp-field' },
-        createElement('span', { className: 'yp-label' }, '工作区目录选择网页化'),
-        createElement('p', { className: 'yp-hint' }, '已随本功能开启:把宿主机原生目录弹窗换成页内浏览对话框,远端浏览器也能选目录、新建文件夹。')),
-      createElement('label', { className: 'yp-field' },
-        createElement('span', { className: 'yp-label' }, '解锁发送图片大小上限'),
-        createElement('input', {
+  const setErr = (text: string): void => { setNotice(text.length > 0 ? { kind: 'error', text } : undefined) }
+
+  return h('section', { className: 'yp-section' },
+    h('h2', { className: 'yp-heading' }, '原生功能优化'),
+    h('p', { className: 'yp-intro' }, '对 DSH 原生行为的替代与放宽,按项启停。开关即时生效;图片上限写入 profile 补丁层,重启 DSH 后生效。'),
+    h('div', { className: 'yp-fields' },
+      h(SwitchRow, {
+        store: props.store, field: 'optStatsWide', label: '状态行加宽',
+        hint: '输入框下的会话统计行不再受窄列宽限制,长行一行放下不截断。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optChatNav', label: '对话导航栏',
+        hint: '页面左缘的细导航条:每条用户消息一个刻度,悬浮看内容,点击跳转到该轮。',
+        onError: setErr,
+      }),
+      h('label', { className: 'yp-field' },
+        h('span', { className: 'yp-label' }, '解锁发送图片大小上限'),
+        h('input', {
           className: 'yp-input', type: 'number', min: 0, max: 200, step: 1,
           style: { maxWidth: '160px' }, value: draft, disabled: !writable,
           placeholder: '0',
           onChange: (event: { currentTarget: { value: string } }) => { setDirty(true); setDraft(event.currentTarget.value) },
         }),
-        createElement('p', { className: 'yp-hint' },
+        h('p', { className: 'yp-hint' },
           'DSH 默认单张图片上限 3.5MB。填入更大的 MB 值即可解锁(同时放宽像素/尺寸/单条消息聚合上限,避免高分辨率图被卡);填 0 恢复默认。上限 200MB。')),
     ),
-    createElement('div', { className: 'yp-footer' },
-      createElement('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },
+    h('div', { className: 'yp-footer' },
+      h('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },
         snapshot.hint === 'restart'
           ? '插件已更新,重启 DSH 后生效。'
           : (writable ? (notice?.text ?? '') : '连接不可用,暂时无法修改。')),
-      createElement('button', { type: 'button', className: 'yp-save', disabled: !writable, onClick: () => { void save() } }, '保存')),
+      h('button', { type: 'button', className: 'yp-save', disabled: !writable, onClick: () => { void save() } }, '保存')),
   )
 }

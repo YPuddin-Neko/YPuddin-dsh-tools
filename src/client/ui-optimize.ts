@@ -1,12 +1,13 @@
 /**
- * 原生功能优化(client 半)— cosmetic patches for DSH UI annoyances, gated on the `uiOptimize`
- * toggle and applied entirely in the browser (no host hook).
- *
- * Includes:
- * 1. Stats-line widen: the session stats line under the composer is capped to the
- *    narrow message-column width, so a long line truncates; this drops the cap.
- * 2. Chat navigation rail: a thin vertical bar on the left edge showing one marker
- *    per user turn, with hover previews and click-to-scroll navigation.
+ * 原生功能优化(client 半)— cosmetic patches for DSH UI annoyances, applied
+ * entirely in the browser (no host hook). Each tweak follows the `uiOptimize`
+ * master switch AND its own per-item toggle (设置页可单独启停):
+ * 1. Stats-line widen (`optStatsWide`): the session stats line under the
+ *    composer is capped to the narrow message-column width, so a long line
+ *    truncates; this drops the cap.
+ * 2. Chat navigation rail (`optChatNav`): a thin vertical bar on the left edge
+ *    showing one marker per user turn, with hover previews and click-to-scroll
+ *    navigation.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/ui-optimize
  */
@@ -77,7 +78,7 @@ export function installUiOptimize(store: RemoteAccessStore): () => void {
     requestAnimationFrame(scan)
   }
 
-  const enable = (): void => {
+  const enableStats = (): void => {
     if (styleEl === undefined) {
       styleEl = document.createElement('style')
       styleEl.id = STYLE_TAG_ID
@@ -89,29 +90,37 @@ export function installUiOptimize(store: RemoteAccessStore): () => void {
       observer.observe(document.body, { childList: true, subtree: true })
     }
     markStatsLine()
-    // Mount the chat navigation rail
-    if (chatNavDispose === undefined) chatNavDispose = installChatNav()
   }
 
-  const disable = (): void => {
+  const disableStats = (): void => {
     observer?.disconnect()
     observer = undefined
     styleEl?.remove()
     styleEl = undefined
     for (const el of document.querySelectorAll(`.${STATS_MARK}`)) el.classList.remove(STATS_MARK)
-    // Tear down the chat navigation rail
-    chatNavDispose?.()
-    chatNavDispose = undefined
   }
 
+  // Each sub-tweak follows the master switch AND its own toggle. `!== false`
+  // keeps an old host that predates the per-item fields behaving as "on" —
+  // exactly the bundled behavior users had before the split.
   const sync = (): void => {
-    if (store.getSnapshot().value?.uiOptimize === true) enable()
-    else disable()
+    const value = store.getSnapshot().value
+    const master = value?.uiOptimize === true
+    if (master && value?.optStatsWide !== false) enableStats()
+    else disableStats()
+    if (master && value?.optChatNav !== false) {
+      if (chatNavDispose === undefined) chatNavDispose = installChatNav()
+    } else {
+      chatNavDispose?.()
+      chatNavDispose = undefined
+    }
   }
   const unsubscribe = store.subscribe(sync)
   sync()
   return () => {
     unsubscribe()
-    disable()
+    disableStats()
+    chatNavDispose?.()
+    chatNavDispose = undefined
   }
 }

@@ -7,7 +7,7 @@
 | 远程访问 | 关 | IP 白名单的局域网访问代理(无 TLS,白名单即信任边界) |
 | 沙盒升级修复 | 开 | 修第三方模型在 full access 下工具调用反复报错(#468/#340) |
 | 视觉功能 | 关 | 每模型视觉开关 + 全局视觉模型改道,文本模型也能"看图" |
-| 原生功能优化 | 关 | 目录选择网页化(远端可用)+ 统计条加宽等修饰 |
+| 原生功能优化 | 关 | 目录选择网页化(远端可用)+ 解锁发送图片大小上限 + 统计条加宽等修饰 |
 | 插件管理 | 关 | 在面板里列出/启停/安装/卸载 DSH 插件 |
 | MCP 管理 | 关 | 在面板里增删 MCP 服务器(stdio / streamable-http) |
 | Skills 管理 | 关 | 上传/删除技能(单文件 `.md` 或带资源的目录包) |
@@ -85,6 +85,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 对 DSH 原生行为的替代与修饰集合(设置字段沿用 `uiOptimize`):
 
 - **工作区目录选择网页化**:DSH 默认的目录选择是宿主机上的原生弹窗(macOS `osascript` / Linux zenity)——从远程浏览器点「添加工作区」时,弹窗出现在宿主机屏幕上,网页端只能干等。开启本功能后,组装换成上游自带的 **browse 选择器对**(页内目录浏览对话框 + `host.listDirectory`/`createDirectory` 文件系统原语,支持新建文件夹),本地与远端统一在网页里选目录。实现为 cordis.patch.yml 覆盖(上游注释背书的钉定方式:禁用 auto 选择器行、插入 browse 两行),关闭功能即撤销这些行、恢复原生弹窗。**装配级变更,开关后需重启一次 DSH。**
+- **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 默认单张图片上限 `DEFAULT_MAX_IMAGE_BYTES = 3.5MB`,超过直接拒收。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把随之而来的像素/尺寸/单条消息聚合上限一并放宽(`maxImageDimension` 60000、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数 × 4 与 100MB 取大),避免高分辨率图字节没超却卡在别的默认上限。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复 3.5MB 默认。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行(与目录选择的行互不干扰),**装配级变更,改后需重启一次 DSH。**
 - **会话统计条加宽**:轮次/耗时/token 一行放得下。
 
 后续零碎的原生行为优化会归进这里,不单独立功能。

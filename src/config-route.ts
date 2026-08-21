@@ -105,6 +105,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'visionGlobalModel' && typeof value === 'string') patch.visionGlobalModel = value
     else if (key === 'visionModels' && isStringArray(value)) patch.visionModels = value
     else if (key === 'uiOptimize' && typeof value === 'boolean') patch.uiOptimize = value
+    else if (key === 'imageMaxMb' && typeof value === 'number') patch.imageMaxMb = value
     else if (key === 'pluginsEnabled' && typeof value === 'boolean') patch.pluginsEnabled = value
     else if (key === 'mcpEnabled' && typeof value === 'boolean') patch.mcpEnabled = value
     else if (key === 'skillsEnabled' && typeof value === 'boolean') patch.skillsEnabled = value

@@ -23,7 +23,7 @@ const CLIENT_VERSION: string = pkg.version
 /** The toolbox settings section as the browser reads and patches it (host-owned `visionManaged` excluded). */
 export type ToolsSettings = {
   enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
-  visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean
+  visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean; imageMaxMb: number
   pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean
   archivedEnabled: boolean; workbenchEnabled: boolean; petEnabled: boolean
   petSize: number; petOpacity: number; petShowBadge: boolean; petGaze: boolean; petBlink: boolean; petWag: boolean

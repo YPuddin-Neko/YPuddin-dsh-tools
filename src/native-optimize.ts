@@ -32,6 +32,9 @@ const UI_ID = 'yp-picker-browse-ui'
 const HOST_PKG = '@deepseek-ai/dsh-host-directory-picker-browse'
 const UI_PKG = '@deepseek-ai/dsh-client-ui-directory-picker-browse'
 
+/** Base row id of the local attachment store whose image caps we widen. */
+const ATTACHMENT_ID = 'attachment-local'
+
 /** A plain `{id, disabled}` toggle row for `id` (same shape 插件管理 writes). */
 function isToggleRow(row: unknown, id: string): boolean {
   if (typeof row !== 'object' || row === null) return false
@@ -87,22 +90,82 @@ async function applyPickerSwap(on: boolean): Promise<void> {
   if (changed) await writeFile(patchPath(), doc.toString(), 'utf8')
 }
 
+/** Whether a row is our image-limit override for `attachment-local`. */
+function isImageLimitRow(row: unknown): boolean {
+  if (typeof row !== 'object' || row === null) return false
+  const r = row as Record<string, unknown>
+  return r.id === ATTACHMENT_ID && !('name' in r) && !('insert' in r)
+    && typeof r.config === 'object' && r.config !== null && 'maxImageBytes' in (r.config as object)
+}
+
 /**
- * Watch `uiOptimize` and keep the picker composition in sync. Serializes the
- * patch edits so a fast toggle cannot interleave two writers.
+ * Bring the patch file to the desired image-limit override. `mb === 0` removes
+ * our override (DSH's 3.5MB default returns); `mb > 0` writes/updates a
+ * `{ id: attachment-local, config }` row raising the single-image byte cap and
+ * relaxing the pixel/dimension/aggregate caps that would otherwise still
+ * reject a large photo. Idempotent (skips a write when already correct).
+ * @param mb - single-image cap in MB, or 0 to restore the default.
+ */
+async function applyImageLimit(mb: number): Promise<void> {
+  const doc = await readPatch()
+  const seq = doc.contents
+  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
+  const rows = doc.toJS() as unknown
+  if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
+  let changed = false
+  // Always drop any prior override first — a changed value is a delete + re-add.
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (isImageLimitRow(rows[i])) { doc.deleteIn([i]); changed = true }
+  }
+  if (mb > 0) {
+    const bytes = Math.round(mb * 1024 * 1024)
+    seq.add(doc.createNode({
+      id: ATTACHMENT_ID,
+      config: {
+        maxImageBytes: bytes,
+        // Relax the caps a large image would otherwise trip after the byte cap
+        // is raised (a high-resolution photo can be within bytes yet over the
+        // 2000px dimension / 40M pixel / 100MB aggregate defaults).
+        maxImageDimension: 60_000,
+        maxImagePixels: 500_000_000,
+        maxMessageImageBytes: Math.max(100 * 1024 * 1024, bytes * 4),
+      },
+    }))
+    changed = true
+  }
+  if (changed) await writeFile(patchPath(), doc.toString(), 'utf8')
+}
+
+/**
+ * Watch `uiOptimize` (picker composition) and `imageMaxMb` (image caps), and
+ * keep the patch file in sync with both. Each maintains its own last-value
+ * guard; the shared chain serializes every write so fast toggles cannot
+ * interleave two writers.
  * @param scope - the toolbox settings scope.
  * @returns the watcher disposer.
  */
 export function installNativeOptimize(scope: SettingsScope<ToolsSettings>): () => void {
-  let last: boolean | undefined
+  let lastPicker: boolean | undefined
+  let lastImageMb: number | undefined
   let chain: Promise<void> = Promise.resolve()
+  const enqueue = (op: () => Promise<void>, label: string): void => {
+    chain = chain.then(op).catch((error: unknown) => { console.warn(`[ypuddin-dsh-tools] ${label}失败:`, error) })
+  }
   const sync = (): void => {
-    const on = scope.get().uiOptimize === true
-    if (on === last) return
-    last = on
-    chain = chain
-      .then(() => applyPickerSwap(on))
-      .catch((error: unknown) => { console.warn('[ypuddin-dsh-tools] 目录选择器组装切换失败:', error) })
+    const value = scope.get()
+    const picker = value.uiOptimize === true
+    if (picker !== lastPicker) {
+      lastPicker = picker
+      enqueue(() => applyPickerSwap(picker), '目录选择器组装切换')
+    }
+    // The image cap is a sub-tweak of 原生功能优化: honor the configured MB only
+    // while the feature is on, and drop the override (0) the moment it is off —
+    // turning the feature off reverts everything it wrote, picker and cap alike.
+    const mb = picker && typeof value.imageMaxMb === 'number' ? value.imageMaxMb : 0
+    if (mb !== lastImageMb) {
+      lastImageMb = mb
+      enqueue(() => applyImageLimit(mb), '图片上限切换')
+    }
   }
   const unwatch = scope.watch(() => { sync() })
   sync()

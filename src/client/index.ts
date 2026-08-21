@@ -24,6 +24,7 @@ import { PluginsPage } from './plugins-page.ts'
 import { McpPage } from './mcp-page.ts'
 import { SkillsPage } from './skills-page.ts'
 import { installUiOptimize } from './ui-optimize.ts'
+import { UiOptimizePage } from './ui-optimize-page.ts'
 import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
 import { ArchivedPage } from './archived-page.ts'
@@ -112,6 +113,7 @@ export function apply(ctx: Context): void {
       }
     })
   }
+  gatedSection(() => store.getSnapshot().value?.uiOptimize === true, { id: 'ypuddin-uioptimize', order: 29, label: '原生功能优化' }, UiOptimizePage)
   gatedSection(() => store.getSnapshot().value?.enabled === true, { id: 'ypuddin-remote-access', order: 30, label: '远程访问' }, RemoteSettingsPage)
   gatedSection(() => store.getSnapshot().value?.visionEnabled === true, { id: 'ypuddin-vision', order: 31, label: '视觉功能' }, VisionPage)
   gatedSection(() => store.getSnapshot().value?.pluginsEnabled === true, { id: 'ypuddin-plugins', order: 32, label: '插件管理' }, PluginsPage)

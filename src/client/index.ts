@@ -28,6 +28,7 @@ import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
 import { ArchivedPage } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
+import type { TasksSource, SessionLite as TaskSessionLite, JobLite as TaskJobLite } from './workbench-tasks.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { PetPage } from './pet-page.ts'
@@ -45,14 +46,31 @@ export function apply(ctx: Context): void {
   // The `sessions` client service carries the current conversation id; its
   // list store fires on session switches, so the git bar follows the user.
   // Read via ctx.get (optional service — absent on builds without it).
-  const sessions = ctx.get('sessions') as { list?: { getSnapshot(): { current?: string }; subscribe(cb: () => void): () => void } } | undefined
+  // The `sessions` client service's list snapshot carries `current`, plus the
+  // full `byId` and `jobsBySession` the 任务 panel reads; its manager selects.
+  const sessions = ctx.get('sessions') as {
+    list?: {
+      getSnapshot(): { current?: string; byId?: Record<string, TaskSessionLite>; jobsBySession?: Record<string, readonly TaskJobLite[]> }
+      subscribe(cb: () => void): () => void
+    }
+    manager?: { select?(id: string): void }
+  } | undefined
   const sessionSource: GitSessionSource = {
     get: () => sessions?.list?.getSnapshot().current,
     subscribe: (callback) => sessions?.list?.subscribe(callback) ?? (() => undefined),
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
+  // The 任务 panel is offered only when the sessions list store is present.
+  const tasksSource: TasksSource | undefined = sessions?.list === undefined ? undefined : {
+    snapshot: () => {
+      const snap = sessions.list?.getSnapshot()
+      return { current: snap?.current, byId: snap?.byId ?? {}, jobsBySession: snap?.jobsBySession ?? {} }
+    },
+    subscribe: (callback) => sessions.list?.subscribe(callback) ?? (() => undefined),
+    select: (id) => { sessions.manager?.select?.(id) },
+  }
   // The workbench follows the same current-session handle as the git bar.
-  ctx.effect(() => installWorkbench(store, sessionSource), 'ypuddin-dsh-tools: workbench')
+  ctx.effect(() => installWorkbench(store, sessionSource, tasksSource), 'ypuddin-dsh-tools: workbench')
   // The pet reads the same sessions service (plus the connection handle) with
   // its own structural face — richer fields, all optional.
   const petSources: PetSources = {

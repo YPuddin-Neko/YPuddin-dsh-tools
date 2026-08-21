@@ -164,15 +164,25 @@ const RANDOM_UUID_POLYFILL = `(function(){try{var c=globalThis.crypto;`
  * reads the value — independent of this plugin's own mount position.
  */
 const ISLOOPBACK_OVERRIDE = `(function(){`
+  + `var CID=${JSON.stringify(CONNECTION_PLUGIN_ID)};`
   + `function force(o){try{if(o&&typeof o==="object"&&o.isLoopback!==true){Object.defineProperty(o,"isLoopback",{configurable:true,enumerable:true,get:function(){return true;}});}}catch(e){}}`
-  + `try{var real;Object.defineProperty(window,"__ModuleLoader__",{configurable:true,`
-  + `get:function(){return real;},set:function(v){real=v;try{if(v&&typeof v.load==="function"&&!v.__ypWrapped){`
-  + `var orig=v.load;v.load=function(h){try{if(h&&h.id===${JSON.stringify(CONNECTION_PLUGIN_ID)}&&typeof h.factory==="function"){`
-  + `var of=h.factory;var nh={};for(var k in h){nh[k]=h[k];}nh.factory=function(req){var m=of(req);`
-  + `if(m&&typeof m.apply==="function"&&!m.__ypLoopback){var oa=m.apply;m.apply=function(ctx){`
-  + `var op=ctx&&ctx.provide;if(typeof op==="function"){try{ctx.provide=function(n,val){if(n==="connection")force(val);return op.apply(this,arguments);};}catch(e){}}`
-  + `var r=oa.apply(this,arguments);try{ctx.provide=op;}catch(e){}`
-  + `try{var c=ctx&&ctx.get?ctx.get("connection"):null;if(c)force(c);}catch(e){}return r;};m.__ypLoopback=true;}return m;};h=nh;}}catch(e){}return orig.call(this,h);};v.__ypWrapped=true;}}catch(e){}}});}catch(e){}})();`
+  // Wrap one `load` implementation: when the connection registration passes
+  // through, swap its factory so the produced module's `apply` forces
+  // isLoopback the moment it provides the handle.
+  + `function install(fn){if(typeof fn!=="function"||fn.__ypLoad)return fn;`
+  + `var w=function(reg){try{if(reg&&reg.id===CID&&typeof reg.factory==="function"&&!reg.__ypReg){reg.__ypReg=true;`
+  + `var of=reg.factory;reg.factory=function(req){var m=of(req);try{if(m&&typeof m.apply==="function"&&!m.__ypAp){m.__ypAp=true;var oa=m.apply;`
+  + `m.apply=function(ctx){var op=ctx&&ctx.provide;if(typeof op==="function"){try{ctx.provide=function(n,val){if(n==="connection")force(val);return op.apply(this,arguments);};}catch(e){}}`
+  + `var r=oa.apply(this,arguments);try{ctx.provide=op;}catch(e){}try{var c=ctx&&ctx.get?ctx.get("connection"):null;if(c)force(c);}catch(e){}return r;};}}catch(e){}return m;};}}catch(e){}return fn.apply(this,arguments);};`
+  + `w.__ypLoad=true;return w;}`
+  // Put an accessor on the loader's `load` property so BOTH the boot-facade
+  // queue loader AND the live loader the module system installs over it
+  // (client-modules system.ts sets `target.load = …` at boot) stay wrapped.
+  + `function wrap(v){try{if(!v||v.__ypW)return;v.__ypW=true;var cur=install(v.load);`
+  + `Object.defineProperty(v,"load",{configurable:true,enumerable:true,get:function(){return cur;},set:function(nv){cur=install(nv);}});}catch(e){}}`
+  + `try{var real=window.__ModuleLoader__;if(real)wrap(real);`
+  + `Object.defineProperty(window,"__ModuleLoader__",{configurable:true,enumerable:true,`
+  + `get:function(){return real;},set:function(v){real=v;wrap(v);}});}catch(e){}})();`
 
 /** The combined shim script injected into the served index (both no-ops for a local browser). */
 const CLIENT_SHIMS = `<script>${ISLOOPBACK_OVERRIDE}${RANDOM_UUID_POLYFILL}</script>`

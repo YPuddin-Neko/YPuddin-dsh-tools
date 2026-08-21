@@ -24,7 +24,7 @@ import { HIGHLIGHT_MAX_CHARS, detectLang, highlight, renderMarkdown, typeBadge }
 import { buildGitPanel } from './workbench-git.ts'
 import type { GitPanel } from './workbench-git.ts'
 import { buildWebPanel } from './workbench-web.ts'
-import type { WebPanel } from './workbench-web.ts'
+import type { WebPanel, WebMode } from './workbench-web.ts'
 import { buildTermPanel } from './workbench-term.ts'
 import type { TermPanel } from './workbench-term.ts'
 import { renderMermaidBlocks } from './workbench-mermaid.ts'
@@ -70,6 +70,8 @@ interface TabRec {
 const STYLE_ID = 'ypuddin-workbench-style'
 const WIDTH_KEY = 'yp-wb-width'
 const OPEN_KEY = 'yp-wb-open'
+/** Window event the 工作台设置 page dispatches to reset the remembered panel width. */
+export const WB_WIDTH_RESET_EVENT = 'ypuddin-wb-width-reset'
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 
 const PANEL_CSS = `
@@ -1129,6 +1131,17 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
   const failWith = (err: unknown): void => { setStatus(err instanceof Error ? err.message : String(err)) }
 
+  // Configured knobs, falling back to the pre-setting hardcoded values so an
+  // old host that predates the fields keeps today's behavior.
+  const webDefaultMode = (): WebMode => {
+    const value = store.getSnapshot().value?.workbenchWebMode
+    return value === 'direct' || value === 'unlock' ? value : 'proxy'
+  }
+  const termFontSize = (): number => {
+    const value = store.getSnapshot().value?.workbenchTermFontSize
+    return typeof value === 'number' && Number.isFinite(value) ? Math.min(22, Math.max(9, value)) : 12.5
+  }
+
   const serveUrl = (rel: string): string =>
     `${WORKBENCH_ROUTE}?op=serve&sessionId=${encodeURIComponent(sessionId ?? '')}&rel=${encodeURIComponent(rel)}`
 
@@ -1153,12 +1166,12 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       gitPanel.refresh()
     }
     if (page === 'web' && webPanel === undefined) {
-      webPanel = buildWebPanel({ getSessionId: () => sessionId })
+      webPanel = buildWebPanel({ getSessionId: () => sessionId, getDefaultMode: webDefaultMode })
       webPage.appendChild(webPanel.el)
     }
     if (page === 'term') {
       if (termPanel === undefined) {
-        termPanel = buildTermPanel({ getSessionId: () => sessionId, setStatus })
+        termPanel = buildTermPanel({ getSessionId: () => sessionId, setStatus, getFontSize: termFontSize })
         termPage.appendChild(termPanel.el)
       }
       termPanel.onShow()
@@ -2217,6 +2230,11 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     resizer.addEventListener('pointermove', onMove)
     resizer.addEventListener('pointerup', onUp)
   })
+  const onWidthReset = (): void => {
+    try { localStorage.removeItem(WIDTH_KEY) } catch { /* storage may be blocked */ }
+    applyWidth(420)
+  }
+  window.addEventListener(WB_WIDTH_RESET_EVENT, onWidthReset)
 
   // ---------- feature gate + session follow ----------
   const resetForSession = (): void => {
@@ -2236,7 +2254,15 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
   const unsubscribeSessions = sessions.subscribe(syncSession)
 
+  let lastTermFont = 0
   const syncEnabled = (): void => {
+    // Live-apply the configured terminal font size when it changes (existing
+    // shells included); other settings publishes skip the refit.
+    const font = termFontSize()
+    if (font !== lastTermFont) {
+      lastTermFont = font
+      termPanel?.setFontSize(font)
+    }
     const on = store.getSnapshot().value?.workbenchEnabled === true
     if (on === mounted) return
     mounted = on
@@ -2264,6 +2290,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   return () => {
     unsubscribeStore()
     unsubscribeSessions()
+    window.removeEventListener(WB_WIDTH_RESET_EVENT, onWidthReset)
     if (searchTimer !== undefined) clearTimeout(searchTimer)
     if (hlRaf !== undefined) cancelAnimationFrame(hlRaf)
     document.removeEventListener('pointerdown', onGlobalDown, true)

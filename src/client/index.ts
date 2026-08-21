@@ -29,6 +29,7 @@ import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
 import { ArchivedPage, setArchivedSessionsRefresh } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
+import { WorkbenchPage } from './workbench-page.ts'
 import type { TasksSource, SessionLite as TaskSessionLite, JobLite as TaskJobLite } from './workbench-tasks.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
@@ -129,5 +130,6 @@ export function apply(ctx: Context): void {
   gatedSection(() => store.getSnapshot().value?.mcpEnabled === true, { id: 'ypuddin-mcp', order: 33, label: 'MCP 管理' }, McpPage)
   gatedSection(() => store.getSnapshot().value?.skillsEnabled === true, { id: 'ypuddin-skills', order: 34, label: 'Skills 管理' }, SkillsPage)
   gatedSection(() => store.getSnapshot().value?.archivedEnabled === true, { id: 'ypuddin-archived', order: 36, label: '会话归档' }, ArchivedPage)
+  gatedSection(() => store.getSnapshot().value?.workbenchEnabled === true, { id: 'ypuddin-workbench', order: 37, label: '工作台设置' }, WorkbenchPage)
   gatedSection(() => store.getSnapshot().value?.petEnabled === true, { id: 'ypuddin-pet', order: 35, label: '宠物设置' }, PetPage)
 }

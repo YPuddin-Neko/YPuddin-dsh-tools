@@ -112,6 +112,8 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'gitEnabled' && typeof value === 'boolean') patch.gitEnabled = value
     else if (key === 'archivedEnabled' && typeof value === 'boolean') patch.archivedEnabled = value
     else if (key === 'workbenchEnabled' && typeof value === 'boolean') patch.workbenchEnabled = value
+    else if (key === 'workbenchWebMode' && (value === 'proxy' || value === 'direct' || value === 'unlock')) patch.workbenchWebMode = value
+    else if (key === 'workbenchTermFontSize' && typeof value === 'number') patch.workbenchTermFontSize = value
     else if (key === 'petEnabled' && typeof value === 'boolean') patch.petEnabled = value
     else if (key === 'petSize' && typeof value === 'number') patch.petSize = value
     else if (key === 'petOpacity' && typeof value === 'number') patch.petOpacity = value

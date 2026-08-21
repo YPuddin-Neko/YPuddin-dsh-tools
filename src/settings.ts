@@ -32,6 +32,10 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   archivedEnabled: boolean
   /** 文件工作台: right-side workspace file panel (tree/edit/preview), session-scoped; off by default. */
   workbenchEnabled: boolean
+  /** 工作台浏览器新标签默认模式: proxy (host reverse-proxy) / direct (sandboxed iframe) / unlock (no sandbox). */
+  workbenchWebMode: 'proxy' | 'direct' | 'unlock'
+  /** 工作台终端字号 in px (9–22; xterm accepts fractional sizes). */
+  workbenchTermFontSize: number
   /** 宠物: the desk-pet widget mirroring the current session's state; off by default. */
   petEnabled: boolean
   /** 宠物大小: on-screen height in px. */
@@ -66,6 +70,8 @@ export const Config: z<ToolsSettings> = z.object({
   gitEnabled: z.boolean().default(false),
   archivedEnabled: z.boolean().default(false),
   workbenchEnabled: z.boolean().default(false),
+  workbenchWebMode: z.union([z.const('proxy'), z.const('direct'), z.const('unlock')]).default('proxy'),
+  workbenchTermFontSize: z.number().min(9).max(22).default(12.5),
   petEnabled: z.boolean().default(false),
   petSize: z.natural().min(120).max(600).default(320),
   petOpacity: z.natural().min(20).max(100).default(100),

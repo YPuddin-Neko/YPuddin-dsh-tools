@@ -57,8 +57,8 @@ function ensureTermFont(): Promise<void> {
   return termFontReady
 }
 
-/** Panel factory result: element, visible-hook, teardown. */
-export interface TermPanel { el: HTMLElement; onShow(): void; dispose(): void }
+/** Panel factory result: element, visible-hook, live font-size apply, teardown. */
+export interface TermPanel { el: HTMLElement; onShow(): void; setFontSize(size: number): void; dispose(): void }
 
 interface TermInstance {
   id: string
@@ -106,6 +106,8 @@ async function tput<T>(body: object): Promise<T> {
 export function buildTermPanel(deps: {
   getSessionId(): string | undefined
   setStatus(message: string, kind?: 'info' | 'error'): void
+  /** Configured terminal font size in px; read at shell creation, live-applied via setFontSize. */
+  getFontSize?(): number
 }): TermPanel {
   if (document.getElementById(XTERM_STYLE_ID) === null) {
     const style = document.createElement('style')
@@ -200,7 +202,7 @@ export function buildTermPanel(deps: {
       container.className = 'yp-wb-termhost'
       body.appendChild(container)
       const term = new Terminal({
-        fontSize: 12.5,
+        fontSize: deps.getFontSize?.() ?? 12.5,
         fontFamily: TERM_FONT_STACK,
         customGlyphs: true,
         cursorBlink: true,
@@ -283,6 +285,15 @@ export function buildTermPanel(deps: {
         active?.term.focus()
         setTimeout(() => { refit(active) }, 0)
       }
+    },
+    setFontSize: (size: number) => {
+      // Apply to every live terminal; only the visible one can refit now
+      // (hidden containers measure 0×0), the rest refit on activation.
+      for (const inst of instances) {
+        if (!inst.alive) continue
+        inst.term.options.fontSize = size
+      }
+      refit(active)
     },
     dispose: () => {
       if (refitTimer !== undefined) clearTimeout(refitTimer)

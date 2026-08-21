@@ -61,7 +61,7 @@ interface ProbeResult { reachable: boolean; forbidden?: boolean; status?: number
  *   own real origin with its cookies (logins work); still cross-origin to the
  *   DSH panel, which it can never read.
  */
-type WebMode = 'proxy' | 'direct' | 'unlock'
+export type WebMode = 'proxy' | 'direct' | 'unlock'
 
 interface WebTab {
   title: string
@@ -84,10 +84,12 @@ function proxyUrl(target: string): string {
 
 /**
  * Build the browser panel.
- * @param deps - current-session accessor (probe rides the session-scoped route).
+ * @param deps - current-session accessor (probe rides the session-scoped
+ * route) plus the configured default load mode for NEW tabs (existing tabs
+ * keep the mode they were switched to).
  * @returns the element and its disposer.
  */
-export function buildWebPanel(deps: { getSessionId(): string | undefined }): WebPanel {
+export function buildWebPanel(deps: { getSessionId(): string | undefined; getDefaultMode?(): WebMode }): WebPanel {
   const el = document.createElement('div')
   el.className = 'yp-wb-webpanel'
 
@@ -330,12 +332,17 @@ export function buildWebPanel(deps: { getSessionId(): string | undefined }): Web
     chip.append(chipLabel, close)
     const host = document.createElement('div')
     host.className = 'yp-wb-webhost'
+    const mode = deps.getDefaultMode?.() ?? 'proxy'
     const blank = document.createElement('div')
     blank.className = 'yp-wb-empty'
-    blank.textContent = '输入网址开始浏览。默认「代理」模式经本机代理加载,可显示拒绝被嵌入的站点;需要登录态可切「解锁」。'
+    blank.textContent = mode === 'proxy'
+      ? '输入网址开始浏览。「代理」模式经本机代理加载,可显示拒绝被嵌入的站点;需要登录态可切「解锁」。'
+      : mode === 'direct'
+        ? '输入网址开始浏览。「直连」模式还原度最高,但拒绝被嵌入的站点会是空白;可切「代理」或「解锁」。'
+        : '输入网址开始浏览。「解锁」模式带真实登录态运行;拒绝被嵌入的站点仍可能空白,可切「代理」。'
     host.appendChild(blank)
     stage.appendChild(host)
-    const tab: WebTab = { title: `标签 ${String(counter)}`, stack: [], at: -1, chip, chipLabel, host, mode: 'proxy', forced: new Set() }
+    const tab: WebTab = { title: `标签 ${String(counter)}`, stack: [], at: -1, chip, chipLabel, host, mode, forced: new Set() }
     chip.addEventListener('click', (e) => {
       if (e.target === close) { closeTab(tab); return }
       activate(tab)

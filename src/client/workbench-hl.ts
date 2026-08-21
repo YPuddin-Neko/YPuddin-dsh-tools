@@ -201,13 +201,17 @@ export function renderMarkdown(md: string): string {
   while (i < lines.length) {
     const line = lines[i]
     if (/^\s*$/.test(line)) { i++; continue }
-    const fence = /^\s*\u0060{3}/.exec(line)
+    const fence = /^\s*\u0060{3}[ \t]*([\w-]*)/.exec(line)
     if (fence !== null) {
+      const lang = (fence[1] ?? '').toLowerCase()
       const buf: string[] = []
       i++
       while (i < lines.length && !/^\s*\u0060{3}/.test(lines[i])) { buf.push(lines[i]); i++ }
       i++
-      out.push(`<pre><code>${escapeHtml(buf.join('\n'))}</code></pre>`)
+      // Mermaid fences become a dedicated block the panel upgrades to an
+      // SVG on demand (source text stays visible until, and unless, that works).
+      if (lang === 'mermaid') out.push(`<div class="yp-md-mermaid">${escapeHtml(buf.join('\n'))}</div>`)
+      else out.push(`<pre><code>${escapeHtml(buf.join('\n'))}</code></pre>`)
       continue
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)

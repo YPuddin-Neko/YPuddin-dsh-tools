@@ -62,21 +62,80 @@ function dim(value: unknown, fallback: number, max: number): number {
 }
 
 /**
- * Spawn the user's shell inside a fresh pty via `python3 -c pty.spawn`.
- * The size rides an inner `sh -c 'stty …; exec shell -il'` so it applies to
- * the pty itself, not just the environment; the inner command travels as an
- * argv element (never through a shell string).
+ * The pty bridge run under the system python3: fork a real pty, exec
+ * `sh -c <argv[1]>` inside it, and copy bytes between our pipes and the pty
+ * master. Unlike `pty.spawn` it also reads a CONTROL pipe on fd 3 —
+ * `R <cols> <rows>\n` lines apply TIOCSWINSZ to the master and deliver
+ * SIGWINCH, which is what makes live resize work without node-pty.
+ * (macOS `script(1)` cannot be used at all: it dies on Node's socketpair
+ * stdio with "tcgetattr: Operation not supported on socket".)
+ */
+const PTY_BRIDGE = [
+  'import os, pty, select, struct, fcntl, termios, signal, sys',
+  'pid, fd = pty.fork()',
+  'if pid == 0:',
+  '    os.execvp("sh", ["sh", "-c", sys.argv[1]])',
+  'buf = b""',
+  'rs = [0, fd, 3]',
+  'while True:',
+  '    try:',
+  '        r, _, _ = select.select(rs, [], [])',
+  '    except OSError:',
+  '        break',
+  '    if 3 in r:',
+  '        try:',
+  '            d = os.read(3, 256)',
+  '        except OSError:',
+  '            d = b""',
+  '        if not d:',
+  '            rs = [x for x in rs if x != 3]',
+  '        else:',
+  '            buf += d',
+  '            while b"\\n" in buf:',
+  '                line, buf = buf.split(b"\\n", 1)',
+  '                p = line.split()',
+  '                if len(p) == 3 and p[0] == b"R":',
+  '                    try:',
+  '                        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", int(p[2]), int(p[1]), 0, 0))',
+  '                        os.kill(pid, signal.SIGWINCH)',
+  '                    except (OSError, ValueError):',
+  '                        pass',
+  '    if 0 in r:',
+  '        try:',
+  '            d = os.read(0, 65536)',
+  '        except OSError:',
+  '            d = b""',
+  '        if not d:',
+  '            rs = [x for x in rs if x != 0]',
+  '        else:',
+  '            os.write(fd, d)',
+  '    if fd in r:',
+  '        try:',
+  '            d = os.read(fd, 65536)',
+  '        except OSError:',
+  '            break',
+  '        if not d:',
+  '            break',
+  '        os.write(1, d)',
+  'os.waitpid(pid, 0)',
+].join('\n')
+
+/**
+ * Spawn the user's shell inside a fresh pty via the python bridge. The initial
+ * size rides an inner `sh -c 'stty …; exec shell -il'` (applies to the pty
+ * itself); later sizes arrive over the fd-3 control pipe. The inner command
+ * travels as an argv element (never through a shell string).
  */
 function spawnShell(cwd: string, cols: number, rows: number): ChildProcessWithoutNullStreams {
   const shell = process.env.SHELL !== undefined && process.env.SHELL.length > 0 ? process.env.SHELL : '/bin/zsh'
   // cols/rows are clamped integers; the shell path comes from the host's own
   // environment — neither is browser-controlled text.
   const inner = `stty cols ${String(cols)} rows ${String(rows)} 2>/dev/null; exec ${shell} -il`
-  return spawn('python3', ['-c', 'import pty, sys\npty.spawn(["sh", "-c", sys.argv[1]])', inner], {
+  return spawn('python3', ['-c', PTY_BRIDGE, inner], {
     cwd,
-    stdio: ['pipe', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     env: { ...process.env, TERM: 'xterm-256color', LANG: process.env.LANG ?? 'en_US.UTF-8' },
-  })
+  }) as ChildProcessWithoutNullStreams
 }
 
 /** Send one SSE frame. */
@@ -208,6 +267,16 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
           return
         }
         record.proc.stdin.write(body.data)
+        respondJson(res, 200, { ok: true })
+        return
+      }
+      if (body.op === 'resize') {
+        if (record === undefined || !record.alive) { respondJson(res, 404, { error: '终端不存在或已退出' }); return }
+        const cols = dim(body.cols, 100, 500)
+        const rows = dim(body.rows, 30, 200)
+        const control = record.proc.stdio[3] as NodeJS.WritableStream | undefined
+        if (control === undefined) { respondJson(res, 400, { error: '该终端不支持改尺寸' }); return }
+        control.write(`R ${String(cols)} ${String(rows)}\n`)
         respondJson(res, 200, { ok: true })
         return
       }

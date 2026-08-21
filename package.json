@@ -1,6 +1,6 @@
 {
   "name": "@ypuddin-neko/ypuddin-dsh-tools",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "YPuddin DSH toolbox: remote access, sandbox-escalation fix, vision routing, plugin/MCP/skills managers, git branch bar & graph, archived-session manager, workspace file workbench, and a state-driven desktop pet for the DSH web panel.",
   "type": "module",
   "license": "MIT",
@@ -66,6 +66,7 @@
     "@types/react": "^19.2.18",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "mermaid": "^11.17.0",
     "tsdown": "^0.22.14",
     "typescript": "^7.0.2"
   }

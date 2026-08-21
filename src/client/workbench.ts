@@ -27,6 +27,7 @@ import { buildWebPanel } from './workbench-web.ts'
 import type { WebPanel } from './workbench-web.ts'
 import { buildTermPanel } from './workbench-term.ts'
 import type { TermPanel } from './workbench-term.ts'
+import { renderMermaidBlocks } from './workbench-mermaid.ts'
 
 /** Route the files page talks to (PUT ops + GET serve, session-scoped). */
 const WORKBENCH_ROUTE = '/ypuddin/workbench'
@@ -498,6 +499,20 @@ const PANEL_CSS = `
 .yp-wb-md th { background: var(--dsw-alias-bg-layer-3, rgba(128,128,128,.09)); }
 .yp-wb-md a { color: var(--dsw-alias-brand-primary-new-colorprimary-new-color, #3370ff); }
 .yp-wb-md .yp-md-img { color: var(--dsw-alias-label-tertiary, #8a919e); }
+.yp-wb-md .yp-md-mermaid {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  overflow: auto;
+  background: var(--dsw-alias-bg-layer-3, rgba(128,128,128,.07));
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary, #8a919e);
+}
+.yp-wb-md .yp-md-mermaid[data-done="true"] { white-space: normal; text-align: center; color: inherit; }
+.yp-wb-md .yp-md-mermaid[data-done="true"] svg { max-width: 100%; height: auto; }
+.yp-wb-md .yp-md-mermaid[data-error="true"] { border: 1px dashed var(--dsw-alias-label-error, #e5534b); }
 
 .yp-wb-gitpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .yp-wb-gitcommit { display: flex; gap: 6px; padding: 9px 10px; border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.14)); flex: none; }
@@ -661,6 +676,7 @@ const ICONS = {
   newFile: ['M9 1.5H4.5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5z', 'M9 1.5V5h3.5', 'M8 7.5v4M6 9.5h4'],
   newFolder: ['M1.5 4a1 1 0 0 1 1-1h3l1.5 2h6.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z', 'M8 7.2v4M6 9.2h4'],
   upload: ['M8 10.5V3', 'M5 5.5 8 2.5l3 3', 'M2.5 13h11'],
+  uploadDir: ['M1.5 4a1 1 0 0 1 1-1h3l1.5 2h6.5a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z', 'M8 11V6.8', 'M6 8.6 8 6.6l2 2'],
   refresh: ['M13.2 8a5.2 5.2 0 1 1-1.6-3.8', 'M13.4 2.6v2.8h-2.8'],
   close: ['M4 4l8 8M12 4l-8 8'],
   back: ['M9.8 3.5 5.3 8l4.5 4.5'],
@@ -787,6 +803,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   const newFileBtn = iconBtn(ICONS.newFile, '在所选目录新建文件')
   const newDirBtn = iconBtn(ICONS.newFolder, '在所选目录新建文件夹')
   const uploadBtn = iconBtn(ICONS.upload, '上传文件到所选目录(也可拖拽进树)')
+  const uploadDirBtn = iconBtn(ICONS.uploadDir, '上传整个文件夹到所选目录(保留目录结构)')
   const refreshBtn = iconBtn(ICONS.refresh, '重新读取目录树')
   const searchInput = document.createElement('input')
   searchInput.className = 'yp-wb-input yp-wb-search'
@@ -801,12 +818,17 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   segContent.type = 'button'
   segContent.textContent = '内容'
   seg.append(segName, segContent)
-  toolbar.append(newFileBtn, newDirBtn, uploadBtn, refreshBtn, searchInput, seg)
+  toolbar.append(newFileBtn, newDirBtn, uploadBtn, uploadDirBtn, refreshBtn, searchInput, seg)
 
   const uploadInput = document.createElement('input')
   uploadInput.type = 'file'
   uploadInput.multiple = true
   uploadInput.style.display = 'none'
+  const uploadDirInput = document.createElement('input')
+  uploadDirInput.type = 'file'
+  uploadDirInput.multiple = true
+  uploadDirInput.setAttribute('webkitdirectory', '')
+  uploadDirInput.style.display = 'none'
 
   const newRow = document.createElement('div')
   newRow.className = 'yp-wb-newrow'
@@ -909,7 +931,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   body.append(tree, view)
   filesPage.append(toolbar, newRow, tabsbar, body)
   panel.append(resizer, head, nav, pages, statusBar)
-  document.body.append(handle, panel, uploadInput)
+  document.body.append(handle, panel, uploadInput, uploadDirInput)
 
   // ---------- state ----------
   let mounted = false
@@ -1054,17 +1076,21 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     let done = 0
     try {
       for (const file of files) {
-        setStatus(`上传中 ${String(done + 1)}/${String(files.length)}:${file.name}`, 'info')
-        if (file.size > UPLOAD_MAX_BYTES) { setStatus(`跳过 ${file.name}:超过 20MB 上限`); continue }
-        if (!validName(file.name)) { setStatus(`跳过 ${file.name}:名称不合法`); continue }
-        const rel = joinRel(targetDir, file.name)
+        // Folder uploads carry webkitRelativePath — keep the directory
+        // structure (the upload op mkdirs parents); plain picks use the name.
+        const pathInPick = (file as File & { webkitRelativePath?: string }).webkitRelativePath
+        const relName = pathInPick !== undefined && pathInPick.length > 0 ? pathInPick : file.name
+        setStatus(`上传中 ${String(done + 1)}/${String(files.length)}:${relName}`, 'info')
+        if (file.size > UPLOAD_MAX_BYTES) { setStatus(`跳过 ${relName}:超过 20MB 上限`); continue }
+        if (!validRelPath(relName)) { setStatus(`跳过 ${relName}:路径不合法`); continue }
+        const rel = joinRel(targetDir, relName)
         const dataB64 = await fileToB64(file)
         try {
           await wput({ op: 'upload', sessionId, rel, dataB64 })
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err)
           if (!msg.includes('已存在')) throw err
-          if (!window.confirm(`${file.name} 已存在,覆盖?`)) continue
+          if (!window.confirm(`${relName} 已存在,覆盖?`)) continue
           await wput({ op: 'upload', sessionId, rel, dataB64, overwrite: true })
         }
         done++
@@ -1199,6 +1225,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       }
       if (md && tab.mdPreview) {
         mdView.innerHTML = renderMarkdown(tab.content)
+        void renderMermaidBlocks(mdView)
         showView('md')
         return
       }
@@ -1525,6 +1552,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     if (!entry.dir && !entry.broken) items.push({ label: '下载', action: () => { void downloadFile(rel) } })
     if (entry.dir) {
       items.push({ label: '上传到此目录', action: () => { selectedDir = rel; uploadInput.click() } })
+      items.push({ label: '上传文件夹到此', action: () => { selectedDir = rel; uploadDirInput.click() } })
       items.push({ label: '在此新建文件', action: () => { selectedDir = rel; openCreate('file') } })
     }
     items.push({ label: '重命名', action: () => { renaming = rel; renameFull = false; renderTree() } })
@@ -1936,9 +1964,15 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     if (e.key === 'Escape') closeCreate()
   })
   uploadBtn.addEventListener('click', () => { uploadInput.click() })
+  uploadDirBtn.addEventListener('click', () => { uploadDirInput.click() })
   uploadInput.addEventListener('change', () => {
     const files = Array.from(uploadInput.files ?? [])
     uploadInput.value = ''
+    void uploadFiles(files, selectedDir)
+  })
+  uploadDirInput.addEventListener('change', () => {
+    const files = Array.from(uploadDirInput.files ?? [])
+    uploadDirInput.value = ''
     void uploadFiles(files, selectedDir)
   })
   refreshBtn.addEventListener('click', () => { if (!busy) void loadRoot() })
@@ -2069,6 +2103,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     handle.remove()
     panel.remove()
     uploadInput.remove()
+    uploadDirInput.remove()
     styleEl.remove()
   }
 }

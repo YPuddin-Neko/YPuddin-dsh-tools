@@ -17,6 +17,7 @@ import { escapeHtml } from './workbench-hl.ts'
 const GIT_ROUTE = '/ypuddin/git'
 
 interface GitFileStatus { path: string; staged: boolean; unstaged: boolean; untracked: boolean; code: string; renamedFrom?: string }
+interface GitCommitRow { sha: string; author: string; time: number; refs: string[]; subject: string }
 
 /** Panel factory result: element, show-time refresh hook, teardown. */
 export interface GitPanel { el: HTMLElement; refresh(): void; dispose(): void }
@@ -65,6 +66,21 @@ export function buildGitPanel(deps: {
   const el = document.createElement('div')
   el.className = 'yp-wb-gitpanel'
 
+  // --- 工作树 / 历史 switch ---
+  const segRow = document.createElement('div')
+  segRow.style.cssText = 'display:flex;align-items:center;padding:8px 10px 0;flex:none'
+  const seg = document.createElement('div')
+  seg.className = 'yp-wb-seg'
+  const segTree = document.createElement('button')
+  segTree.type = 'button'
+  segTree.textContent = '工作树'
+  segTree.dataset.active = 'true'
+  const segHist = document.createElement('button')
+  segHist.type = 'button'
+  segHist.textContent = '历史'
+  seg.append(segTree, segHist)
+  segRow.appendChild(seg)
+
   // --- commit box ---
   const commitRow = document.createElement('div')
   commitRow.className = 'yp-wb-gitcommit'
@@ -101,9 +117,11 @@ export function buildGitPanel(deps: {
   diffBody.className = 'yp-gitdiff'
   diffView.append(diffBar, diffBody)
 
-  el.append(commitRow, lists, diffView)
+  el.append(segRow, commitRow, lists, diffView)
 
   let files: GitFileStatus[] = []
+  let commits: GitCommitRow[] = []
+  let mode: 'tree' | 'history' = 'tree'
   let armedDiscard = ''
   let busy = false
   let isRepo = true
@@ -111,22 +129,39 @@ export function buildGitPanel(deps: {
   const closeDiff = (): void => {
     diffView.style.display = 'none'
     lists.style.display = ''
-    commitRow.style.display = ''
+    segRow.style.display = ''
+    commitRow.style.display = mode === 'tree' ? '' : 'none'
   }
   diffBack.addEventListener('click', closeDiff)
+
+  const openInDiffView = (label: string, html: string): void => {
+    diffPath.textContent = label
+    diffPath.title = label
+    diffBody.innerHTML = html
+    lists.style.display = 'none'
+    segRow.style.display = 'none'
+    commitRow.style.display = 'none'
+    diffView.style.display = ''
+    diffBody.scrollTop = 0
+  }
 
   const openDiff = async (file: GitFileStatus, staged: boolean): Promise<void> => {
     const sessionId = deps.getSessionId()
     if (sessionId === undefined) return
     try {
       const res = await gput<{ diff: string }>({ op: 'filediff', sessionId, path: file.path, staged, untracked: file.untracked })
-      diffPath.textContent = file.path
-      diffPath.title = file.path
-      diffBody.innerHTML = renderDiff(res.diff)
-      lists.style.display = 'none'
-      commitRow.style.display = 'none'
-      diffView.style.display = ''
-      diffBody.scrollTop = 0
+      openInDiffView(file.path, renderDiff(res.diff))
+    } catch (err) {
+      deps.setStatus(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const openCommit = async (commit: GitCommitRow): Promise<void> => {
+    const sessionId = deps.getSessionId()
+    if (sessionId === undefined) return
+    try {
+      const res = await gput<{ text: string }>({ op: 'show', sessionId, path: commit.sha })
+      openInDiffView(`${commit.sha.slice(0, 8)} ${commit.subject}`, renderDiff(res.text))
     } catch (err) {
       deps.setStatus(err instanceof Error ? err.message : String(err))
     }
@@ -207,7 +242,45 @@ export function buildGitPanel(deps: {
     return box
   }
 
+  /** Local-time stamp for one history row. */
+  const fmtWhen = (unixSeconds: number): string => {
+    const d = new Date(unixSeconds * 1000)
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  const renderHistory = (): void => {
+    lists.textContent = ''
+    if (commits.length === 0) {
+      const empty = document.createElement('div')
+      empty.className = 'yp-wb-empty'
+      empty.textContent = isRepo ? '没有提交记录。' : '当前会话的工作区不是 git 仓库。'
+      lists.appendChild(empty)
+      return
+    }
+    for (const commit of commits) {
+      const row = document.createElement('div')
+      row.className = 'yp-wb-row yp-wb-githistrow'
+      const wrap = document.createElement('span')
+      wrap.className = 'yp-wb-name'
+      wrap.style.whiteSpace = 'normal'
+      const subject = document.createElement('div')
+      subject.style.cssText = 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
+      subject.textContent = commit.subject
+      const meta = document.createElement('div')
+      meta.style.cssText = 'font-size:11px;color:var(--dsw-alias-label-tertiary,#8a919e);font-variant-numeric:tabular-nums'
+      const refs = commit.refs.length > 0 ? ` · ${commit.refs.slice(0, 2).join(', ')}` : ''
+      meta.textContent = `${commit.sha.slice(0, 8)} · ${commit.author} · ${fmtWhen(commit.time)}${refs}`
+      wrap.append(subject, meta)
+      row.appendChild(wrap)
+      row.title = commit.subject
+      row.addEventListener('click', () => { void openCommit(commit) })
+      lists.appendChild(row)
+    }
+  }
+
   const render = (): void => {
+    if (mode === 'history') { renderHistory(); return }
     lists.textContent = ''
     if (!isRepo) {
       const empty = document.createElement('div')
@@ -249,7 +322,20 @@ export function buildGitPanel(deps: {
 
   const refresh = (): void => {
     const sessionId = deps.getSessionId()
-    if (sessionId === undefined) { isRepo = false; files = []; render(); return }
+    if (sessionId === undefined) { isRepo = false; files = []; commits = []; render(); return }
+    if (mode === 'history') {
+      gput<{ commits?: GitCommitRow[]; repo?: boolean }>({ op: 'log', sessionId, skip: 0, count: 60 })
+        .then((res) => {
+          if (res.repo === false || res.commits === undefined) { isRepo = false; commits = [] } else {
+            isRepo = true
+            commits = res.commits
+          }
+          closeDiff()
+          render()
+        })
+        .catch((err: unknown) => { deps.setStatus(err instanceof Error ? err.message : String(err)) })
+      return
+    }
     gput<{ files?: GitFileStatus[]; error?: string; repo?: boolean }>({ op: 'filestatus', sessionId })
       .then((res) => {
         // The route answers { repo:false } for sessions without a repository.
@@ -263,6 +349,16 @@ export function buildGitPanel(deps: {
       })
       .catch((err: unknown) => { deps.setStatus(err instanceof Error ? err.message : String(err)) })
   }
+
+  const setMode = (next: 'tree' | 'history'): void => {
+    mode = next
+    segTree.dataset.active = String(next === 'tree')
+    segHist.dataset.active = String(next === 'history')
+    commitRow.style.display = next === 'tree' ? '' : 'none'
+    refresh()
+  }
+  segTree.addEventListener('click', () => { setMode('tree') })
+  segHist.addEventListener('click', () => { setMode('history') })
 
   const commit = async (): Promise<void> => {
     const sessionId = deps.getSessionId()

@@ -464,6 +464,13 @@ async function handleGitRoute(
       respondJson(res, 200, await gitFileStatus(cwd))
       return
     }
+    if (b.op === 'show' && typeof b.path === 'string' && /^[0-9a-fA-F]{7,40}$/.test(b.path)) {
+      // `path` carries the commit sha here (hex-validated, then behind `--`).
+      const result = await runGit(cwd, ['show', '--no-color', '--stat', '--patch', b.path, '--'])
+      if (!result.ok) { respondJson(res, 400, { error: result.stderr.trim() || 'git show 失败' }); return }
+      respondJson(res, 200, { text: result.stdout.slice(0, 1024 * 1024) })
+      return
+    }
     if (b.op === 'commitStaged' && typeof b.message === 'string') {
       const text = b.message.trim()
       if (text.length === 0 || text.length > 2000 || text.includes('\0')) { respondJson(res, 400, { error: '提交信息为空或过长' }); return }

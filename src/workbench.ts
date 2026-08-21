@@ -29,6 +29,7 @@
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, lstat, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { basename, dirname, extname, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
@@ -225,6 +226,49 @@ async function searchContent(root: string, query: string): Promise<{ results: Wo
     }
   }
   return { results, truncated }
+}
+
+/**
+ * On-demand client chunks: heavyweight pure-JS libraries served straight from
+ * this plugin's own node_modules at runtime (devDependencies resolved through
+ * the installed tree), so they never bloat the main client bundle — the
+ * better-sidebar lazy-chunk approach. Resolution is lazy and cached; a missing
+ * package answers 404 with a readable reason instead of crashing the route.
+ */
+const CHUNKS: Record<string, string> = { mermaid: 'mermaid/dist/mermaid.min.js' }
+const chunkPaths = new Map<string, string | undefined>()
+const requireFromHere = createRequire(import.meta.url)
+
+function chunkPath(name: string): string | undefined {
+  if (!chunkPaths.has(name)) {
+    const spec = CHUNKS[name]
+    if (spec === undefined) {
+      chunkPaths.set(name, undefined)
+    } else {
+      try {
+        chunkPaths.set(name, requireFromHere.resolve(spec))
+      } catch {
+        chunkPaths.set(name, undefined)
+      }
+    }
+  }
+  return chunkPaths.get(name)
+}
+
+/** Serve one chunk (immutable per plugin version — cacheable for a day). */
+async function handleChunk(name: string, res: ServerResponse): Promise<void> {
+  const path = chunkPath(name)
+  if (path === undefined) { respondJson(res, 404, { error: `chunk ${name} 不可用(插件依赖未安装)` }); return }
+  const info = await stat(path)
+  res.writeHead(200, {
+    'content-type': 'text/javascript; charset=utf-8',
+    'content-length': info.size,
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'private, max-age=86400',
+  })
+  const stream = createReadStream(path)
+  stream.on('error', () => { res.destroy() })
+  stream.pipe(res)
 }
 
 /**
@@ -455,6 +499,11 @@ async function handleWorkbenchRoute(
   if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
   if (req.method === 'GET') {
     try {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      if (url.searchParams.get('op') === 'chunk') {
+        await handleChunk(url.searchParams.get('name') ?? '', res)
+        return
+      }
       await handleServe(ctx, req, res)
     } catch (err) {
       respondJson(res, 400, { error: err instanceof Error ? err.message : String(err) })

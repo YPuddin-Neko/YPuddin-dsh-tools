@@ -96,13 +96,41 @@ export function buildTermPanel(deps: {
   let counter = 0
   let shown = false
 
+  /**
+   * Refit one terminal to its container and push the new pty size to the host
+   * (the fd-3 control pipe applies TIOCSWINSZ + SIGWINCH). Hidden containers
+   * measure 0×0 and are skipped — they refit on activation.
+   */
+  const refit = (inst: TermInstance | undefined): void => {
+    if (inst === undefined || !inst.alive || inst.container.offsetWidth === 0) return
+    const before = `${String(inst.term.cols)}x${String(inst.term.rows)}`
+    try {
+      inst.fit.fit()
+    } catch {
+      return
+    }
+    if (`${String(inst.term.cols)}x${String(inst.term.rows)}` === before) return
+    void tput({ op: 'resize', id: inst.id, cols: inst.term.cols, rows: inst.term.rows }).catch(() => undefined)
+  }
+  let refitTimer: ReturnType<typeof setTimeout> | undefined
+  const refitSoon = (): void => {
+    if (refitTimer !== undefined) clearTimeout(refitTimer)
+    refitTimer = setTimeout(() => { refit(active) }, 300)
+  }
+  const resizeWatch = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(refitSoon) : undefined
+  resizeWatch?.observe(body)
+
   const activate = (inst: TermInstance | undefined): void => {
     active = inst
     for (const one of instances) {
       one.container.style.display = one === inst ? '' : 'none'
       one.tab.dataset.active = String(one === inst)
     }
-    if (inst !== undefined) inst.term.focus()
+    if (inst !== undefined) {
+      inst.term.focus()
+      // The container just became visible — measure on the next frame.
+      setTimeout(() => { refit(inst) }, 0)
+    }
   }
 
   const closeOne = (inst: TermInstance, killRemote: boolean): void => {
@@ -201,15 +229,19 @@ export function buildTermPanel(deps: {
   return {
     el,
     onShow: () => {
-      // First visit auto-opens one shell; later visits just refocus.
+      // First visit auto-opens one shell; later visits refocus and refit
+      // (the panel may have been resized while another page was showing).
       if (!shown) {
         shown = true
         if (instances.length === 0) void create()
       } else {
         active?.term.focus()
+        setTimeout(() => { refit(active) }, 0)
       }
     },
     dispose: () => {
+      if (refitTimer !== undefined) clearTimeout(refitTimer)
+      resizeWatch?.disconnect()
       for (const inst of [...instances]) closeOne(inst, true)
       el.remove()
     },

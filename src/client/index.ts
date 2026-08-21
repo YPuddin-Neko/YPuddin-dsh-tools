@@ -64,12 +64,14 @@ export function apply(ctx: Context): void {
     setArchivedSessionsRefresh(() => { void sessions.refresh?.() })
   }
   // The 状态栏动态化 tweak ticks while the CURRENT session runs; running bits
-  // arrive as live status pushes on the same list store.
+  // arrive as live status pushes on the same list store. The id lets it fetch
+  // that session's settled projections as the live figures' exact baseline.
   const runningSource = {
     running: (): boolean => {
       const snap = sessions?.list?.getSnapshot()
       return snap?.current !== undefined && snap.byId?.[snap.current]?.running === true
     },
+    currentId: (): string | undefined => sessions?.list?.getSnapshot().current,
     subscribe: (callback: () => void) => sessions?.list?.subscribe(callback) ?? (() => undefined),
   }
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')

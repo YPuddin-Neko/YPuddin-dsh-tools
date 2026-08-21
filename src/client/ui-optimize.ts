@@ -8,11 +8,15 @@
  * 2. Chat navigation rail (`optChatNav`): a thin vertical bar on the left edge
  *    showing one marker per user turn, with hover previews and click-to-scroll
  *    navigation.
- * 3. Stats-line live ticker (`optStatsLive`): DSH republishes the line's
- *    figures only at step boundaries (token usage exists only when a request
- *    settles), so during one long LLM request nothing on it moves; while the
- *    current session runs this appends a pulsing 「运行中 Xs」stopwatch that
- *    ticks every second and vanishes when the run settles.
+ * 3. Stats-line live figures (`optStatsLive`): DSH republishes the line only
+ *    at step boundaries (token usage is settled per request), so during one
+ *    long streaming request nothing moves. While the current session runs
+ *    this ticks the figures live: LLM time = the settled projection baseline
+ *    plus the running stopwatch; output tokens and tok/s are the baseline
+ *    plus a CJK-aware estimate of the streamed text (marked `≈`), measured
+ *    from the conversation container's mutations. A pulsing 「运行中 Xs」chip
+ *    marks the run. On settle the chip vanishes and DSH's own re-render
+ *    restores every figure to the exact truth — the estimates self-heal.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/ui-optimize
  */
@@ -81,10 +85,86 @@ function elapsedLabel(startedAt: number): string {
   return `${String(Math.floor(s / 60))}m${String(s % 60)}s`
 }
 
-/** Where the live ticker reads "is the current session running" from. */
+/** DSH's own duration format (StatsLine.formatDuration): 45.2s under a minute, 2m42s beyond. */
+function formatDuration(ms: number): string {
+  const s = ms / 1_000
+  if (s < 60) return `${String(Math.round(s * 10) / 10)}s`
+  const whole = Math.round(s)
+  return `${String(Math.floor(whole / 60))}m${String(whole % 60)}s`
+}
+
+/** DSH's own token format (StatsLine.formatTokens): 517 / 12.2K / 1.2M. */
+function formatTokens(n: number): string {
+  const scaled = (v: number): string =>
+    v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)
+  if (n < 1_000) return String(n)
+  if (n < 1_000_000) return `${scaled(n / 1_000)}K`
+  return `${scaled(n / 1_000_000)}M`
+}
+
+/**
+ * CJK-aware streamed-token estimate. Roughly one token per 0.6 CJK chars'
+ * worth and one per ~3.6 latin chars — close enough for a figure that is
+ * marked `≈` and replaced by the settled truth seconds later.
+ */
+function estimateTokens(cjk: number, other: number): number {
+  return Math.round(cjk * 0.6 + other / 3.6)
+}
+
+/** Count CJK vs other characters of a string into the accumulator. */
+function countChars(text: string, acc: { cjk: number; other: number }): void {
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0
+    if (code >= 0x2e80 && code <= 0x9fff || code >= 0xf900 && code <= 0xfaff || code >= 0xff00 && code <= 0xffef) acc.cjk += 1
+    else if (code > 32) acc.other += 1
+  }
+}
+
+/** The settled figures a run's live display adds onto (session projections). */
+interface RunBaseline {
+  llmMs: number
+  decodeMs: number
+  decodeTokens: number
+  outputTokens: number
+}
+
+/** Where the live ticker reads the current session's identity and run state. */
 export interface RunningSource {
   running(): boolean
+  currentId(): string | undefined
   subscribe(callback: () => void): () => void
+}
+
+/** Fetch the current session's settled projections as the live baseline. */
+async function fetchBaseline(sessionId: string): Promise<RunBaseline | undefined> {
+  try {
+    const res = await fetch('/api/session.list', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'yp-statslive', method: 'session.list', payload: {} }),
+    })
+    const body = await res.json() as {
+      result?: { value?: { items?: {
+        sessionId?: string
+        projections?: { values?: {
+          sessionStats?: { llmMs?: number; decodeMs?: number; decodeTokens?: number }
+          tokenUsage?: { outputTokens?: number }
+        } }
+      }[] } }
+    }
+    const item = body.result?.value?.items?.find(it => it.sessionId === sessionId)
+    const stats = item?.projections?.values?.sessionStats
+    const usage = item?.projections?.values?.tokenUsage
+    if (stats === undefined) return undefined
+    return {
+      llmMs: stats.llmMs ?? 0,
+      decodeMs: stats.decodeMs ?? 0,
+      decodeTokens: stats.decodeTokens ?? 0,
+      outputTokens: usage?.outputTokens ?? 0,
+    }
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -93,7 +173,7 @@ export interface RunningSource {
  * per-item fields behaving as "on" — exactly the bundled behavior users had
  * before the split.
  * @param store - the settings store the toggles are read from.
- * @param running - current-session running source (absent = no live ticker).
+ * @param running - current-session run source (absent = no live figures).
  * @returns the disposer tearing the feature down.
  */
 export function installUiOptimize(store: RemoteAccessStore, running?: RunningSource): () => void {
@@ -103,10 +183,17 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   let chatNavDispose: (() => void) | undefined
   let scheduled = false
 
-  // --- live stopwatch state ---
+  // --- live-run state ---
   let liveTimer: ReturnType<typeof setInterval> | undefined
   let runStartedAt = 0
   let wasRunning = false
+  /** Monotonic run marker so a slow baseline fetch cannot land on a later run. */
+  let runToken = 0
+  let baseline: RunBaseline | undefined
+  /** Conversation-container character counts at run start (the streamed delta's zero). */
+  let baseCounts: { cjk: number; other: number } | undefined
+  /** Largest streamed delta seen this run (monotonic — paging shrink cannot walk it back). */
+  const streamed = { cjk: 0, other: 0 }
 
   /** Stamp the locator mark on the stats line wherever it currently is (idempotent). */
   const markStatsLine = (): void => {
@@ -115,19 +202,81 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     }
   }
 
-  const chipOf = (line: Element): HTMLSpanElement | null => line.querySelector(`.${LIVE_MARK}`)
+  /** Refresh the streamed-character delta from the conversation container (1Hz full recount — immune to React swapping text nodes wholesale per delta). */
+  const measureStream = (): void => {
+    const container = document.querySelector('[data-conversation-scroll]')
+    if (container === null) return
+    const now = { cjk: 0, other: 0 }
+    countChars(container.textContent ?? '', now)
+    if (baseCounts === undefined) {
+      baseCounts = now
+      return
+    }
+    streamed.cjk = Math.max(streamed.cjk, now.cjk - baseCounts.cjk)
+    streamed.other = Math.max(streamed.other, now.other - baseCounts.other)
+  }
 
   /**
-   * Ensure the ticking chip sits at the end of the stats line and shows the
-   * current elapsed label. React re-renders drop it (the line's children are
+   * Live-rewrite the settled figures inside DSH's own group spans: LLM time =
+   * baseline + stopwatch; output tokens and tok/s = baseline + the streamed
+   * estimate, all marked `≈`. Safe to mutate: the row deliberately does NOT
+   * re-render on stream deltas (settled-node identity). Each span's pre-run
+   * text is kept in `data-yp-orig` so the fall can undo a mutation React
+   * leaves in place (it skips DOM writes when its own next text equals the
+   * previous one — exactly then the `≈` remnant would otherwise survive).
+   */
+  const syncFigures = (line: Element): void => {
+    if (baseline === undefined) return
+    const extraMs = Math.max(0, Date.now() - runStartedAt)
+    const estOut = estimateTokens(streamed.cjk, streamed.other)
+    for (const span of line.querySelectorAll<HTMLElement>(':scope > span')) {
+      if (span.classList.contains(LIVE_MARK) || span.textContent === null) continue
+      const text = span.textContent
+      const remember = (): void => { if (span.dataset.ypOrig === undefined) span.dataset.ypOrig = text }
+      if (/^\s*LLM\s/.test(text)) {
+        remember()
+        span.textContent = text.replace(/LLM\s*≈?[^·|]+/, `LLM ≈${formatDuration(baseline.llmMs + extraMs)} `)
+        continue
+      }
+      if (/tok\/s/.test(text) && estOut > 0) {
+        const liveRate = (baseline.decodeTokens + estOut) / Math.max(0.001, (baseline.decodeMs + extraMs) / 1000)
+        remember()
+        span.textContent = text.replace(/≈?[^\s·|]+\s*tok\/s/, `≈${String(Math.round(liveRate))} tok/s`)
+        continue
+      }
+      if (/(输出|out)\s*≈?\S+\s*tok/i.test(text) && estOut > 0) {
+        remember()
+        span.textContent = text.replace(/(输出|out)\s*≈?\S+(\s*tok)/i, (_m, lead: string, tail: string) =>
+          `${lead} ≈${formatTokens(baseline === undefined ? estOut : baseline.outputTokens + estOut)}${tail}`)
+      }
+    }
+  }
+
+  /**
+   * Undo live mutations the settle re-render left in place: only spans still
+   * carrying `≈` (React skipped them — its next text equalled its previous
+   * one, so the remembered pre-run text IS the truth) are restored; spans
+   * React already rewrote lost their `≈` and keep the fresh exact values.
+   */
+  const restoreFigures = (): void => {
+    for (const span of document.querySelectorAll<HTMLElement>('[data-yp-orig]')) {
+      const original = span.dataset.ypOrig
+      if (original !== undefined && (span.textContent ?? '').includes('≈')) span.textContent = original
+      delete span.dataset.ypOrig
+    }
+  }
+
+  /**
+   * Ensure the ticking chip sits at the end of the stats line and refresh the
+   * live figures. React re-renders drop the chip (the line's children are
    * DSH's); the mutation observer lands right back here. During a session's
-   * very first step no stats line exists yet — the chip simply attaches at the
+   * very first step no stats line exists yet — everything attaches at the
    * first mutation after the line appears, mid-run.
    */
   const syncChip = (): void => {
     const line = document.querySelector(`.${STATS_MARK}`)
     if (line === null) return
-    let chip = chipOf(line)
+    let chip = line.querySelector(`.${LIVE_MARK}`)
     if (chip === null) {
       chip = document.createElement('span')
       chip.className = LIVE_MARK
@@ -137,6 +286,8 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
       line.appendChild(chip)
     }
     if (chip.lastChild !== null) chip.lastChild.textContent = `运行中 ${elapsedLabel(runStartedAt)}`
+    measureStream()
+    syncFigures(line)
   }
 
   const removeChip = (): void => {
@@ -196,15 +347,31 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   const stopTicker = (): void => {
     if (liveTimer !== undefined) clearInterval(liveTimer)
     liveTimer = undefined
+    baseline = undefined
+    baseCounts = undefined
     removeChip()
+    restoreFigures()
   }
 
-  /** Follow the running bit: start the 1s ticker on a rise, tear down on fall. */
+  /** Follow the running bit: start the ticker on a rise, tear down on fall. */
   const syncTicker = (active: boolean): void => {
     const isRunning = active && running !== undefined && running.running()
     if (isRunning && liveTimer === undefined) {
       // A page loaded mid-run counts from now — undercounting beats guessing.
       if (!wasRunning) runStartedAt = Date.now()
+      streamed.cjk = 0
+      streamed.other = 0
+      baseline = undefined
+      baseCounts = undefined
+      measureStream()
+      runToken += 1
+      const token = runToken
+      const sessionId = running.currentId()
+      if (sessionId !== undefined) {
+        void fetchBaseline(sessionId).then((value) => {
+          if (token === runToken && liveTimer !== undefined) baseline = value
+        })
+      }
       liveTimer = setInterval(() => { syncChip() }, 1000)
       syncChip()
     } else if (!isRunning && liveTimer !== undefined) {

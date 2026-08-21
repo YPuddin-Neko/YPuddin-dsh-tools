@@ -93,7 +93,7 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'optStatsLive', label: '状态栏动态化',
-        hint: '智能体运行时,统计行末尾实时显示脉冲圆点和已运行秒数;运行结束自动消失。',
+        hint: '流式思考/输出期间,统计行的 LLM 时间每秒走字,输出 token 与 tok/s 按流式文本实时估算(≈ 标记),并显示脉冲圆点和已运行秒数;每步结束自动换回精确值。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },

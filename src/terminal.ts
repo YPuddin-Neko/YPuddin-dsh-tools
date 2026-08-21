@@ -1,19 +1,22 @@
 /**
  * 文件工作台 · 终端 — a real interactive shell in the panel, without node-pty:
- * the host spawns the user's shell under the system python3's `pty.spawn`,
+ * the host spawns the user's shell under the system python3's pty bridge,
  * which allocates a genuine pty (colors, raw mode, interactive programs) and —
  * unlike macOS `script(1)`, which dies with "tcgetattr: Operation not
  * supported on socket" on Node's socketpair stdio — tolerates a non-tty
- * parent. The pty size is set once at spawn (`stty cols/rows` before exec);
- * there is no resize channel, so a differently sized panel needs a new
- * terminal — the documented trade-off of shipping zero native dependencies.
+ * parent. The initial size rides `stty cols/rows` before exec; later sizes
+ * arrive live over the bridge's fd-3 control pipe (TIOCSWINSZ + SIGWINCH) —
+ * zero native dependencies either way.
  *
- * Transport: PUT ops (`create` / `input` / `kill`) plus one GET SSE stream per
- * viewer carrying base64 chunks (terminal bytes are binary-ish; SSE frames are
- * text). A ring buffer replays the recent screen to late/reconnecting viewers.
- * The route sits behind the workbench toggle and the toolbox trust tiers, and
- * every terminal starts in the SESSION's workspace directory (resolved
- * host-side from the sessionId, same contract as every workbench op).
+ * Transport: PUT ops (`create` / `input` / `resize` / `kill`) plus one GET SSE
+ * stream per viewer carrying base64 chunks (terminal bytes are binary-ish; SSE
+ * frames are text). A ring buffer replays the recent screen to
+ * late/reconnecting viewers. GET `?op=font` additionally serves the host's
+ * installed Nerd Font (candidate list below) so remote browsers without one
+ * render prompt glyphs (powerlevel10k etc.) instead of tofu. The route sits
+ * behind the workbench toggle and the toolbox trust tiers, and every terminal
+ * starts in the SESSION's workspace directory (resolved host-side from the
+ * sessionId, same contract as every workbench op).
  *
  * macOS and Linux only (`script` syntax differs per platform; Windows has
  * neither) — the create op reports a readable error elsewhere.
@@ -24,7 +27,10 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from '@deepseek-ai/dsh-settings'
 // Activates the webServer Context merge (route registration).
@@ -44,6 +50,40 @@ const MAX_RING_BYTES = 256 * 1024
 const MAX_INPUT_BYTES = 16 * 1024
 /** SSE heartbeat, keeps idle proxies from reaping the stream. */
 const HEARTBEAT_MS = 15_000
+
+/**
+ * Fixed candidate paths of a host-installed Nerd Font, first match served by
+ * GET `?op=font` (no browser input reaches the filesystem). MesloLGS NF is
+ * powerlevel10k's recommended font, so a p10k host almost certainly has it.
+ */
+const FONT_CANDIDATES = (): string[] => [
+  join(homedir(), 'Library', 'Fonts', 'MesloLGS NF Regular.ttf'),
+  '/Library/Fonts/MesloLGS NF Regular.ttf',
+  join(homedir(), '.local', 'share', 'fonts', 'MesloLGS NF Regular.ttf'),
+  '/usr/local/share/fonts/MesloLGS NF Regular.ttf',
+  '/usr/share/fonts/truetype/meslo/MesloLGS NF Regular.ttf',
+]
+
+/** Serve the host's Nerd Font file, or 404 when none of the candidates exist. */
+async function serveFont(res: ServerResponse): Promise<void> {
+  for (const path of FONT_CANDIDATES()) {
+    let bytes: Buffer
+    try {
+      bytes = await readFile(path)
+    } catch {
+      continue
+    }
+    res.writeHead(200, {
+      'content-type': 'font/ttf',
+      'content-length': String(bytes.length),
+      // The installed font file effectively never changes; let browsers keep it.
+      'cache-control': 'public, max-age=604800',
+    })
+    res.end(bytes)
+    return
+  }
+  respondJson(res, 404, { error: '宿主机未安装可直供的 Nerd Font' })
+}
 
 interface TerminalRecord {
   proc: ChildProcessWithoutNullStreams
@@ -220,8 +260,12 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
     if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
 
     if (req.method === 'GET') {
-      // SSE viewer: replay the ring, then live chunks + heartbeats.
       const url = new URL(req.url ?? '/', 'http://localhost')
+      if (url.searchParams.get('op') === 'font') {
+        await serveFont(res)
+        return
+      }
+      // SSE viewer: replay the ring, then live chunks + heartbeats.
       const id = url.searchParams.get('id') ?? ''
       const record = terminals.get(id)
       if (record === undefined) { respondJson(res, 404, { error: '终端不存在(可能已退出)' }); return }

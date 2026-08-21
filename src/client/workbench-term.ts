@@ -2,9 +2,15 @@
  * 文件工作台 · 终端 — the browser half of the panel terminal: bundled
  * @xterm/xterm rendering over the plugin's `/ypuddin/terminal` route (PUT
  * keystrokes in, SSE base64 chunks out). Multiple terminals ride a small tab
- * strip; each shell starts in the CURRENT session's workspace and keeps its
- * pty size from creation time (the host's `script(1)` pty cannot resize — a
- * differently sized panel needs a new terminal).
+ * strip; each shell starts in the CURRENT session's workspace, and panel
+ * resizes reach the pty live (`op=resize` over the host's fd-3 control pipe).
+ *
+ * Prompt glyphs (powerlevel10k / Nerd Font icons) need a Nerd Font in the
+ * browser: the font stack prefers locally installed ones by name, and an
+ * `@font-face` fallback downloads the HOST's installed font over
+ * `?op=font` — so remote browsers (phones etc.) render the same prompt
+ * instead of tofu boxes. Terminal creation awaits that font load (bounded)
+ * so xterm measures cell metrics against the real font.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/workbench-term
  */
@@ -15,6 +21,41 @@ import { XTERM_CSS } from './xterm-css.ts'
 
 const TERMINAL_ROUTE = '/ypuddin/terminal'
 const XTERM_STYLE_ID = 'ypuddin-xterm-style'
+const TERMFONT_STYLE_ID = 'ypuddin-termfont-style'
+
+/**
+ * Terminal font stack: the host-served face first, then common locally
+ * installed Nerd Fonts by name (per-glyph fallback fills icons any of them
+ * carries), then the plain monospace tail.
+ */
+const TERM_FONT_STACK = "'YPTermNF', 'MesloLGS NF', 'MesloLGS Nerd Font', 'JetBrainsMono Nerd Font', 'FiraCode Nerd Font', 'Hack Nerd Font', 'Symbols Nerd Font Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+
+let termFontReady: Promise<void> | undefined
+
+/**
+ * Register the `YPTermNF` face once and wait (bounded) for it to resolve —
+ * `local()` first so a machine that already has the font skips the download,
+ * then the host's `?op=font` file. A 404 (host has no Nerd Font) or a slow
+ * download degrades to the named-font stack; never blocks terminal creation
+ * beyond the cap.
+ */
+function ensureTermFont(): Promise<void> {
+  termFontReady ??= (async () => {
+    if (document.getElementById(TERMFONT_STYLE_ID) === null) {
+      const style = document.createElement('style')
+      style.id = TERMFONT_STYLE_ID
+      style.textContent = `@font-face { font-family: 'YPTermNF'; src: local('MesloLGS NF'), url('${TERMINAL_ROUTE}?op=font') format('truetype'); font-display: swap; }`
+      document.head.appendChild(style)
+    }
+    try {
+      await Promise.race([
+        document.fonts.load("12px 'YPTermNF'"),
+        new Promise<void>((resolve) => { setTimeout(resolve, 2500) }),
+      ])
+    } catch { /* an unparseable/failed face falls through to the named stack */ }
+  })()
+  return termFontReady
+}
 
 /** Panel factory result: element, visible-hook, teardown. */
 export interface TermPanel { el: HTMLElement; onShow(): void; dispose(): void }
@@ -150,6 +191,9 @@ export function buildTermPanel(deps: {
     if (sessionId === undefined) { deps.setStatus('没有活跃会话,无法开终端'); return }
     newBtn.disabled = true
     try {
+      // Resolve the Nerd Font BEFORE xterm measures its cell metrics — a font
+      // swap after open would leave stale glyph widths.
+      await ensureTermFont()
       empty.remove()
       counter++
       const container = document.createElement('div')
@@ -157,7 +201,8 @@ export function buildTermPanel(deps: {
       body.appendChild(container)
       const term = new Terminal({
         fontSize: 12.5,
-        fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+        fontFamily: TERM_FONT_STACK,
+        customGlyphs: true,
         cursorBlink: true,
         scrollback: 4000,
         theme: {

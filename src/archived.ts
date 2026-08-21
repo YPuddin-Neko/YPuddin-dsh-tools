@@ -14,7 +14,10 @@
  *    artifact must be named `session.jsonl*`, its directory basename must
  *    equal the session id's encoded segment, and the directory must not be
  *    the persistence root. A mislocated artifact refuses instead of widening
- *    the blast radius.
+ *    the blast radius. After the rm, the id is detached from every
+ *    workspace's ownership account BEFORE the archive entry is pruned —
+ *    pruning alone would un-hide a session whose history is gone, leaving a
+ *    dead "session not found" row in the workspace.
  *  - Unarchiving writes the registry state INSIDE the registry's own
  *    operation queue (`enqueueOperation`), so it serializes with DSH's own
  *    workspace writes instead of racing them.
@@ -89,6 +92,7 @@ interface RegistryFace {
   state?: { archivedSessionIds?: readonly string[] }
   enqueueOperation?: <T>(op: () => Promise<T>) => Promise<T>
   setState?: (state: object) => Promise<void>
+  list?: () => { detachSession?: (sessionId: string) => Promise<void> }[]
 }
 
 interface QueryFace {
@@ -206,6 +210,35 @@ async function removeFromArchive(ctx: Context, sessionId: string): Promise<reado
   return registry.archivedSessionIds
 }
 
+/**
+ * Remove one session from every workspace's durable ownership account
+ * (`Workspace.detachSession` — public and idempotent; a workspace that never
+ * owned the id aborts without a write). Without this, deleting the artifacts
+ * and then un-hiding the id leaves a ghost row in the workspace listing: the
+ * live registry still maps the id to its workspace, so the sidebar shows a
+ * session whose history no longer exists ("session not found" on click).
+ * @param ctx - plugin context.
+ * @param sessionId - the session to detach everywhere.
+ */
+async function detachFromWorkspaces(ctx: Context, sessionId: string): Promise<void> {
+  const registry = ctx.get('workspaceRegistry') as RegistryFace | undefined
+  if (typeof registry?.list !== 'function') {
+    throw new Error('workspaceRegistry.list 不可用,无法把会话从工作区中摘除;请重启 DSH 让工作区自愈')
+  }
+  const failures: unknown[] = []
+  for (const workspace of registry.list()) {
+    if (typeof workspace.detachSession !== 'function') continue
+    try {
+      await workspace.detachSession(sessionId)
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`从工作区摘除会话失败: ${failures.map(String).join('; ')}`)
+  }
+}
+
 /** Whether the session's agent is mid-turn. */
 function isRunning(ctx: Context, sessionId: string): boolean {
   try {
@@ -295,12 +328,15 @@ async function handleUnarchive(ctx: Context, sessionId: string): Promise<{ ok: t
 }
 
 /**
- * Delete one archived session's on-disk directory, then prune the archive
- * entry. Refuses running sessions; a live idle session is evicted from the
- * in-memory store first so it cannot resurface in the workspace afterward.
- * When the artifact is already gone, only the archive entry is pruned. When
- * the artifact exists but cannot be located safely, NOTHING is pruned —
- * pruning without deleting would silently unarchive the session.
+ * Delete one archived session's on-disk directory, detach the id from every
+ * workspace's ownership account, then prune the archive entry — in that
+ * order, so the un-hide never exposes a row whose history is gone. Refuses
+ * running sessions; a live idle session is evicted from the in-memory store
+ * first so it cannot resurface in the workspace afterward. When the artifact
+ * is already gone, the workspace detach + archive prune still run (this is
+ * also the cleanup path for a pre-existing ghost: archive it again, then
+ * delete). When the artifact exists but cannot be located safely, NOTHING is
+ * pruned — pruning without deleting would silently unarchive the session.
  */
 async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true; deleted: boolean; reason?: string; sizeBytes?: number }> {
   if (!archivedIds(ctx).includes(sessionId)) throw new Error(`会话 ${sessionId} 不在归档集合中`)
@@ -320,10 +356,18 @@ async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true
   const persistence = ctx.get('sessionPersistence') as PersistenceFace | undefined
   if (persistence === undefined) throw new Error('sessionPersistence 不可用')
   let header: HeaderLike | undefined
-  for (const h of await persistence.list()) {
-    if (h.id === sessionId) { header = h; break }
+  for (let attempt = 0; ; attempt++) {
+    for (const h of await persistence.list()) {
+      if (h.id === sessionId) { header = h; break }
+    }
+    // An evicted live session's final flush may still be landing on disk;
+    // poll briefly before concluding no-artifact, else the prune would race
+    // the flush and leave an orphan directory that resurfaces on restart.
+    if (header !== undefined || !live || attempt >= 8) break
+    await new Promise(resolve => setTimeout(resolve, 150))
   }
   if (header === undefined) {
+    await detachFromWorkspaces(ctx, sessionId)
     await removeFromArchive(ctx, sessionId)
     return { ok: true, deleted: false, reason: 'no-artifact' }
   }
@@ -333,6 +377,7 @@ async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true
   }
   const sizeBytes = (await sizeOf(located.dir)) ?? 0
   await rm(located.dir, { recursive: true, force: true })
+  await detachFromWorkspaces(ctx, sessionId)
   await removeFromArchive(ctx, sessionId)
   return { ok: true, deleted: true, sizeBytes }
 }

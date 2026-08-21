@@ -1,15 +1,19 @@
 /**
- * 文件工作台 · 内嵌浏览器 — a sandboxed iframe with an address bar and its own
- * back/forward stack. Content renders in an OPAQUE origin (no
- * `allow-same-origin`, `no-referrer`), so an embedded page can never reach the
- * DSH panel's origin, cookies, or APIs. `javascript:` / `data:` / `file:` /
- * `blob:` addresses are refused at the bar. In-page navigation inside the
- * iframe is invisible to the panel (cross-origin), so back/forward walk the
- * PANEL's navigation history — sites that refuse embedding (X-Frame-Options /
- * frame-ancestors) show as a blank frame; the ↗ button opens the real browser.
+ * 文件工作台 · 内嵌浏览器 — multi-tab sandboxed browsing. Each tab is an
+ * OPAQUE-origin iframe (no `allow-same-origin`, `no-referrer`), so an embedded
+ * page can never reach the DSH panel's origin, cookies, or APIs;
+ * `javascript:`/`data:`/`file:`/`blob:` addresses are refused at the bar.
+ *
+ * Before loading, the host probes the target's iframe-refusal headers
+ * (X-Frame-Options / CSP frame-ancestors — the same signals the browser
+ * enforces). Sites that forbid embedding (most large sites do) render a clear
+ * reason panel with an "open in system browser" action INSTEAD of a blank
+ * frame, so a refused load never looks like a broken feature.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/workbench-web
  */
+
+const WORKBENCH_ROUTE = '/ypuddin/workbench'
 
 /** Panel factory result: the mounted element plus its teardown. */
 export interface WebPanel { el: HTMLElement; dispose(): void }
@@ -29,13 +33,29 @@ export function normalizeWebUrl(raw: string): string | undefined {
   return url.href
 }
 
+interface ProbeResult { reachable: boolean; forbidden?: boolean; status?: number; finalUrl?: string }
+
+interface WebTab {
+  title: string
+  /** Panel navigation history and cursor. */
+  stack: string[]
+  at: number
+  chip: HTMLButtonElement
+  chipLabel: HTMLSpanElement
+  host: HTMLDivElement
+}
+
 /**
  * Build the browser panel.
+ * @param deps - current-session accessor (probe rides the session-scoped route).
  * @returns the element and its disposer.
  */
-export function buildWebPanel(): WebPanel {
+export function buildWebPanel(deps: { getSessionId(): string | undefined }): WebPanel {
   const el = document.createElement('div')
   el.className = 'yp-wb-webpanel'
+
+  const tabsbar = document.createElement('div')
+  tabsbar.className = 'yp-wb-webtabs'
 
   const bar = document.createElement('div')
   bar.className = 'yp-wb-webbar'
@@ -54,74 +74,192 @@ export function buildWebPanel(): WebPanel {
   address.className = 'yp-wb-input'
   address.placeholder = '输入网址,回车访问(仅 http/https)'
   address.spellcheck = false
+  const goBtn = mk('访问', '打开网址')
   const externalBtn = mk('↗', '在系统浏览器打开')
-  bar.append(backBtn, fwdBtn, reloadBtn, address, externalBtn)
+  bar.append(backBtn, fwdBtn, reloadBtn, address, goBtn, externalBtn)
 
-  const host = document.createElement('div')
-  host.className = 'yp-wb-webhost'
-  const empty = document.createElement('div')
-  empty.className = 'yp-wb-empty'
-  empty.textContent = '输入网址开始浏览。内容运行在隔离沙箱里;拒绝被嵌入的站点(如 github.com)会显示空白,可用 ↗ 在系统浏览器打开。'
-  host.appendChild(empty)
+  const stage = document.createElement('div')
+  stage.className = 'yp-wb-webstage'
 
-  let frame: HTMLIFrameElement | null = null
-  const stack: string[] = []
-  let at = -1
+  el.append(tabsbar, bar, stage)
 
-  const syncButtons = (): void => {
-    backBtn.disabled = at <= 0
-    fwdBtn.disabled = at >= stack.length - 1
-    reloadBtn.disabled = at < 0
-    externalBtn.disabled = at < 0
+  const tabs: WebTab[] = []
+  let active: WebTab | undefined
+  let counter = 0
+
+  const hostOf = (tab: WebTab): string => {
+    if (tab.at < 0) return ''
+    try {
+      return new URL(tab.stack[tab.at]).host
+    } catch {
+      return tab.stack[tab.at]
+    }
   }
 
-  const show = (url: string): void => {
-    if (frame === null) {
-      empty.remove()
-      frame = document.createElement('iframe')
-      frame.className = 'yp-wb-webframe'
-      // Opaque origin: scripts and forms run, but nothing of the panel's
-      // origin (cookies, storage, APIs) is reachable from the content.
-      frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox')
-      frame.setAttribute('referrerpolicy', 'no-referrer')
-      host.appendChild(frame)
+  const renderChips = (): void => {
+    tabsbar.textContent = ''
+    for (const tab of tabs) {
+      tab.chip.dataset.active = String(tab === active)
+      tab.chipLabel.textContent = tab.at >= 0 ? hostOf(tab) : '新标签页'
+      tabsbar.appendChild(tab.chip)
     }
+    const add = document.createElement('button')
+    add.type = 'button'
+    add.className = 'yp-wb-webtab yp-wb-webtab-add'
+    add.textContent = '+'
+    add.title = '新标签页'
+    add.addEventListener('click', () => { openTab() })
+    tabsbar.appendChild(add)
+  }
+
+  const syncBar = (): void => {
+    const tab = active
+    backBtn.disabled = tab === undefined || tab.at <= 0
+    fwdBtn.disabled = tab === undefined || tab.at >= (tab?.stack.length ?? 0) - 1
+    reloadBtn.disabled = tab === undefined || tab.at < 0
+    externalBtn.disabled = tab === undefined || tab.at < 0
+    address.value = tab !== undefined && tab.at >= 0 ? tab.stack[tab.at] : ''
+  }
+
+  const activate = (tab: WebTab | undefined): void => {
+    active = tab
+    for (const one of tabs) one.host.style.display = one === tab ? '' : 'none'
+    renderChips()
+    syncBar()
+  }
+
+  /** Render `url` into a tab: probe first, then either iframe it or show why not. */
+  const render = async (tab: WebTab, url: string): Promise<void> => {
+    tab.host.textContent = ''
+    const loading = document.createElement('div')
+    loading.className = 'yp-wb-empty'
+    loading.textContent = '正在检查该网站能否嵌入…'
+    tab.host.appendChild(loading)
+
+    let probe: ProbeResult = { reachable: false }
+    const sessionId = deps.getSessionId()
+    if (sessionId !== undefined) {
+      try {
+        const res = await fetch(WORKBENCH_ROUTE, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ op: 'probe', sessionId, url }),
+        })
+        if (res.ok) probe = await res.json() as ProbeResult
+      } catch { /* probe best-effort; fall through to a plain iframe attempt */ }
+    }
+    if (active !== tab || tab.stack[tab.at] !== url) return
+    tab.host.textContent = ''
+
+    if (probe.reachable && probe.forbidden === true) {
+      tab.host.appendChild(reasonPanel(url,
+        '该网站拒绝被嵌入(X-Frame-Options / CSP frame-ancestors)。',
+        '大多数大型网站(搜索引擎、社交、代码托管等)都禁止在 iframe 中打开,这是浏览器强制的安全策略,无法绕过。'))
+      return
+    }
+    const frame = document.createElement('iframe')
+    frame.className = 'yp-wb-webframe'
+    frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox')
+    frame.setAttribute('referrerpolicy', 'no-referrer')
     frame.src = url
-    address.value = url
-    syncButtons()
+    tab.host.appendChild(frame)
+  }
+
+  /** The "cannot embed" panel with an open-externally action. */
+  const reasonPanel = (url: string, headline: string, detail: string): HTMLElement => {
+    const wrap = document.createElement('div')
+    wrap.className = 'yp-wb-webreason'
+    const h = document.createElement('div')
+    h.className = 'yp-wb-webreason-h'
+    h.textContent = headline
+    const p = document.createElement('div')
+    p.className = 'yp-wb-webreason-p'
+    p.textContent = detail
+    const open = document.createElement('button')
+    open.type = 'button'
+    open.className = 'yp-wb-btn yp-wb-btn-primary'
+    open.textContent = '在系统浏览器打开 ↗'
+    open.addEventListener('click', () => { window.open(url, '_blank', 'noopener,noreferrer') })
+    const u = document.createElement('div')
+    u.className = 'yp-wb-webreason-u'
+    u.textContent = url
+    wrap.append(h, p, open, u)
+    return wrap
   }
 
   const navigate = (raw: string): void => {
     const url = normalizeWebUrl(raw)
+    if (active === undefined) return
     if (url === undefined) {
       address.value = ''
       address.placeholder = '仅支持 http/https 网址'
       return
     }
-    stack.splice(at + 1)
-    stack.push(url)
-    at = stack.length - 1
-    show(url)
+    const tab = active
+    tab.stack.splice(tab.at + 1)
+    tab.stack.push(url)
+    tab.at = tab.stack.length - 1
+    renderChips()
+    syncBar()
+    void render(tab, url)
   }
 
-  address.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') navigate(address.value)
-  })
+  const openTab = (): void => {
+    counter++
+    const chip = document.createElement('button')
+    chip.type = 'button'
+    chip.className = 'yp-wb-webtab'
+    const chipLabel = document.createElement('span')
+    chipLabel.className = 'yp-wb-webtab-name'
+    const close = document.createElement('span')
+    close.className = 'yp-wb-webtab-close'
+    close.textContent = '×'
+    chip.append(chipLabel, close)
+    const host = document.createElement('div')
+    host.className = 'yp-wb-webhost'
+    const blank = document.createElement('div')
+    blank.className = 'yp-wb-empty'
+    blank.textContent = '输入网址开始浏览。内容运行在隔离沙箱里;拒绝被嵌入的站点会显示原因并提供「在系统浏览器打开」。'
+    host.appendChild(blank)
+    stage.appendChild(host)
+    const tab: WebTab = { title: `标签 ${String(counter)}`, stack: [], at: -1, chip, chipLabel, host }
+    chip.addEventListener('click', (e) => {
+      if (e.target === close) { closeTab(tab); return }
+      activate(tab)
+    })
+    tabs.push(tab)
+    activate(tab)
+  }
+
+  const closeTab = (tab: WebTab): void => {
+    const at = tabs.indexOf(tab)
+    if (at < 0) return
+    tab.host.remove()
+    tabs.splice(at, 1)
+    if (tabs.length === 0) { openTab(); return }
+    if (active === tab) activate(tabs[Math.min(at, tabs.length - 1)])
+    else renderChips()
+  }
+
+  const show = (url: string): void => {
+    if (active === undefined) return
+    void render(active, url)
+  }
+
+  address.addEventListener('keydown', (e) => { if (e.key === 'Enter') navigate(address.value) })
+  goBtn.addEventListener('click', () => { navigate(address.value) })
   backBtn.addEventListener('click', () => {
-    if (at > 0) { at--; show(stack[at]) }
+    if (active !== undefined && active.at > 0) { active.at--; syncBar(); renderChips(); show(active.stack[active.at]) }
   })
   fwdBtn.addEventListener('click', () => {
-    if (at < stack.length - 1) { at++; show(stack[at]) }
+    if (active !== undefined && active.at < active.stack.length - 1) { active.at++; syncBar(); renderChips(); show(active.stack[active.at]) }
   })
-  reloadBtn.addEventListener('click', () => {
-    if (frame !== null && at >= 0) frame.src = stack[at]
-  })
+  reloadBtn.addEventListener('click', () => { if (active !== undefined && active.at >= 0) show(active.stack[active.at]) })
   externalBtn.addEventListener('click', () => {
-    if (at >= 0) window.open(stack[at], '_blank', 'noopener,noreferrer')
+    if (active !== undefined && active.at >= 0) window.open(active.stack[active.at], '_blank', 'noopener,noreferrer')
   })
-  syncButtons()
 
-  el.append(bar, host)
+  openTab()
   return {
     el,
     dispose: () => { el.remove() },

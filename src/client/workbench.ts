@@ -545,10 +545,22 @@ const PANEL_CSS = `
 .yp-gitdiff-meta { color: var(--dsw-alias-label-tertiary, #8a919e); }
 
 .yp-wb-webpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.yp-wb-webtabs { display: flex; align-items: center; gap: 2px; padding: 5px 8px 0; overflow-x: auto; flex: none; border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.12)); }
+.yp-wb-webtab { appearance: none; border: none; background: none; display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; padding: 5px 8px; border-radius: 7px 7px 0 0; color: var(--dsw-alias-label-tertiary, #8a919e); cursor: pointer; white-space: nowrap; max-width: 160px; }
+.yp-wb-webtab[data-active="true"] { color: var(--dsw-alias-label-primary, #1f2329); background: var(--dsw-alias-bg-layer-3, rgba(128,128,128,.12)); }
+.yp-wb-webtab-name { overflow: hidden; text-overflow: ellipsis; }
+.yp-wb-webtab-close { padding: 0 3px; border-radius: 4px; }
+.yp-wb-webtab-close:hover { background: var(--dsw-alias-border-l2, rgba(128,128,128,.25)); }
+.yp-wb-webtab-add { color: var(--dsw-alias-label-tertiary, #8a919e); font-size: 15px; padding: 4px 9px; }
 .yp-wb-webbar { display: flex; align-items: center; gap: 5px; padding: 8px 10px; border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.14)); flex: none; }
 .yp-wb-webbar .yp-wb-input { flex: 1; }
-.yp-wb-webhost { flex: 1; min-height: 0; background: var(--dsw-alias-bg-layer-2, #f2f3f5); }
+.yp-wb-webstage { flex: 1; min-height: 0; position: relative; background: var(--dsw-alias-bg-layer-2, #f2f3f5); }
+.yp-wb-webhost { position: absolute; inset: 0; }
 .yp-wb-webframe { display: block; width: 100%; height: 100%; border: none; background: #fff; }
+.yp-wb-webreason { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; padding: 30px; text-align: center; }
+.yp-wb-webreason-h { font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary, #1f2329); }
+.yp-wb-webreason-p { font-size: 12.5px; line-height: 1.7; color: var(--dsw-alias-label-tertiary, #8a919e); max-width: 400px; }
+.yp-wb-webreason-u { font-size: 11.5px; color: var(--dsw-alias-label-dimmed, #8a919e); word-break: break-all; max-width: 90%; }
 
 .yp-wb-termpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .yp-wb-termstrip { display: flex; align-items: center; gap: 4px; padding: 8px 10px; flex-wrap: wrap; border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.14)); flex: none; }
@@ -956,7 +968,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       gitPanel.refresh()
     }
     if (page === 'web' && webPanel === undefined) {
-      webPanel = buildWebPanel()
+      webPanel = buildWebPanel({ getSessionId: () => sessionId })
       webPage.appendChild(webPanel.el)
     }
     if (page === 'term') {

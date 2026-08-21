@@ -228,6 +228,74 @@ async function searchContent(root: string, query: string): Promise<{ results: Wo
 }
 
 /**
+ * Extract a CSP `frame-ancestors` source list, or undefined when absent/empty.
+ * (Adapted from omdsh-dev/DSH-better-sidebar, MIT.)
+ */
+export function extractFrameAncestors(csp: string | null): string[] | undefined {
+  if (csp === null) return undefined
+  for (const directive of csp.split(';')) {
+    const parts = directive.trim().split(/\s+/)
+    if (parts[0] === 'frame-ancestors') {
+      const sources = parts.slice(1).filter(source => source.length > 0)
+      return sources.length === 0 ? undefined : sources
+    }
+  }
+  return undefined
+}
+
+/**
+ * Decide whether a site's iframe-refusal headers forbid embedding here.
+ * X-Frame-Options `deny`/`sameorigin` always forbid; a `frame-ancestors`
+ * list forbids unless it is exactly `*` (our origin is never in a specific
+ * allow list). These are the same signals the browser itself enforces.
+ */
+export function forbidsEmbedding(xFrameOptions: string | undefined, frameAncestors: string[] | undefined): boolean {
+  if (xFrameOptions !== undefined) {
+    const value = xFrameOptions.toLowerCase()
+    if (value.includes('deny') || value.includes('sameorigin')) return true
+  }
+  if (frameAncestors !== undefined) return !(frameAncestors.length === 1 && frameAncestors[0] === '*')
+  return false
+}
+
+/**
+ * Probe a URL's iframe-refusal headers so the browser tab can show a reason
+ * panel instead of a blank frame. HEAD (falling back to GET on 405/501),
+ * http(s) only, non-loopback only, hard timeout, behind the same trust gate.
+ */
+async function probeEmbeddable(url: string): Promise<{ reachable: boolean; forbidden?: boolean; status?: number; finalUrl?: string }> {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error('非法网址')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('仅支持 http/https')
+  const host = parsed.hostname
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost')) {
+    throw new Error('不探测本机地址')
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => { controller.abort() }, 8000)
+  try {
+    let response = await fetch(parsed, { method: 'HEAD', redirect: 'follow', signal: controller.signal })
+    if (response.status === 405 || response.status === 501) {
+      response = await fetch(parsed, { method: 'GET', redirect: 'follow', signal: controller.signal })
+    }
+    const forbidden = forbidsEmbedding(
+      response.headers.get('x-frame-options') ?? undefined,
+      extractFrameAncestors(response.headers.get('content-security-policy')),
+    )
+    return { reachable: true, forbidden, status: response.status, finalUrl: response.url }
+  } catch {
+    // DNS / TLS / timeout — nothing to judge; the client keeps a plain iframe.
+    return { reachable: false }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * GET serve: raw file bytes for iframe/video/audio/img consumers that cannot
  * send PUT bodies. Same trust gate and path validation as every PUT op; HTML
  * and SVG answers carry a sandboxing CSP so served documents run in an opaque,
@@ -401,10 +469,16 @@ async function handleWorkbenchRoute(
   try {
     const body = JSON.parse(await readBody(req, MAX_WORKBENCH_BODY_BYTES)) as {
       op?: unknown; sessionId?: unknown; rel?: unknown; to?: unknown; content?: unknown; dir?: unknown
-      recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown
+      recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown; url?: unknown
     }
     if (typeof body.sessionId !== 'string' || body.sessionId.length === 0 || body.sessionId.length > 200) {
       respondJson(res, 400, { error: 'sessionId 缺失' })
+      return
+    }
+    // The embed probe needs no workspace — answer it before resolving the cwd
+    // so a session without one can still use the browser tab.
+    if (body.op === 'probe' && typeof body.url === 'string') {
+      respondJson(res, 200, await probeEmbeddable(body.url))
       return
     }
     const root = await resolveSessionCwd(ctx, body.sessionId)

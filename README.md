@@ -144,7 +144,9 @@ DSH 原生的「归档会话」是单向的:会话归档后从所有工作区分
 
 ### 浏览器
 
-沙箱内嵌浏览器:地址栏(仅 http/https,`javascript:`/`data:`/`file:` 拒绝)、面板级后退/前进/刷新、↗ 系统浏览器打开。内容运行在**不透明源** iframe(无 `allow-same-origin`、`no-referrer`)——页面永远碰不到 DSH 的源、Cookie 或 API。拒绝被嵌入的站点(X-Frame-Options)显示空白,属预期。
+**多标签**沙箱内嵌浏览器:地址栏(仅 http/https,`javascript:`/`data:`/`file:` 拒绝)、面板级后退/前进/刷新、↗ 系统浏览器打开。内容运行在**不透明源** iframe(无 `allow-same-origin`、`no-referrer`)——页面永远碰不到 DSH 的源、Cookie 或 API。
+
+加载前宿主先探测目标的 iframe 拒绝头(X-Frame-Options / CSP frame-ancestors,正是浏览器自身判定能否嵌入的信号):**能嵌的站点直接显示网页,拒绝嵌入的站点给出明确原因面板 + 「在系统浏览器打开」按钮**,而不是留一片空白。⚠️ 绝大多数大型网站(搜索引擎、社交、代码托管等)都禁止被 iframe 嵌入,这是浏览器强制的安全策略、无法绕过——这类站点用 ↗ 在系统浏览器打开。
 
 ### 终端
 

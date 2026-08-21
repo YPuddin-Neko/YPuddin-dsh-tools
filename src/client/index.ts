@@ -27,7 +27,7 @@ import { installUiOptimize } from './ui-optimize.ts'
 import { UiOptimizePage } from './ui-optimize-page.ts'
 import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
-import { ArchivedPage } from './archived-page.ts'
+import { ArchivedPage, setArchivedSessionsRefresh } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
 import type { TasksSource, SessionLite as TaskSessionLite, JobLite as TaskJobLite } from './workbench-tasks.ts'
 import { installPet } from './pet.ts'
@@ -55,7 +55,16 @@ export function apply(ctx: Context): void {
       subscribe(cb: () => void): () => void
     }
     manager?: { select?(id: string): void }
+    /** Full list re-pull from the host (DSH `sessions.refresh()`). */
+    refresh?: () => void | Promise<void>
   } | undefined
+  // After the archived page releases/deletes a session on the host out-of-band,
+  // re-pull DSH's session list so its pull-only summary store converges without
+  // a manual page refresh (stale summaries were surfacing deleted sessions as
+  // dead 「session-not-found」rows).
+  if (typeof sessions?.refresh === 'function') {
+    setArchivedSessionsRefresh(() => { void sessions.refresh?.() })
+  }
   const sessionSource: GitSessionSource = {
     get: () => sessions?.list?.getSnapshot().current,
     subscribe: (callback) => sessions?.list?.subscribe(callback) ?? (() => undefined),

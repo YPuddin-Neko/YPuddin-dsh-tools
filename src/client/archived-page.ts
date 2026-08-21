@@ -14,6 +14,25 @@ import { putJson, ROW, GROW } from './manage-client.ts'
 
 const ARCHIVED_ROUTE = '/ypuddin/archived'
 
+/**
+ * Re-pull DSH's own session list after a release/delete. Our archived route
+ * mutates sessions on the host out-of-band (rm + workspace detach + un-hide):
+ * workspace pushes do keep row membership fresh, but the client's session-list
+ * summary store is pull-only (connect time + explicit `refresh()`), so it can
+ * keep serving a deleted session's summary — the user hit a dead
+ * 「session-not-found」ghost row that only a manual page refresh cleared.
+ * Re-pulling after each mutation is that refresh scoped to the list store:
+ * summaries, titles and the 任务 panel's per-session jobs converge live.
+ * index.ts wires the hook to DSH's `sessions.refresh()`; it is a no-op when
+ * that service is absent.
+ */
+let refreshSessionsHook: (() => void) | undefined
+
+/** Install the DSH-session-list re-pull hook (called once from the client assembly). */
+export function setArchivedSessionsRefresh(fn: () => void): void {
+  refreshSessionsHook = fn
+}
+
 interface ArchivedItem {
   id: string
   title: string | null
@@ -89,6 +108,11 @@ export function ArchivedPage(): ReactNode {
     } finally {
       setBusy(false)
       refresh()
+      // Converge DSH's client session stores with what we just did on the
+      // host — the manual page refresh the user previously needed, scoped to
+      // the session list: deleted sessions drop their stale summaries instead
+      // of lingering as dead rows.
+      refreshSessionsHook?.()
     }
   }, [refresh])
 

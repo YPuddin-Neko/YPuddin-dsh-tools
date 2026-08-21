@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optChatNav'
+  field: 'optStatsWide' | 'optChatNav' | 'optStatsLive'
   label: string
   hint: string
   onError: (message: string) => void
@@ -89,6 +89,11 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optChatNav', label: '对话导航栏',
         hint: '页面左缘的细导航条:每条用户消息一个刻度,悬浮看内容,点击跳转到该轮。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optStatsLive', label: '状态栏动态化',
+        hint: '智能体运行时,统计行末尾实时显示脉冲圆点和已运行秒数;运行结束自动消失。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },

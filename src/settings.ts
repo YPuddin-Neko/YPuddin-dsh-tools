@@ -22,6 +22,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optStatsWide: boolean
   /** 原生功能优化子项:左缘对话导航栏(每条用户消息一个刻度,悬浮预览/点击跳转);随总开关生效。 */
   optChatNav: boolean
+  /** 原生功能优化子项:状态栏动态化(智能体运行时在统计行实时显示运行状态与已用秒数);随总开关生效。 */
+  optStatsLive: boolean
   /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH's 3.5MB default). Patches attachment-local; needs a restart. */
   imageMaxMb: number
   /** 插件管理: enable/disable profile plugins + install/remove packages via the plugins route; off by default. */
@@ -69,6 +71,7 @@ export const Config: z<ToolsSettings> = z.object({
   uiOptimize: z.boolean().default(false),
   optStatsWide: z.boolean().default(true),
   optChatNav: z.boolean().default(true),
+  optStatsLive: z.boolean().default(true),
   imageMaxMb: z.natural().min(0).max(200).default(0),
   pluginsEnabled: z.boolean().default(false),
   mcpEnabled: z.boolean().default(false),

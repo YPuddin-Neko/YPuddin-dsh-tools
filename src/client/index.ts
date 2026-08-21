@@ -44,13 +44,12 @@ export function apply(ctx: Context): void {
   ctx.effect(() => injectStyles(), 'ypuddin-dsh-tools: stylesheet')
   const store = new RemoteAccessStore()
   void store.load()
-  ctx.effect(() => installUiOptimize(store), 'ypuddin-dsh-tools: ui-optimize')
   // The `sessions` client service carries the current conversation id; its
   // list store fires on session switches, so the git bar and workbench follow
   // the user. Read via ctx.get (optional service — absent on builds without it).
   const sessions = ctx.get('sessions') as {
     list?: {
-      getSnapshot(): { current?: string }
+      getSnapshot(): { current?: string; byId?: Record<string, { running?: boolean }> }
       subscribe(cb: () => void): () => void
     }
     manager?: { select?(id: string): void }
@@ -64,6 +63,16 @@ export function apply(ctx: Context): void {
   if (typeof sessions?.refresh === 'function') {
     setArchivedSessionsRefresh(() => { void sessions.refresh?.() })
   }
+  // The 状态栏动态化 tweak ticks while the CURRENT session runs; running bits
+  // arrive as live status pushes on the same list store.
+  const runningSource = {
+    running: (): boolean => {
+      const snap = sessions?.list?.getSnapshot()
+      return snap?.current !== undefined && snap.byId?.[snap.current]?.running === true
+    },
+    subscribe: (callback: () => void) => sessions?.list?.subscribe(callback) ?? (() => undefined),
+  }
+  ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
   const sessionSource: GitSessionSource = {
     get: () => sessions?.list?.getSnapshot().current,
     subscribe: (callback) => sessions?.list?.subscribe(callback) ?? (() => undefined),

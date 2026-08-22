@@ -139,7 +139,13 @@ export function installAgentBrowserTool(
     if (agentTab !== undefined && !live.some(t => t.id === agentTab)) agentTab = undefined
     // Always the agent's OWN tab — never hijack a tab the human is watching in
     // the panel. The panel follows this tab on its own (agent-activity channel).
-    if (agentTab === undefined) agentTab = (await browser.newTab()).id
+    if (agentTab === undefined) {
+      agentTab = (await browser.newTab()).id
+      // Pin it to a normal landscape desktop viewport, independent of the panel's
+      // (possibly narrow sidebar) size — so pages render normally and the PiP /
+      // screenshots aren't a tall thin strip.
+      await browser.setTabViewport(agentTab, 1280, 800)
+    }
     return agentTab
   }
 

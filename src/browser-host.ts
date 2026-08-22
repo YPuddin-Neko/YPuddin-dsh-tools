@@ -161,6 +161,8 @@ export class HeadlessBrowser {
   private readonly attached = new Map<string, string>()
   /** De-headlessed User-Agent (real UA with "HeadlessChrome" → "Chrome"); '' until launch resolves it. */
   private userAgent = ''
+  /** targetId → its own pinned viewport (the agent's tab), overriding the global one. */
+  private readonly tabViewports = new Map<string, { width: number; height: number }>()
   /** targetId → live-stream subscribers (screencast runs while non-empty). */
   private readonly streams = new Map<string, Set<(event: StreamEvent) => void>>()
   /** Global subscribers to agent-driven activity (panel follow + cursor animation). */
@@ -305,6 +307,7 @@ export class HeadlessBrowser {
       const targetId = msg.params?.targetId
       if (targetId !== undefined) {
         this.attached.delete(targetId)
+        this.tabViewports.delete(targetId)
         this.emit(targetId, { kind: 'gone' })
         this.streams.delete(targetId)
         this.casting.delete(targetId)
@@ -372,7 +375,7 @@ export class HeadlessBrowser {
     const { sessionId } = await this.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
     await this.call('Page.enable', {}, sessionId).catch(() => undefined)
     await this.applyUserAgent(sessionId)
-    await this.applyViewport(sessionId)
+    await this.applyViewport(sessionId, targetId)
     this.attached.set(targetId, sessionId)
     return sessionId
   }
@@ -389,11 +392,31 @@ export class HeadlessBrowser {
     await this.call('Emulation.setUserAgentOverride', { userAgent: this.userAgent }, sessionId).catch(() => undefined)
   }
 
-  /** Force one target's rendered viewport to the current panel-driven size. */
-  private async applyViewport(sessionId: string): Promise<void> {
+  /**
+   * Apply a target's rendered viewport. A tab with its own override (the
+   * agent's tab — a fixed landscape desktop size) keeps it regardless of the
+   * panel; every other tab follows the panel-driven global viewport.
+   */
+  private async applyViewport(sessionId: string, targetId?: string): Promise<void> {
+    const vp = (targetId !== undefined ? this.tabViewports.get(targetId) : undefined) ?? this.viewport
     await this.call('Emulation.setDeviceMetricsOverride', {
-      width: this.viewport.width, height: this.viewport.height, deviceScaleFactor: 1, mobile: false,
+      width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: false,
     }, sessionId).catch(() => undefined)
+  }
+
+  /**
+   * Pin one tab to its own viewport, independent of the panel's global one.
+   * The agent's tab uses this so a page renders at a normal landscape desktop
+   * size — not squeezed into the panel's narrow sidebar shape (which would
+   * make the PiP and screenshots a tall thin strip). Applied at once if the
+   * tab is already attached.
+   */
+  async setTabViewport(targetId: string, width: number, height: number): Promise<void> {
+    const w = Math.round(Math.min(MAX_CAST_W, Math.max(320, width)))
+    const h = Math.round(Math.min(MAX_CAST_H, Math.max(360, height)))
+    this.tabViewports.set(targetId, { width: w, height: h })
+    const sessionId = this.attached.get(targetId)
+    if (sessionId !== undefined) await this.applyViewport(sessionId, targetId)
   }
 
   /**
@@ -410,7 +433,7 @@ export class HeadlessBrowser {
     const h = Math.round(Math.min(MAX_CAST_H, Math.max(360, height)))
     if (w === this.viewport.width && h === this.viewport.height) return
     this.viewport = { width: w, height: h }
-    for (const [, sessionId] of this.attached) await this.applyViewport(sessionId)
+    for (const [targetId, sessionId] of this.attached) await this.applyViewport(sessionId, targetId)
   }
 
   // ---------- ops ----------
@@ -433,6 +456,7 @@ export class HeadlessBrowser {
   async closeTab(targetId: string): Promise<void> {
     await this.ensure()
     this.attached.delete(targetId)
+    this.tabViewports.delete(targetId)
     await this.call('Target.closeTarget', { targetId })
   }
 

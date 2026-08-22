@@ -22,7 +22,7 @@ const POS_KEY = 'yp-pip-pos'
 const IDLE_HIDE_MS = 14_000
 
 const PIP_CSS = `
-.yp-pip { position: fixed; z-index: 2147482000; width: 320px; display: none;
+.yp-pip { position: fixed; z-index: 2147482000; width: 340px; display: none;
   background: var(--dsw-alias-bg-layer-1, #1b1b1d); color: var(--dsw-alias-label-secondary, #e6e6e6);
   border: 1px solid var(--dsw-alias-border-l2, #3a3a3d); border-radius: 10px;
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45); overflow: hidden; user-select: none; }
@@ -36,6 +36,8 @@ const PIP_CSS = `
 .yp-pip-btn { flex: 0 0 auto; cursor: pointer; opacity: 0.65; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
 .yp-pip-btn:hover { opacity: 1; background: rgba(127, 127, 127, 0.2); }
 .yp-pip-screen { position: relative; width: 100%; aspect-ratio: 16 / 10; background: #fff; }
+.yp-pip-resize { position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px; cursor: nwse-resize; z-index: 2; opacity: 0.5; }
+.yp-pip-resize::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; }
 .yp-pip-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .yp-pip-cursor { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
   background: rgba(37, 99, 235, 0.9); box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, 0.4);
@@ -106,10 +108,15 @@ class PipWidget {
     this.cursor.className = 'yp-pip-cursor'
     this.screenEl.append(this.img, this.cursor)
 
-    this.root.append(this.bar, this.screenEl)
+    const resize = document.createElement('div')
+    resize.className = 'yp-pip-resize'
+    resize.title = '拖动调整窗口大小'
+
+    this.root.append(this.bar, this.screenEl, resize)
     document.body.append(this.root)
     this.restorePosition()
     this.installDrag()
+    this.installResize(resize)
     this.openAgentStream()
   }
 
@@ -186,6 +193,9 @@ class PipWidget {
       if (shot === undefined) return
       this.frameW = Math.max(1, shot.width)
       this.frameH = Math.max(1, shot.height)
+      // Match the window's picture area to the frame's real shape so the page
+      // fills it edge to edge — no letterbox strips around a mismatched ratio.
+      this.screenEl.style.aspectRatio = `${String(this.frameW)} / ${String(this.frameH)}`
       this.img.src = `data:image/jpeg;base64,${shot.data}`
     })
   }
@@ -245,15 +255,44 @@ class PipWidget {
   }
 
   private restorePosition(): void {
-    let pos: { left: number; top: number } | undefined
+    let saved: { left: number; top: number; width?: number } | undefined
     try {
       const raw = localStorage.getItem(POS_KEY)
-      if (raw !== null) pos = JSON.parse(raw) as { left: number; top: number }
+      if (raw !== null) saved = JSON.parse(raw) as { left: number; top: number; width?: number }
     } catch { /* default corner */ }
-    const left = pos?.left ?? (window.innerWidth - 340)
-    const top = pos?.top ?? (window.innerHeight - 250)
+    if (typeof saved?.width === 'number') {
+      this.root.style.width = `${String(Math.min(720, Math.max(220, saved.width)))}px`
+    }
+    const w = saved?.width ?? 340
+    const left = saved?.left ?? (window.innerWidth - w - 20)
+    const top = saved?.top ?? (window.innerHeight - 250)
     this.root.style.left = `${String(Math.max(0, left))}px`
     this.root.style.top = `${String(Math.max(0, top))}px`
+  }
+
+  private persist(): void {
+    try {
+      const r = this.root.getBoundingClientRect()
+      localStorage.setItem(POS_KEY, JSON.stringify({ left: r.left, top: r.top, width: r.width }))
+    } catch { /* position/size just won't persist */ }
+  }
+
+  /** Drag the corner grip to resize width; height follows the frame's aspect ratio. */
+  private installResize(handle: HTMLElement): void {
+    let start: { x: number; width: number } | undefined
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      start = { x: e.clientX, width: this.root.getBoundingClientRect().width }
+      handle.setPointerCapture(e.pointerId)
+    })
+    handle.addEventListener('pointermove', (e) => {
+      if (start === undefined) return
+      const width = Math.min(720, Math.max(220, start.width + (e.clientX - start.x)))
+      this.root.style.width = `${String(Math.round(width))}px`
+    })
+    const end = (): void => { if (start !== undefined) { start = undefined; this.persist() } }
+    handle.addEventListener('pointerup', end)
+    handle.addEventListener('pointercancel', end)
   }
 
   private installDrag(): void {
@@ -274,10 +313,7 @@ class PipWidget {
     const end = (): void => {
       if (start === undefined) return
       start = undefined
-      try {
-        const r = this.root.getBoundingClientRect()
-        localStorage.setItem(POS_KEY, JSON.stringify({ left: r.left, top: r.top }))
-      } catch { /* position just won't persist */ }
+      this.persist()
     }
     this.bar.addEventListener('pointerup', end)
     this.bar.addEventListener('pointercancel', end)

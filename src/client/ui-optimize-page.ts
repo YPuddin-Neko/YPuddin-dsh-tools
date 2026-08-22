@@ -57,7 +57,7 @@ export function UiOptimizePage(props: Props) {
   const save = async (): Promise<void> => {
     const mb = Number(draft)
     if (!Number.isInteger(mb) || mb < 0 || mb > 200) {
-      setNotice({ kind: 'error', text: '请输入 0–200 之间的整数(MB);0 表示恢复 DSH 默认 3.5MB。' })
+      setNotice({ kind: 'error', text: '请输入 0–200 之间的整数(MB);0 表示恢复 DSH 默认上限。' })
       return
     }
     const failure = await props.store.save({ imageMaxMb: mb })
@@ -66,7 +66,7 @@ export function UiOptimizePage(props: Props) {
       return
     }
     setDirty(false)
-    setNotice({ kind: 'ok', text: mb === 0 ? '已恢复默认(3.5MB),重启 DSH 后生效。' : `已保存(单张上限 ${String(mb)}MB),重启 DSH 后生效。` })
+    setNotice({ kind: 'ok', text: mb === 0 ? '已恢复 DSH 默认上限,重启 DSH 后生效。' : `已保存(单张上限 ${String(mb)}MB),重启 DSH 后生效。` })
   }
 
   if (snapshot.status === 'loading') {
@@ -105,7 +105,7 @@ export function UiOptimizePage(props: Props) {
           onChange: (event: { currentTarget: { value: string } }) => { setDirty(true); setDraft(event.currentTarget.value) },
         }),
         h('p', { className: 'yp-hint' },
-          'DSH 默认单张图片上限 3.5MB。填入更大的 MB 值即可解锁(同时放宽像素/尺寸/单条消息聚合上限,避免高分辨率图被卡);填 0 恢复默认。上限 200MB。')),
+          'DSH 默认单张图片上限:旧版 3.5MB;0.1.1 起 20MB 且入库时会压缩到 2048px/4MB。填入 MB 值即可解锁(同时放宽像素/尺寸/聚合上限,并保留原图不被压缩);填 0 恢复默认。上限 200MB。')),
     ),
     h('div', { className: 'yp-footer' },
       h('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },

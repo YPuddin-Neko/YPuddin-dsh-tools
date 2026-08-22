@@ -125,10 +125,16 @@ async function applyImageLimit(mb: number): Promise<void> {
         maxImageBytes: bytes,
         // Relax the caps a large image would otherwise trip after the byte cap
         // is raised (a high-resolution photo can be within bytes yet over the
-        // 2000px dimension / 40M pixel / 100MB aggregate defaults).
+        // stock dimension/pixel/aggregate defaults).
         maxImageDimension: 60_000,
         maxImagePixels: 500_000_000,
         maxMessageImageBytes: Math.max(100 * 1024 * 1024, bytes * 4),
+        // dsh ≥ 0.1.1 normalizes admitted images down to 2048px/4MiB before
+        // storage; lift those caps too so the raised limit reaches the model
+        // instead of being re-compressed. rc.8 schemastery passes unknown
+        // config keys through untouched, so this row stays valid there.
+        normalizedImageMaxDimension: 60_000,
+        normalizedImageMaxBytes: bytes,
       },
     }))
     changed = true

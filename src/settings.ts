@@ -24,7 +24,7 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optChatNav: boolean
   /** 原生功能优化子项:状态栏动态化(智能体运行时在统计行实时显示运行状态与已用秒数);随总开关生效。 */
   optStatsLive: boolean
-  /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH's 3.5MB default). Patches attachment-local; needs a restart. */
+  /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH defaults: 3.5MB ≤ rc.8, 20MiB + 2048px/4MiB normalization ≥ 0.1.1). Patches attachment-local incl. normalization caps; needs a restart. */
   imageMaxMb: number
   /** 插件管理: enable/disable profile plugins + install/remove packages via the plugins route; off by default. */
   pluginsEnabled: boolean

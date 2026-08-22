@@ -46,9 +46,13 @@ export function detectBrowsers(): DetectedBrowser[] {
   return CANDIDATES.filter(candidate => existsSync(candidate.path))
 }
 
-/** Headless viewport; the panel scales the jpeg to its own width. */
+/** Headless viewport default. Width stays a normal desktop 1280 so sites serve
+ *  their desktop layout; height tracks the panel's aspect ratio (set live via
+ *  setViewport) so the jpeg fills the tall narrow panel with no letterbox. */
 const VIEW_W = 1280
 const VIEW_H = 800
+/** Screencast frame-size ceiling — the live viewport height varies under it. */
+const MAX_CAST_H = 4000
 /** One CDP call's ceiling — a hung browser must not wedge the route. */
 const CALL_TIMEOUT_MS = 15_000
 /** Launch ceiling (cold start + profile migration can be slow once). */
@@ -114,6 +118,8 @@ export class HeadlessBrowser {
   /** Targets whose screencast is on, plus any pending grace-stop timers. */
   private readonly casting = new Set<string>()
   private readonly stopTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Live viewport applied to every target (panel-driven, so no letterbox). */
+  private viewport = { width: VIEW_W, height: VIEW_H }
 
   constructor(private readonly executable: () => string) {}
 
@@ -302,8 +308,32 @@ export class HeadlessBrowser {
     if (cached !== undefined) return cached
     const { sessionId } = await this.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
     await this.call('Page.enable', {}, sessionId).catch(() => undefined)
+    await this.applyViewport(sessionId)
     this.attached.set(targetId, sessionId)
     return sessionId
+  }
+
+  /** Force one target's rendered viewport to the current panel-driven size. */
+  private async applyViewport(sessionId: string): Promise<void> {
+    await this.call('Emulation.setDeviceMetricsOverride', {
+      width: this.viewport.width, height: this.viewport.height, deviceScaleFactor: 1, mobile: false,
+    }, sessionId).catch(() => undefined)
+  }
+
+  /**
+   * Set the rendered viewport from the panel's own box. Width is pinned to a
+   * desktop 1280 (sites keep their desktop layout); the panel sends the height
+   * that makes the frame's aspect ratio match the panel, so `width:100%` fills
+   * it exactly with no dead band. Applied to every open target at once; the
+   * running screencast picks up the new frame size without a restart (its
+   * ceiling is MAX_CAST_H). Cheap and idempotent — safe to call on resize.
+   */
+  async setViewport(_width: number, height: number): Promise<void> {
+    await this.ensure()
+    const h = Math.round(Math.min(MAX_CAST_H, Math.max(360, height)))
+    if (h === this.viewport.height) return
+    this.viewport = { width: VIEW_W, height: h }
+    for (const [, sessionId] of this.attached) await this.applyViewport(sessionId)
   }
 
   // ---------- ops ----------
@@ -458,7 +488,7 @@ export class HeadlessBrowser {
       this.casting.add(targetId)
       try {
         await this.call('Page.startScreencast', {
-          format: 'jpeg', quality: 55, maxWidth: VIEW_W, maxHeight: VIEW_H, everyNthFrame: 1,
+          format: 'jpeg', quality: 55, maxWidth: VIEW_W, maxHeight: MAX_CAST_H, everyNthFrame: 1,
         }, sessionId)
       } catch (err) {
         this.casting.delete(targetId)

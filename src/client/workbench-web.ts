@@ -319,6 +319,28 @@ export function buildWebPanel(): WebPanel {
     screen.focus()
   }
 
+  // ---------- viewport sizing ----------
+
+  // Tell the host to render at THIS panel's aspect ratio: width pinned to a
+  // desktop 1280, height = 1280 × (panelH / panelW). The screencast frame then
+  // has the panel's shape, so `width:100%` fills it top-to-bottom — no dead
+  // band, no letterbox. Debounced; skipped when the shape hasn't moved.
+  let lastVpHeight = 0
+  const pushViewport = (): void => {
+    const w = screen.clientWidth
+    const h = screen.clientHeight
+    if (w < 50 || h < 50) return
+    const vpHeight = Math.round(1280 * h / w)
+    if (vpHeight === lastVpHeight) return
+    lastVpHeight = vpHeight
+    void bop('viewport', { width: 1280, height: vpHeight }).catch(() => undefined)
+  }
+  let vpTimer: ReturnType<typeof setTimeout> | undefined
+  const resizeObs = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+    if (vpTimer !== undefined) clearTimeout(vpTimer)
+    vpTimer = setTimeout(pushViewport, 200)
+  })
+
   // ---------- input forwarding ----------
 
   /** Map a pointer event on the displayed image to CSS-viewport coordinates. */
@@ -493,17 +515,26 @@ export function buildWebPanel(): WebPanel {
       visible = on
       syncWatchdog()
       if (on) {
-        void syncTabs().then(() => { syncStream() }).catch((err: unknown) => {
-          showError(err instanceof Error ? err.message : String(err))
+        resizeObs?.observe(screen)
+        // Match the viewport to the panel BEFORE streaming, so the first frame
+        // already has the right shape (rAF lets the just-shown panel lay out).
+        requestAnimationFrame(() => {
+          pushViewport()
+          void syncTabs().then(() => { syncStream() }).catch((err: unknown) => {
+            showError(err instanceof Error ? err.message : String(err))
+          })
         })
       } else {
+        resizeObs?.disconnect()
         syncStream()
       }
     },
     dispose: () => {
       disposed = true
+      resizeObs?.disconnect()
       syncStream()
       syncWatchdog()
+      if (vpTimer !== undefined) clearTimeout(vpTimer)
       if (wheelTimer !== undefined) clearTimeout(wheelTimer)
       if (typeTimer !== undefined) clearTimeout(typeTimer)
       el.remove()

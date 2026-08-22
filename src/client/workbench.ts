@@ -677,7 +677,9 @@ body[data-yp-wb-dragging] { transition: none; }
 .yp-wb-webtab-add:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.1)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-webbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.12)); flex: none; }
 .yp-wb-webbar .yp-wb-input { flex: 1; }
-.yp-wb-webscreen { flex: 1; min-height: 0; position: relative; overflow: auto; background: var(--dsw-alias-bg-layer-2, #f2f3f5); outline: none; }
+/* White ground (matches most pages) so any sub-frame sliver never flashes the
+   panel's dark layer; the viewport is aspect-matched, so normally no sliver. */
+.yp-wb-webscreen { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #fff; outline: none; }
 .yp-wb-webscreen:focus-visible { box-shadow: inset 0 0 0 2px var(--dsw-alias-button-primary-fill, #3b6ad4); }
 /* Width fills the pane, height follows the frame's aspect — the element box
    then EQUALS the image content box, so pointer→viewport mapping is exact

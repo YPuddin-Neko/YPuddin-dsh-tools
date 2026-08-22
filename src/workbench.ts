@@ -1024,6 +1024,10 @@ async function handleBrowserOp(browser: HeadlessBrowser, body: Record<string, un
     browser.restart()
     return { ok: true }
   }
+  if (cmd === 'viewport') {
+    await browser.setViewport(num('width'), num('height'))
+    return { ok: true }
+  }
   if (cmd === 'tabs') return { tabs: await browser.tabs() }
   if (cmd === 'new') {
     const url = typeof body.url === 'string' ? body.url : undefined

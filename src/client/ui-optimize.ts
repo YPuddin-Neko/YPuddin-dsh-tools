@@ -14,9 +14,9 @@
  *    this ticks the figures live: LLM time = the settled projection baseline
  *    plus the running stopwatch; output tokens and tok/s are the baseline
  *    plus a CJK-aware estimate of the streamed text (marked `≈`), measured
- *    from the conversation container's mutations. A pulsing 「运行中 Xs」chip
- *    marks the run. On settle the chip vanishes and DSH's own re-render
- *    restores every figure to the exact truth — the estimates self-heal.
+ *    from the conversation container's mutations. On settle, DSH's own
+ *    re-render restores every figure to the exact truth — the estimates
+ *    self-heal.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/ui-optimize
  */
@@ -28,8 +28,6 @@ const STYLE_TAG_ID = 'ypuddin-ui-optimize-style'
 
 /** Class this feature stamps on the stats line so the overrides can target it. */
 const STATS_MARK = 'yp-statsopt'
-/** The live stopwatch chip's class (one instance, appended to the stats line). */
-const LIVE_MARK = 'yp-statslive'
 
 /**
  * Widen the marked stats line (`optStatsWide` only): drop the content-column
@@ -43,20 +41,6 @@ const WIDEN_CSS = `
   padding-left: 16px !important;
   padding-right: 16px !important;
 }
-`
-
-/** The live chip: DSH-sep lookalike divider, pulsing dot, ticking seconds. */
-const LIVE_CSS = `
-.${LIVE_MARK} { white-space: nowrap; margin-left: 4px; }
-.${LIVE_MARK}::before { content: '|'; opacity: .35; margin-right: 8px; }
-.${LIVE_MARK}-dot {
-  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--dsw-alias-button-primary-fill, #3b6ad4);
-  margin-right: 5px; vertical-align: 0;
-  animation: ${LIVE_MARK}-pulse 1.2s ease-in-out infinite;
-}
-@keyframes ${LIVE_MARK}-pulse { 0%, 100% { opacity: .3 } 50% { opacity: 1 } }
-@media (prefers-reduced-motion: reduce) { .${LIVE_MARK}-dot { animation: none } }
 `
 
 /** The stats line always leads with the turn/step count: "N 轮 · N 步" (zh) or "N turns · N steps" (en). */
@@ -76,13 +60,6 @@ function isStatsLine(el: Element): boolean {
   }
   const text = el.textContent ?? ''
   return text.includes('|') && STATS_LEAD.test(text)
-}
-
-/** Compact seconds label for the stopwatch: 45s under a minute, 2m42s beyond. */
-function elapsedLabel(startedAt: number): string {
-  const s = Math.max(0, Math.round((Date.now() - startedAt) / 1000))
-  if (s < 60) return `${String(s)}s`
-  return `${String(Math.floor(s / 60))}m${String(s % 60)}s`
 }
 
 /** DSH's own duration format (StatsLine.formatDuration): 45.2s under a minute, 2m42s beyond. */
@@ -178,7 +155,6 @@ async function fetchBaseline(sessionId: string): Promise<RunBaseline | undefined
  */
 export function installUiOptimize(store: RemoteAccessStore, running?: RunningSource): () => void {
   let widenStyle: HTMLStyleElement | undefined
-  let liveStyle: HTMLStyleElement | undefined
   let observer: MutationObserver | undefined
   let chatNavDispose: (() => void) | undefined
   let scheduled = false
@@ -230,7 +206,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const extraMs = Math.max(0, Date.now() - runStartedAt)
     const estOut = estimateTokens(streamed.cjk, streamed.other)
     for (const span of line.querySelectorAll<HTMLElement>(':scope > span')) {
-      if (span.classList.contains(LIVE_MARK) || span.textContent === null) continue
+      if (span.textContent === null) continue
       const text = span.textContent
       const remember = (): void => { if (span.dataset.ypOrig === undefined) span.dataset.ypOrig = text }
       if (/^\s*LLM\s/.test(text)) {
@@ -267,37 +243,23 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   }
 
   /**
-   * Ensure the ticking chip sits at the end of the stats line and refresh the
-   * live figures. React re-renders drop the chip (the line's children are
-   * DSH's); the mutation observer lands right back here. During a session's
-   * very first step no stats line exists yet — everything attaches at the
-   * first mutation after the line appears, mid-run.
+   * Refresh the live figures (LLM time / ≈tokens / ≈tok-s) in place while a run
+   * streams. React re-renders replace the line's spans (they are DSH's); the
+   * mutation observer lands right back here. During a session's very first step
+   * no stats line exists yet — this attaches at the first mutation after it
+   * appears, mid-run.
    */
-  const syncChip = (): void => {
+  const refreshLive = (): void => {
     const line = document.querySelector(`.${STATS_MARK}`)
     if (line === null) return
-    let chip = line.querySelector(`.${LIVE_MARK}`)
-    if (chip === null) {
-      chip = document.createElement('span')
-      chip.className = LIVE_MARK
-      const dot = document.createElement('span')
-      dot.className = `${LIVE_MARK}-dot`
-      chip.append(dot, document.createTextNode(''))
-      line.appendChild(chip)
-    }
-    if (chip.lastChild !== null) chip.lastChild.textContent = `运行中 ${elapsedLabel(runStartedAt)}`
     measureStream()
     syncFigures(line)
-  }
-
-  const removeChip = (): void => {
-    for (const el of document.querySelectorAll(`.${LIVE_MARK}`)) el.remove()
   }
 
   const scan = (): void => {
     scheduled = false
     markStatsLine()
-    if (liveTimer !== undefined) syncChip()
+    if (liveTimer !== undefined) refreshLive()
   }
   const schedule = (): void => {
     if (scheduled) return
@@ -323,7 +285,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
 
   // Each tweak owns its style tag — sharing one would leak the widen rules
   // into a live-only configuration (both target the same locator mark).
-  const syncStyleTag = (widen: boolean, live: boolean): void => {
+  const syncStyleTag = (widen: boolean): void => {
     if (widen && widenStyle === undefined) {
       widenStyle = document.createElement('style')
       widenStyle.id = STYLE_TAG_ID
@@ -333,15 +295,6 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
       widenStyle.remove()
       widenStyle = undefined
     }
-    if (live && liveStyle === undefined) {
-      liveStyle = document.createElement('style')
-      liveStyle.id = `${STYLE_TAG_ID}-live`
-      liveStyle.textContent = LIVE_CSS
-      document.head.appendChild(liveStyle)
-    } else if (!live && liveStyle !== undefined) {
-      liveStyle.remove()
-      liveStyle = undefined
-    }
   }
 
   const stopTicker = (): void => {
@@ -349,7 +302,6 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     liveTimer = undefined
     baseline = undefined
     baseCounts = undefined
-    removeChip()
     restoreFigures()
   }
 
@@ -372,8 +324,8 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
           if (token === runToken && liveTimer !== undefined) baseline = value
         })
       }
-      liveTimer = setInterval(() => { syncChip() }, 1000)
-      syncChip()
+      liveTimer = setInterval(() => { refreshLive() }, 1000)
+      refreshLive()
     } else if (!isRunning && liveTimer !== undefined) {
       stopTicker()
     }
@@ -385,7 +337,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const master = value?.uiOptimize === true
     const widen = master && value?.optStatsWide !== false
     const live = master && value?.optStatsLive !== false
-    syncStyleTag(widen, live)
+    syncStyleTag(widen)
     if (widen || live) enableScanner()
     else disableScanner()
     syncTicker(live)
@@ -404,7 +356,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     unsubscribeRunning()
     stopTicker()
     disableScanner()
-    syncStyleTag(false, false)
+    syncStyleTag(false)
     chatNavDispose?.()
     chatNavDispose = undefined
   }

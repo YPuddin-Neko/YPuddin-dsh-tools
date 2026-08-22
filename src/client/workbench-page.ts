@@ -11,6 +11,7 @@ import { createElement as h, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useStore, RemoteAccessStore } from './store.ts'
 import type { Props } from './store.ts'
+import { Toggle } from './ui.ts'
 import { WB_WIDTH_RESET_EVENT } from './workbench.ts'
 
 /** Change handler shape for the plain inputs below. */
@@ -73,6 +74,30 @@ function BrowserPickerRow(props: { store: RemoteAccessStore; onError: (message: 
 }
 
 /** The terminal-font slider: local value while dragging, saved on release. */
+/**
+ * The agent-browser-tool switch: registers/unregisters the model-facing
+ * `browser` tool (still gated under the workbench feature). An old host that
+ * predates the field behaves as "on".
+ */
+function AgentToolRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
+  const snapshot = useStore(props.store)
+  const checked = snapshot.value?.agentBrowserEnabled !== false
+  const [saving, setSaving] = useState(false)
+  const flip = async (next: boolean): Promise<void> => {
+    setSaving(true)
+    try {
+      const failure = await props.store.save({ agentBrowserEnabled: next })
+      if (failure !== undefined) props.onError(failure)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return h('div', { style: ROW },
+    h('span', { style: NAME }, '浏览器工具'),
+    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '允许 AI 模型调用浏览器'),
+    h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
+}
+
 function FontSizeRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
   const snapshot = useStore(props.store)
   const saved = snapshot.value?.workbenchTermFontSize
@@ -106,6 +131,8 @@ export function WorkbenchPage(props: Props): ReactNode {
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, `保存失败:${err}`) : null,
     h(BrowserPickerRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, '浏览器标签页在主机上以这个程序无头运行,画面回传到面板,可点击/滚动/输入。切换后下次打开生效。'),
+    h(AgentToolRow, { store: props.store, onError: setErr }),
+    h('p', { style: HINT }, '开启后 AI 模型可调用 browser 工具:自动打开网页、点击、输入、截图看 UI(在上面选的浏览器里运行,你能在「浏览器」分页实时看它操作)。关闭则只保留面板供你手动浏览。'),
     h(FontSizeRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, '对已打开的终端即时生效。'),
     h('div', { style: { ...ROW, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },

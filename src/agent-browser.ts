@@ -179,8 +179,9 @@ export function installAgentBrowserTool(
     },
     timeoutMs: 60_000,
     async execute(args, _exec) {
-      if (scope.get().workbenchEnabled !== true) {
-        throw new Error('工作台功能未启用,浏览器工具不可用(在「工作台设置」开启后重试)。')
+      const gate = scope.get()
+      if (gate.workbenchEnabled !== true || gate.agentBrowserEnabled === false) {
+        throw new Error('浏览器工具未启用(在「工作台设置 → 浏览器工具」开关开启后重试)。')
       }
       const tab = await ensureTab()
       let note = ''
@@ -279,7 +280,9 @@ export function installAgentBrowserTool(
     toolCtx.effect(() => {
       let off: (() => void) | undefined
       const sync = (): void => {
-        const want = scope.get().workbenchEnabled === true
+        const s = scope.get()
+        // Gated under the workbench feature AND its own switch (default on).
+        const want = s.workbenchEnabled === true && s.agentBrowserEnabled !== false
         if (want && off === undefined) off = toolCtx.tools.register(definition)
         else if (!want && off !== undefined) { off(); off = undefined }
       }

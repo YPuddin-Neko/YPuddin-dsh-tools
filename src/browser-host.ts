@@ -125,6 +125,8 @@ export class HeadlessBrowser {
   private readonly pending = new Map<number, Pending>()
   /** targetId → attached (flat) sessionId. */
   private readonly attached = new Map<string, string>()
+  /** De-headlessed User-Agent (real UA with "HeadlessChrome" → "Chrome"); '' until launch resolves it. */
+  private userAgent = ''
   /** targetId → live-stream subscribers (screencast runs while non-empty). */
   private readonly streams = new Map<string, Set<(event: StreamEvent) => void>>()
   /** Targets whose screencast is on, plus any pending grace-stop timers. */
@@ -177,6 +179,12 @@ export class HeadlessBrowser {
       '--mute-audio',
       '--disable-background-networking',
       '--disable-sync',
+      // Hide the automation tell: without this, --headless=new sets
+      // navigator.webdriver=true (verified), which every anti-bot flags on
+      // sight. This drops it (and removes the automation infobar). Paired
+      // with the User-Agent override below (strips "HeadlessChrome"), it
+      // clears the two signals that trivially trip "suspicious access".
+      '--disable-blink-features=AutomationControlled',
     ], { stdio: ['ignore', 'ignore', 'pipe'] })
     this.proc = proc
     const wsUrl = await new Promise<string>((resolve, reject) => {
@@ -199,6 +207,13 @@ export class HeadlessBrowser {
     this.ws = ws
     // Target discovery feeds the live streams (url/title changes, closures).
     await this.call('Target.setDiscoverTargets', { discover: true }).catch(() => undefined)
+    // Derive the de-headlessed UA from the real one — strips "HeadlessChrome"
+    // while keeping the exact version/OS tokens (hand-built UA strings drift
+    // out of date and mismatch the browser). Applied per session in session().
+    const version = await this.call<{ userAgent?: string }>('Browser.getVersion').catch((): { userAgent?: string } => ({}))
+    if (typeof version.userAgent === 'string' && version.userAgent.length > 0) {
+      this.userAgent = version.userAgent.replace('HeadlessChrome', 'Chrome')
+    }
     // The boot tab Chrome opens on its own would show up as a stray row;
     // close every pre-existing page target so the panel starts clean.
     const { targetInfos } = await this.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets')
@@ -320,9 +335,22 @@ export class HeadlessBrowser {
     if (cached !== undefined) return cached
     const { sessionId } = await this.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
     await this.call('Page.enable', {}, sessionId).catch(() => undefined)
+    await this.applyUserAgent(sessionId)
     await this.applyViewport(sessionId)
     this.attached.set(targetId, sessionId)
     return sessionId
+  }
+
+  /**
+   * Apply the de-headlessed User-Agent to one session. Set before the target
+   * navigates (session() runs ahead of the navigate op), so the very first
+   * document request already carries the clean UA. Chrome regenerates the
+   * Client-Hints metadata (Sec-CH-UA / navigator.userAgentData) from this
+   * string, so the "HeadlessChrome" brand drops from those too.
+   */
+  private async applyUserAgent(sessionId: string): Promise<void> {
+    if (this.userAgent === '') return
+    await this.call('Emulation.setUserAgentOverride', { userAgent: this.userAgent }, sessionId).catch(() => undefined)
   }
 
   /** Force one target's rendered viewport to the current panel-driven size. */

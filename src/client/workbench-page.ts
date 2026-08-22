@@ -98,6 +98,26 @@ function AgentToolRow(props: { store: RemoteAccessStore; onError: (message: stri
     h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
 }
 
+/** The picture-in-picture switch: auto-pop a floating watch window while the agent browses. */
+function PipRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
+  const snapshot = useStore(props.store)
+  const checked = snapshot.value?.agentBrowserPip !== false
+  const [saving, setSaving] = useState(false)
+  const flip = async (next: boolean): Promise<void> => {
+    setSaving(true)
+    try {
+      const failure = await props.store.save({ agentBrowserPip: next })
+      if (failure !== undefined) props.onError(failure)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return h('div', { style: ROW },
+    h('span', { style: NAME }, '画中画'),
+    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, 'AI 操作浏览器时弹出悬浮小窗'),
+    h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
+}
+
 function FontSizeRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
   const snapshot = useStore(props.store)
   const saved = snapshot.value?.workbenchTermFontSize
@@ -133,6 +153,8 @@ export function WorkbenchPage(props: Props): ReactNode {
     h('p', { style: HINT }, '浏览器标签页在主机上以这个程序无头运行,画面回传到面板,可点击/滚动/输入。切换后下次打开生效。'),
     h(AgentToolRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, '开启后 AI 模型可调用 browser 工具:自动打开网页、点击、输入、截图看 UI(在上面选的浏览器里运行,你能在「浏览器」分页实时看它操作)。关闭则只保留面板供你手动浏览。'),
+    h(PipRow, { store: props.store, onError: setErr }),
+    h('p', { style: HINT }, 'AI 调用浏览器时,自动弹出一个悬浮小窗实时显示它的操作画面和指针,不用手动打开工作台面板;可拖动、可关闭,空闲十几秒后自动隐藏。'),
     h(FontSizeRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, '对已打开的终端即时生效。'),
     h('div', { style: { ...ROW, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },

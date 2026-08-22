@@ -27,7 +27,7 @@ export type ToolsSettings = {
   optStatsWide: boolean; optChatNav: boolean; optStatsLive: boolean
   pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean
   archivedEnabled: boolean; workbenchEnabled: boolean; petEnabled: boolean
-  workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number; browserExecutable: string; agentBrowserEnabled: boolean
+  workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number; browserExecutable: string; agentBrowserEnabled: boolean; agentBrowserPip: boolean
   petSize: number; petOpacity: number; petShowBadge: boolean; petGaze: boolean; petBlink: boolean; petWag: boolean
 }
 /** One user-configured pi-ai model as the vision page lists it. */

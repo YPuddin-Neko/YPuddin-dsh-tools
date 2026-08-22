@@ -1,0 +1,319 @@
+/**
+ * Agent browser picture-in-picture: a small always-on floating window that
+ * pops up on its own whenever the model drives the headless browser, so you
+ * can watch what it's doing (live screencast + its cursor) without opening the
+ * workbench panel. Pure DOM, draggable, auto-hides when the agent goes idle.
+ *
+ * It listens on the global agent-activity channel (`op=agentStream`) to learn
+ * which tab the model is operating, then streams that tab's frames
+ * (`op=browserStream`) exactly like the panel — both can watch at once, the
+ * host fans one screencast out to every subscriber. Cursor coordinates ride
+ * the agent events (click/type), mapped onto the letterboxed image.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/client/agent-pip
+ */
+
+import type { RemoteAccessStore } from './store.ts'
+
+const WORKBENCH_ROUTE = '/ypuddin/workbench'
+const STYLE_ID = 'yp-pip-styles'
+const POS_KEY = 'yp-pip-pos'
+/** Hide the window this long after the agent's last browser action. */
+const IDLE_HIDE_MS = 14_000
+
+const PIP_CSS = `
+.yp-pip { position: fixed; z-index: 2147482000; width: 320px; display: none;
+  background: var(--dsw-alias-bg-layer-1, #1b1b1d); color: var(--dsw-alias-label-secondary, #e6e6e6);
+  border: 1px solid var(--dsw-alias-border-l2, #3a3a3d); border-radius: 10px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45); overflow: hidden; user-select: none; }
+.yp-pip[data-show="1"] { display: block; }
+.yp-pip-bar { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px;
+  cursor: move; font-size: 12px; background: var(--dsw-alias-bg-layer-2, #2a2a2c); }
+.yp-pip-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
+.yp-pip-dot[data-live="1"] { animation: yp-pip-pulse 1.6s infinite; }
+@keyframes yp-pip-pulse { 0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.5); } 70% { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); } 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); } }
+.yp-pip-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yp-pip-btn { flex: 0 0 auto; cursor: pointer; opacity: 0.65; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
+.yp-pip-btn:hover { opacity: 1; background: rgba(127, 127, 127, 0.2); }
+.yp-pip-screen { position: relative; width: 100%; aspect-ratio: 16 / 10; background: #fff; }
+.yp-pip-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.yp-pip-cursor { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: rgba(37, 99, 235, 0.9); box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, 0.4);
+  pointer-events: none; display: none; transition: left 0.15s ease, top 0.15s ease; }
+.yp-pip-cursor::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid rgba(37, 99, 235, 0.6); opacity: 0; }
+.yp-pip-cursor-click::after { animation: yp-pip-ripple 0.5s ease-out; }
+@keyframes yp-pip-ripple { 0% { transform: scale(0.4); opacity: 0.9; } 100% { transform: scale(2.4); opacity: 0; } }
+`
+
+function ensurePipStyles(): () => void {
+  let node = document.getElementById(STYLE_ID)
+  if (node === null) {
+    node = document.createElement('style')
+    node.id = STYLE_ID
+    node.textContent = PIP_CSS
+    document.head.append(node)
+  }
+  const owned = node
+  return () => { owned.remove() }
+}
+
+/** The floating watch window. One instance while the feature gate is on. */
+class PipWidget {
+  private readonly root: HTMLElement
+  private readonly bar: HTMLElement
+  private readonly dot: HTMLElement
+  private readonly titleEl: HTMLElement
+  private readonly screenEl: HTMLElement
+  private readonly img: HTMLImageElement
+  private readonly cursor: HTMLElement
+  private agentStream: EventSource | undefined
+  private tabStream: EventSource | undefined
+  private streamTabId = ''
+  private frameW = 1280
+  private frameH = 800
+  private idleTimer: ReturnType<typeof setInterval> | undefined
+  private lastActivityAt = 0
+  private lastFrameAt = 0
+  private cursorTimer: ReturnType<typeof setTimeout> | undefined
+  private shotScheduled = false
+  private pendingShot: { data: string; width: number; height: number } | undefined
+  private dismissed = false
+  private disposed = false
+
+  constructor() {
+    this.root = document.createElement('div')
+    this.root.className = 'yp-pip'
+    this.bar = document.createElement('div')
+    this.bar.className = 'yp-pip-bar'
+    this.dot = document.createElement('span')
+    this.dot.className = 'yp-pip-dot'
+    this.titleEl = document.createElement('span')
+    this.titleEl.className = 'yp-pip-title'
+    this.titleEl.textContent = 'AI 浏览器'
+    const close = document.createElement('span')
+    close.className = 'yp-pip-btn'
+    close.textContent = '×'
+    close.title = '关闭(下次 AI 操作浏览器时会再出现)'
+    close.addEventListener('click', () => { this.dismissed = true; this.hide() })
+    this.bar.append(this.dot, this.titleEl, close)
+
+    this.screenEl = document.createElement('div')
+    this.screenEl.className = 'yp-pip-screen'
+    this.img = document.createElement('img')
+    this.img.className = 'yp-pip-shot'
+    this.img.draggable = false
+    this.cursor = document.createElement('div')
+    this.cursor.className = 'yp-pip-cursor'
+    this.screenEl.append(this.img, this.cursor)
+
+    this.root.append(this.bar, this.screenEl)
+    document.body.append(this.root)
+    this.restorePosition()
+    this.installDrag()
+    this.openAgentStream()
+  }
+
+  /** Subscribe to the global agent channel — the trigger for showing the window. */
+  private openAgentStream(): void {
+    const es = new EventSource(`${WORKBENCH_ROUTE}?op=agentStream`)
+    this.agentStream = es
+    es.addEventListener('agent', (event) => {
+      if (this.agentStream !== es || this.disposed) return
+      const ev = JSON.parse((event as MessageEvent).data as string) as { tabId: string; action: string; x?: number; y?: number }
+      this.onAgentActivity(ev)
+    })
+  }
+
+  private onAgentActivity(ev: { tabId: string; action: string; x?: number; y?: number }): void {
+    this.lastActivityAt = Date.now()
+    this.dismissed = false
+    this.show()
+    if (ev.tabId !== this.streamTabId) this.watchTab(ev.tabId)
+    if (typeof ev.x === 'number' && typeof ev.y === 'number') {
+      const x = ev.x; const y = ev.y
+      requestAnimationFrame(() => { this.showCursor(x, y) })
+    }
+  }
+
+  /** (Re)subscribe the tab-frame stream to the tab the agent is now driving. */
+  private watchTab(tabId: string): void {
+    this.tabStream?.close()
+    this.streamTabId = tabId
+    const es = new EventSource(`${WORKBENCH_ROUTE}?op=browserStream&id=${encodeURIComponent(tabId)}`)
+    this.tabStream = es
+    es.addEventListener('frame', (event) => {
+      if (this.tabStream !== es) return
+      const body = JSON.parse((event as MessageEvent).data as string) as { data: string; width: number; height: number }
+      this.applyShot(body.data, body.width, body.height)
+    })
+    es.addEventListener('nav', (event) => {
+      if (this.tabStream !== es) return
+      const body = JSON.parse((event as MessageEvent).data as string) as { title: string; url: string }
+      this.titleEl.textContent = body.title.length > 0 ? body.title : (body.url || 'AI 浏览器')
+    })
+    es.addEventListener('gone', () => { if (this.tabStream === es) { es.close(); this.tabStream = undefined; this.streamTabId = '' } })
+    // A screencast pushes a frame only on a visual change, so subscribing to an
+    // already-still page yields nothing — pull one keyframe by hand so the
+    // window is never blank (mirrors the panel's watchdog).
+    void this.pullFrame(tabId)
+  }
+
+  /** Fetch one keyframe on demand (initial paint + watchdog self-heal). */
+  private async pullFrame(tabId: string): Promise<void> {
+    try {
+      const res = await fetch(WORKBENCH_ROUTE, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ op: 'browser', sessionId: '-', cmd: 'frame', id: tabId }),
+      })
+      if (!res.ok) return
+      const body = await res.json() as { data?: string; width?: number; height?: number }
+      if (typeof body.data === 'string' && this.streamTabId === tabId) {
+        this.applyShot(body.data, body.width ?? 1280, body.height ?? 800)
+      }
+    } catch { /* keyframe is best-effort */ }
+  }
+
+  private applyShot(data: string, width: number, height: number): void {
+    this.lastFrameAt = Date.now()
+    this.pendingShot = { data, width, height }
+    if (this.shotScheduled) return
+    this.shotScheduled = true
+    requestAnimationFrame(() => {
+      this.shotScheduled = false
+      const shot = this.pendingShot
+      this.pendingShot = undefined
+      if (shot === undefined) return
+      this.frameW = Math.max(1, shot.width)
+      this.frameH = Math.max(1, shot.height)
+      this.img.src = `data:image/jpeg;base64,${shot.data}`
+    })
+  }
+
+  /** Contain-fitted display rect of the frame inside the img box (for cursor mapping). */
+  private contentBox(): { left: number; top: number; w: number; h: number } | undefined {
+    const rect = this.img.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return undefined
+    const frameAspect = this.frameW / this.frameH
+    const boxAspect = rect.width / rect.height
+    let dispW = rect.width
+    let dispH = rect.height
+    if (frameAspect > boxAspect) dispH = rect.width / frameAspect
+    else dispW = rect.height * frameAspect
+    return { left: rect.left + (rect.width - dispW) / 2, top: rect.top + (rect.height - dispH) / 2, w: dispW, h: dispH }
+  }
+
+  private showCursor(vx: number, vy: number): void {
+    const box = this.contentBox()
+    if (box === undefined) return
+    // Cursor lives inside the screen div (its containing block), so map into
+    // the screen's box — NOT the whole window root (that would add the title bar).
+    const sRect = this.screenEl.getBoundingClientRect()
+    const px = (box.left - sRect.left) + Math.min(this.frameW, Math.max(0, vx)) / this.frameW * box.w
+    const py = (box.top - sRect.top) + Math.min(this.frameH, Math.max(0, vy)) / this.frameH * box.h
+    this.cursor.style.left = `${String(Math.round(px))}px`
+    this.cursor.style.top = `${String(Math.round(py))}px`
+    // Must be an explicit value: '' would revert to the stylesheet's display:none.
+    this.cursor.style.display = 'block'
+    this.cursor.classList.remove('yp-pip-cursor-click')
+    void this.cursor.offsetWidth
+    this.cursor.classList.add('yp-pip-cursor-click')
+    if (this.cursorTimer !== undefined) clearTimeout(this.cursorTimer)
+    this.cursorTimer = setTimeout(() => { this.cursor.style.display = 'none' }, 2600)
+  }
+
+  private show(): void {
+    if (this.dismissed || this.disposed) return
+    this.root.dataset.show = '1'
+    this.dot.dataset.live = '1'
+    if (this.idleTimer === undefined) {
+      this.idleTimer = setInterval(() => {
+        if (Date.now() - this.lastActivityAt >= IDLE_HIDE_MS) { this.hide(); return }
+        // Self-heal a quiet/blank stream: if no frame arrived recently, pull one.
+        if (this.streamTabId.length > 0 && Date.now() - this.lastFrameAt > 2500) void this.pullFrame(this.streamTabId)
+      }, 2000)
+    }
+  }
+
+  private hide(): void {
+    this.root.dataset.show = '0'
+    this.dot.dataset.live = '0'
+    this.tabStream?.close()
+    this.tabStream = undefined
+    this.streamTabId = ''
+    if (this.idleTimer !== undefined) { clearInterval(this.idleTimer); this.idleTimer = undefined }
+  }
+
+  private restorePosition(): void {
+    let pos: { left: number; top: number } | undefined
+    try {
+      const raw = localStorage.getItem(POS_KEY)
+      if (raw !== null) pos = JSON.parse(raw) as { left: number; top: number }
+    } catch { /* default corner */ }
+    const left = pos?.left ?? (window.innerWidth - 340)
+    const top = pos?.top ?? (window.innerHeight - 250)
+    this.root.style.left = `${String(Math.max(0, left))}px`
+    this.root.style.top = `${String(Math.max(0, top))}px`
+  }
+
+  private installDrag(): void {
+    let start: { x: number; y: number; left: number; top: number } | undefined
+    this.bar.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).classList.contains('yp-pip-btn')) return
+      const r = this.root.getBoundingClientRect()
+      start = { x: e.clientX, y: e.clientY, left: r.left, top: r.top }
+      this.bar.setPointerCapture(e.pointerId)
+    })
+    this.bar.addEventListener('pointermove', (e) => {
+      if (start === undefined) return
+      const left = Math.min(window.innerWidth - 60, Math.max(0, start.left + (e.clientX - start.x)))
+      const top = Math.min(window.innerHeight - 30, Math.max(0, start.top + (e.clientY - start.y)))
+      this.root.style.left = `${String(left)}px`
+      this.root.style.top = `${String(top)}px`
+    })
+    const end = (): void => {
+      if (start === undefined) return
+      start = undefined
+      try {
+        const r = this.root.getBoundingClientRect()
+        localStorage.setItem(POS_KEY, JSON.stringify({ left: r.left, top: r.top }))
+      } catch { /* position just won't persist */ }
+    }
+    this.bar.addEventListener('pointerup', end)
+    this.bar.addEventListener('pointercancel', end)
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.agentStream?.close()
+    this.tabStream?.close()
+    if (this.idleTimer !== undefined) clearInterval(this.idleTimer)
+    if (this.cursorTimer !== undefined) clearTimeout(this.cursorTimer)
+    this.root.remove()
+  }
+}
+
+/**
+ * Mount the PiP watch window while the browser tool + PiP switch are on.
+ * @param store - the toolbox settings store (gate source).
+ * @returns disposer removing the widget and its styles.
+ */
+export function installAgentPip(store: RemoteAccessStore): () => void {
+  const removeStyles = ensurePipStyles()
+  let pip: PipWidget | undefined
+  const sync = (): void => {
+    const v = store.getSnapshot().value
+    // Only when the agent can actually drive the browser AND PiP is enabled.
+    const on = v?.workbenchEnabled === true && v.agentBrowserEnabled !== false && v.agentBrowserPip !== false
+    if (on && pip === undefined) pip = new PipWidget()
+    else if (!on && pip !== undefined) { pip.dispose(); pip = undefined }
+  }
+  const unsubscribe = store.subscribe(sync)
+  sync()
+  return () => {
+    unsubscribe()
+    pip?.dispose()
+    pip = undefined
+    removeStyles()
+  }
+}

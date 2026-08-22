@@ -29,6 +29,7 @@ import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
 import { ArchivedPage, setArchivedSessionsRefresh } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
+import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
 import { WorkbenchToggle } from './workbench-toggle.ts'
 import { installPet } from './pet.ts'
@@ -82,6 +83,9 @@ export function apply(ctx: Context): void {
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
   // The workbench follows the same current-session handle as the git bar.
   ctx.effect(() => installWorkbench(store, sessionSource), 'ypuddin-dsh-tools: workbench')
+  // The agent-browser picture-in-picture watch window: global, pops up on its
+  // own when the model drives the browser (no panel needed to see it).
+  ctx.effect(() => installAgentPip(store), 'ypuddin-dsh-tools: agent-pip')
   // The pet reads the same sessions service (plus the connection handle) with
   // its own structural face — richer fields, all optional.
   const petSources: PetSources = {

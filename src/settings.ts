@@ -46,6 +46,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   browserExecutable: string
   /** 启用浏览器工具调用: register the agent-facing `browser` tool (gated under workbenchEnabled); on by default. */
   agentBrowserEnabled: boolean
+  /** 浏览器工具画中画: floating watch window that auto-pops while the agent drives the browser; on by default. */
+  agentBrowserPip: boolean
   /** 宠物: the desk-pet widget mirroring the current session's state; off by default. */
   petEnabled: boolean
   /** 宠物大小: on-screen height in px. */
@@ -87,6 +89,7 @@ export const Config: z<ToolsSettings> = z.object({
   workbenchTermFontSize: z.number().min(9).max(22).default(12.5),
   browserExecutable: z.string().default(''),
   agentBrowserEnabled: z.boolean().default(true),
+  agentBrowserPip: z.boolean().default(true),
   petEnabled: z.boolean().default(false),
   petSize: z.natural().min(120).max(600).default(320),
   petOpacity: z.natural().min(20).max(100).default(100),

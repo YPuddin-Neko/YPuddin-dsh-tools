@@ -50,6 +50,16 @@ export function detectBrowsers(): DetectedBrowser[] {
  *  own CSS size — the browser window IS the panel, exactly as a real browser
  *  resized to that shape: sites lay out to the real width, tall content
  *  scrolls, and the jpeg fills the panel with no letterbox or dead band. */
+/** CSS cursor keywords the panel may mirror; anything else falls back to default. */
+const SAFE_CURSORS = new Set([
+  'default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'help',
+  'wait', 'progress', 'not-allowed', 'no-drop', 'alias', 'copy', 'cell',
+  'context-menu', 'vertical-text', 'col-resize', 'row-resize', 'n-resize',
+  'e-resize', 's-resize', 'w-resize', 'ne-resize', 'nw-resize', 'se-resize',
+  'sw-resize', 'ew-resize', 'ns-resize', 'nesw-resize', 'nwse-resize',
+  'zoom-in', 'zoom-out', 'all-scroll', 'none',
+])
+
 const VIEW_W = 1280
 const VIEW_H = 800
 /** Screencast frame-size ceiling (px) — the live viewport varies under it. */
@@ -419,16 +429,50 @@ export class HeadlessBrowser {
   }
 
   /**
-   * Move with the left button held. `button` MUST be `none` on a move (it
-   * names the button that CAUSED the event; a move has none) — sending `left`
-   * makes Chrome ignore the drag, so text selection / slider captchas never
-   * register. `buttons: 1` is the held-state bitmask that marks the live drag.
+   * Move the pointer. `button` MUST be `none` on a move (it names the button
+   * that CAUSED the event; a move has none) — sending `left` makes Chrome
+   * ignore the drag, so text selection / slider captchas never register.
+   * `buttons` is the held-state bitmask: 1 marks a live left-button drag,
+   * 0 a plain hover (drives `:hover` styles, hover menus, tooltips).
    */
-  async mouseMove(targetId: string, x: number, y: number): Promise<void> {
+  async mouseMove(targetId: string, x: number, y: number, buttons: 0 | 1 = 1): Promise<void> {
     await this.ensure()
     await this.call('Input.dispatchMouseEvent', {
-      type: 'mouseMoved', x, y, button: 'none', buttons: 1,
+      type: 'mouseMoved', x, y, button: 'none', buttons,
     }, await this.session(targetId))
+  }
+
+  /**
+   * Hover the pointer and report the effective CSS cursor under it, so the
+   * panel can mirror the shape (text bar over inputs, hand over links). The
+   * lookup runs in the page (`elementFromPoint` + computed style) — cheap, and
+   * the only way: screencast frames never carry the cursor.
+   * @returns a safe cursor keyword, `default` when unknown.
+   */
+  async hoverAt(targetId: string, x: number, y: number): Promise<string> {
+    const sessionId = await this.session(targetId)
+    await this.call('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x, y, button: 'none', buttons: 0,
+    }, sessionId)
+    try {
+      const reply = await this.call<{ result?: { value?: unknown } }>('Runtime.evaluate', {
+        returnByValue: true,
+        expression: `(() => {
+          const el = document.elementFromPoint(${String(Math.round(x))}, ${String(Math.round(y))})
+          if (!el) return 'default'
+          let c = getComputedStyle(el).cursor
+          if (c === 'auto') {
+            const tag = el.tagName
+            c = tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable ? 'text' : 'default'
+          }
+          return c
+        })()`,
+      }, sessionId)
+      const value = reply.result?.value
+      return typeof value === 'string' && SAFE_CURSORS.has(value) ? value : 'default'
+    } catch {
+      return 'default'
+    }
   }
 
   /** Release the left button (drag end / second half of a click). */

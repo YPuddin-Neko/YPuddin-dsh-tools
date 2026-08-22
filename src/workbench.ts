@@ -983,10 +983,28 @@ async function handleBrowserStream(browser: HeadlessBrowser, targetId: string, r
   })
   res.write(': stream open\n\n')
   let closed = false
+  // Backpressure: when the socket buffer is full (slow consumer — remote
+  // access, busy client), queuing every frame just replays the past with
+  // ever-growing latency. Frames are droppable snapshots, so a choked stream
+  // keeps only the LATEST frame and flushes it on drain; control events
+  // (nav/fail/gone) are tiny and always written in order.
+  let choked = false
+  let chokedFrame: { kind: string; [key: string]: unknown } | undefined
+  const push = (event: { kind: string; [key: string]: unknown }): void => {
+    if (!res.write(`event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`)) choked = true
+    if (event.kind === 'gone') { closed = true; chokedFrame = undefined; res.end() }
+  }
+  res.on('drain', () => {
+    choked = false
+    if (closed || chokedFrame === undefined) return
+    const frame = chokedFrame
+    chokedFrame = undefined
+    push(frame)
+  })
   const send = (event: { kind: string; [key: string]: unknown }): void => {
     if (closed) return
-    res.write(`event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`)
-    if (event.kind === 'gone') { closed = true; res.end() }
+    if (event.kind === 'frame' && choked) { chokedFrame = event; return }
+    push(event)
   }
   let unsubscribe: (() => void) | undefined
   try {
@@ -1043,6 +1061,7 @@ async function handleBrowserOp(browser: HeadlessBrowser, body: Record<string, un
   if (cmd === 'click') { await browser.click(id, num('x'), num('y'), body.double === true); return { ok: true } }
   if (cmd === 'down') { await browser.mouseDown(id, num('x'), num('y'), typeof body.clickCount === 'number' ? body.clickCount : 1); return { ok: true } }
   if (cmd === 'move') { await browser.mouseMove(id, num('x'), num('y')); return { ok: true } }
+  if (cmd === 'hover') return { ok: true, cursor: await browser.hoverAt(id, num('x'), num('y')) }
   if (cmd === 'up') { await browser.mouseUp(id, num('x'), num('y'), typeof body.clickCount === 'number' ? body.clickCount : 1); return { ok: true } }
   if (cmd === 'scroll') { await browser.scroll(id, num('x'), num('y'), num('dx'), num('dy')); return { ok: true } }
   if (cmd === 'type' && typeof body.text === 'string') { await browser.typeText(id, body.text); return { ok: true } }

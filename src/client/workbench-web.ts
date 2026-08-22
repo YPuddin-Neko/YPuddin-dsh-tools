@@ -166,13 +166,26 @@ export function buildWebPanel(): WebPanel {
     tabsbar.appendChild(add)
   }
 
+  // Frames can arrive faster than the panel can decode/paint; keep only the
+  // newest and hand it to the compositor once per animation frame.
+  let pendingShot: { data: string; width: number; height: number } | undefined
+  let shotScheduled = false
   const applyShot = (data: string, width: number, height: number): void => {
     lastFrameAt = Date.now()
-    frameW = Math.max(1, width)
-    frameH = Math.max(1, height)
-    img.src = `data:image/jpeg;base64,${data}`
-    img.style.display = ''
-    hint.style.display = 'none'
+    pendingShot = { data, width, height }
+    if (shotScheduled) return
+    shotScheduled = true
+    requestAnimationFrame(() => {
+      shotScheduled = false
+      const shot = pendingShot
+      pendingShot = undefined
+      if (shot === undefined) return
+      frameW = Math.max(1, shot.width)
+      frameH = Math.max(1, shot.height)
+      img.src = `data:image/jpeg;base64,${shot.data}`
+      img.style.display = ''
+      hint.style.display = 'none'
+    })
   }
 
   /**
@@ -224,6 +237,7 @@ export function buildWebPanel(): WebPanel {
     if (stream !== undefined && streamTabId === tab.id) return
     stream?.close()
     streamTabId = tab.id
+    applyCursor('default')
     const es = new EventSource(`${WORKBENCH_ROUTE}?op=browserStream&id=${encodeURIComponent(tab.id)}`)
     stream = es
     es.addEventListener('frame', (event) => {
@@ -235,6 +249,7 @@ export function buildWebPanel(): WebPanel {
       if (stream !== es || active?.id !== tab.id) return
       const body = JSON.parse((event as MessageEvent).data as string) as { url: string; title: string; canBack: boolean; canForward: boolean }
       applyNav(tab, body)
+      applyCursor('default')
     })
     es.addEventListener('fail', (event) => {
       if (stream !== es) return
@@ -446,18 +461,67 @@ export function buildWebPanel(): WebPanel {
     lastDownPos = point
     enqueueMouse(() => bop('down', { id: tab.id, ...point, clickCount: downClickCount }))
   })
+  // Plain hovers are forwarded too (throttled, coalesced to the newest spot):
+  // they drive `:hover` styles, hover menus and tooltips, and the host answers
+  // each with the CSS cursor under the pointer so the panel can mirror the
+  // shape (text bar over inputs, hand over links).
+  const SAFE_CURSORS = new Set([
+    'default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'help',
+    'wait', 'progress', 'not-allowed', 'no-drop', 'alias', 'copy', 'cell',
+    'context-menu', 'vertical-text', 'col-resize', 'row-resize', 'n-resize',
+    'e-resize', 's-resize', 'w-resize', 'ne-resize', 'nw-resize', 'se-resize',
+    'sw-resize', 'ew-resize', 'ns-resize', 'nesw-resize', 'nwse-resize',
+    'zoom-in', 'zoom-out', 'all-scroll', 'none',
+  ])
+  let shownCursor = 'default'
+  const applyCursor = (cursor: unknown): void => {
+    const next = typeof cursor === 'string' && SAFE_CURSORS.has(cursor) ? cursor : 'default'
+    if (next === shownCursor) return
+    shownCursor = next
+    screen.style.cursor = next
+  }
+  let hoverPoint: { x: number; y: number } | undefined
+  let hoverQueued = false
+  let lastHoverAt = 0
+  const HOVER_MS = 70
+
   screen.addEventListener('pointermove', (e) => {
-    if (dragTabId.length === 0 || active?.id !== dragTabId) return
-    dragMove = mapPointClamped(e)
-    if (dragMoveQueued) return
-    dragMoveQueued = true
-    enqueueMouse(async () => {
-      dragMoveQueued = false
-      const point = dragMove
-      dragMove = undefined
-      if (point === undefined || dragTabId.length === 0) return
-      await bop('move', { id: dragTabId, ...point })
-    })
+    if (dragTabId.length > 0) {
+      if (active?.id !== dragTabId) return
+      dragMove = mapPointClamped(e)
+      if (dragMoveQueued) return
+      dragMoveQueued = true
+      enqueueMouse(async () => {
+        dragMoveQueued = false
+        const point = dragMove
+        dragMove = undefined
+        if (point === undefined || dragTabId.length === 0) return
+        await bop('move', { id: dragTabId, ...point })
+      })
+      return
+    }
+    const tab = active
+    if (tab === undefined) return
+    const point = mapPoint(e)
+    if (point === undefined) { applyCursor('default'); return }
+    hoverPoint = point
+    if (hoverQueued) return
+    hoverQueued = true
+    setTimeout(() => {
+      enqueueMouse(async () => {
+        hoverQueued = false
+        const p = hoverPoint
+        hoverPoint = undefined
+        if (p === undefined || dragTabId.length > 0 || active?.id !== tab.id) return
+        lastHoverAt = Date.now()
+        const reply = await bop<{ cursor?: string }>('hover', { id: tab.id, ...p })
+        if (dragTabId.length === 0 && active?.id === tab.id) applyCursor(reply.cursor)
+      })
+    }, Math.max(0, HOVER_MS - (Date.now() - lastHoverAt)))
+  })
+  screen.addEventListener('pointerleave', () => {
+    hoverPoint = undefined
+    applyCursor('default')
   })
   const endDrag = (e: PointerEvent): void => {
     if (dragTabId.length === 0) return

@@ -39,6 +39,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
 import { resolveSessionCwd } from './git.ts'
 import { HeadlessBrowser, detectBrowsers } from './browser-host.ts'
+import { installAgentBrowserTool } from './agent-browser.ts'
 import { readBody, denied, respondJson } from './manage-shared.ts'
 
 /** Web route the file panel talks to. */
@@ -1084,7 +1085,11 @@ export function installWorkbench(ctx: Context, scope: SettingsScope<ToolsSetting
     path: WORKBENCH_ROUTE_PATH,
     handler: (req, res) => handleWorkbenchRoute(ctx, req, res, scope, browser),
   })
+  // The agent `browser` tool drives this same headless browser, so the human
+  // watching the panel and the model operating it share one set of tabs.
+  const disposeTool = installAgentBrowserTool(ctx, scope, browser)
   return () => {
+    disposeTool()
     browser.dispose()
     unregister()
   }

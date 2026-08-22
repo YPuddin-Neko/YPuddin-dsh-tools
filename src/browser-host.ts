@@ -90,6 +90,28 @@ const KEY_MAP: Record<string, { code: string; vk: number; text?: string }> = {
 /** One workbench-facing tab row. */
 export interface BrowserTab { id: string; url: string; title: string }
 
+/** One interactive element in a page snapshot, addressable by `ref`. */
+export interface PageElement {
+  /** Stable index within this snapshot; the agent passes it back to click/type. */
+  ref: number
+  /** Lowercase tag name (a/button/input/…). */
+  tag: string
+  /** ARIA role if any, else ''. */
+  role: string
+  /** Accessible label (aria-label / text / placeholder / name / title), trimmed. */
+  name: string
+  /** Current field value for inputs, else ''. */
+  value: string
+}
+
+/** A model-facing page snapshot: address, title, interactive elements, readable text. */
+export interface PageSnapshot {
+  url: string
+  title: string
+  text: string
+  elements: PageElement[]
+}
+
 /** One viewport frame plus the navigation facts the panel bar renders. */
 export interface BrowserFrame {
   /** base64 jpeg of the current viewport. */
@@ -417,6 +439,68 @@ export class HeadlessBrowser {
   async reload(targetId: string): Promise<void> {
     await this.ensure()
     await this.call('Page.reload', {}, await this.session(targetId))
+  }
+
+  /**
+   * A model-facing snapshot of the page: it tags every visible interactive
+   * element with `data-yp-ref="N"` (so click/type can find it again by number
+   * even after the DOM shifts) and returns those elements plus the page's
+   * readable text. Text and element count are capped so a huge page can't
+   * blow the model's context.
+   */
+  async snapshotPage(targetId: string): Promise<PageSnapshot> {
+    const sessionId = await this.session(targetId)
+    const expr = `(() => {
+      const sel = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=combobox],[role=textbox],[role=switch],[onclick],[contenteditable=""],[contenteditable=true]'
+      const seen = new Set()
+      const els = []
+      let ref = 0
+      for (const el of document.querySelectorAll(sel)) {
+        if (seen.has(el)) continue
+        seen.add(el)
+        const r = el.getBoundingClientRect()
+        if (r.width < 2 || r.height < 2) continue
+        const st = getComputedStyle(el)
+        if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue
+        el.setAttribute('data-yp-ref', String(ref))
+        const tag = el.tagName.toLowerCase()
+        const raw = el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || ''
+        const name = String(raw).replace(/\\s+/g, ' ').trim().slice(0, 160)
+        const value = el.value !== undefined && el.value !== null ? String(el.value).slice(0, 100) : ''
+        els.push({ ref, tag, role: el.getAttribute('role') || '', name, value })
+        if (++ref >= 250) break
+      }
+      const text = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 8000)
+      return JSON.stringify({ url: location.href, title: document.title, text, elements: els })
+    })()`
+    const reply = await this.call<{ result?: { value?: unknown } }>('Runtime.evaluate', {
+      returnByValue: true, expression: expr,
+    }, sessionId)
+    const raw = reply.result?.value
+    if (typeof raw !== 'string') return { url: '', title: '', text: '', elements: [] }
+    return JSON.parse(raw) as PageSnapshot
+  }
+
+  /**
+   * Resolve one snapshot ref to its live centre point, scrolling it into view
+   * first (a ref off-screen at snapshot time is still clickable). Returns
+   * undefined when the element is gone (the page changed since the snapshot).
+   */
+  async refCenter(targetId: string, ref: number): Promise<{ x: number; y: number } | undefined> {
+    const sessionId = await this.session(targetId)
+    const expr = `(() => {
+      const el = document.querySelector('[data-yp-ref="' + ${JSON.stringify(String(ref))} + '"]')
+      if (!el) return ''
+      el.scrollIntoView({ block: 'center', inline: 'center' })
+      const r = el.getBoundingClientRect()
+      return JSON.stringify({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) })
+    })()`
+    const reply = await this.call<{ result?: { value?: unknown } }>('Runtime.evaluate', {
+      returnByValue: true, expression: expr,
+    }, sessionId)
+    const raw = reply.result?.value
+    if (typeof raw !== 'string' || raw.length === 0) return undefined
+    return JSON.parse(raw) as { x: number; y: number }
   }
 
   async frame(targetId: string): Promise<BrowserFrame> {

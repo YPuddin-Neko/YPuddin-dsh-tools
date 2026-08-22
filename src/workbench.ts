@@ -38,6 +38,7 @@ import type { SettingsScope } from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
 import { resolveSessionCwd } from './git.ts'
+import { HeadlessBrowser, detectBrowsers } from './browser-host.ts'
 import { readBody, denied, respondJson } from './manage-shared.ts'
 
 /** Web route the file panel talks to. */
@@ -354,6 +355,8 @@ const PROXY_TIMEOUT_MS = 15_000
  * trust tier makes an acceptable residual, matching the browser tab's own
  * loopback refusal.
  */
+// (real-browser engine lives in ./browser-host.ts; imported at the top)
+
 function isBlockedProxyHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '0.0.0.0') return true
@@ -795,6 +798,7 @@ async function handleWorkbenchRoute(
   req: IncomingMessage,
   res: ServerResponse,
   scope: SettingsScope<ToolsSettings>,
+  browser: HeadlessBrowser,
 ): Promise<void> {
   if (scope.get().workbenchEnabled !== true) { respondJson(res, 404, { error: 'workbench disabled' }); return }
   if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
@@ -824,6 +828,13 @@ async function handleWorkbenchRoute(
     const body = JSON.parse(await readBody(req, MAX_WORKBENCH_BODY_BYTES)) as {
       op?: unknown; sessionId?: unknown; rel?: unknown; to?: unknown; content?: unknown; dir?: unknown
       recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown; url?: unknown
+    }
+    // The real-browser ops drive the host's headless Chrome — no session or
+    // workspace involved (the settings page calls detect/restart too), so they
+    // dispatch before the sessionId gate. One `cmd` field keeps this small.
+    if (body.op === 'browser') {
+      respondJson(res, 200, await handleBrowserOp(browser, body as Record<string, unknown>))
+      return
     }
     if (typeof body.sessionId !== 'string' || body.sessionId.length === 0 || body.sessionId.length > 200) {
       respondJson(res, 400, { error: 'sessionId 缺失' })
@@ -949,16 +960,60 @@ async function handleWorkbenchRoute(
 }
 
 /**
+ * Dispatch one real-browser op. Numbers arrive as JSON numbers; anything
+ * missing or mistyped throws into the route's uniform 400.
+ */
+async function handleBrowserOp(browser: HeadlessBrowser, body: Record<string, unknown>): Promise<object> {
+  const cmd = body.cmd
+  const id = typeof body.id === 'string' ? body.id : ''
+  const num = (key: string): number => {
+    const value = body[key]
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`参数 ${key} 缺失`)
+    return value
+  }
+  if (cmd === 'detect') {
+    return { browsers: detectBrowsers() }
+  }
+  if (cmd === 'restart') {
+    browser.restart()
+    return { ok: true }
+  }
+  if (cmd === 'tabs') return { tabs: await browser.tabs() }
+  if (cmd === 'new') {
+    const url = typeof body.url === 'string' ? body.url : undefined
+    return { tab: await browser.newTab(url) }
+  }
+  if (id.length === 0) throw new Error('参数 id 缺失')
+  if (cmd === 'close') { await browser.closeTab(id); return { ok: true } }
+  if (cmd === 'nav' && typeof body.url === 'string') { await browser.navigate(id, body.url); return { ok: true } }
+  if (cmd === 'back') { await browser.history(id, 'back'); return { ok: true } }
+  if (cmd === 'forward') { await browser.history(id, 'forward'); return { ok: true } }
+  if (cmd === 'reload') { await browser.reload(id); return { ok: true } }
+  if (cmd === 'frame') return await browser.frame(id)
+  if (cmd === 'click') { await browser.click(id, num('x'), num('y'), body.double === true); return { ok: true } }
+  if (cmd === 'scroll') { await browser.scroll(id, num('x'), num('y'), num('dx'), num('dy')); return { ok: true } }
+  if (cmd === 'type' && typeof body.text === 'string') { await browser.typeText(id, body.text); return { ok: true } }
+  if (cmd === 'key' && typeof body.key === 'string') { await browser.key(id, body.key); return { ok: true } }
+  throw new Error('未知浏览器操作')
+}
+
+/**
  * Register the workbench route. Mounted inside a `ctx.effect`, whose disposer
- * this returns.
+ * this returns (it also kills the headless browser the route may have
+ * launched).
  * @param ctx - plugin context carrying webServer.
  * @param scope - the toolbox settings scope (workbenchEnabled gate).
  * @returns the route registration disposer.
  */
 export function installWorkbench(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
-  return ctx.webServer.register({
+  const browser = new HeadlessBrowser(() => scope.get().browserExecutable)
+  const unregister = ctx.webServer.register({
     kind: 'exact',
     path: WORKBENCH_ROUTE_PATH,
-    handler: (req, res) => handleWorkbenchRoute(ctx, req, res, scope),
+    handler: (req, res) => handleWorkbenchRoute(ctx, req, res, scope, browser),
   })
+  return () => {
+    browser.dispose()
+    unregister()
+  }
 }

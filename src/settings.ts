@@ -42,6 +42,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   workbenchWebMode: 'proxy' | 'direct' | 'unlock'
   /** 工作台终端字号 in px (9–22; xterm accepts fractional sizes). */
   workbenchTermFontSize: number
+  /** 工作台浏览器可执行文件:检测列表里用户选中的路径;空 = 自动(首个检测到的)。 */
+  browserExecutable: string
   /** 宠物: the desk-pet widget mirroring the current session's state; off by default. */
   petEnabled: boolean
   /** 宠物大小: on-screen height in px. */
@@ -81,6 +83,7 @@ export const Config: z<ToolsSettings> = z.object({
   workbenchEnabled: z.boolean().default(false),
   workbenchWebMode: z.union([z.const('proxy'), z.const('direct'), z.const('unlock')]).default('proxy'),
   workbenchTermFontSize: z.number().min(9).max(22).default(12.5),
+  browserExecutable: z.string().default(''),
   petEnabled: z.boolean().default(false),
   petSize: z.natural().min(120).max(600).default(320),
   petOpacity: z.natural().min(20).max(100).default(100),

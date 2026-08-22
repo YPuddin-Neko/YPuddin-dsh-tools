@@ -1,0 +1,335 @@
+/**
+ * 真实无头浏览器 — the workbench browser's new engine. Launches the machine's
+ * own Chrome/Edge/Chromium with `--headless=new`, drives it over raw CDP
+ * (node ≥21 native WebSocket, zero dependencies), and exposes the operations
+ * the workbench route serves to the panel: tab management, navigation,
+ * viewport screenshots, and input injection (mouse / wheel / keys / text).
+ *
+ * One browser per DSH host, lazy-launched on first use, killed on dispose.
+ * The profile lives under `$DSH_HOME/ypuddin-browser` so logins persist across
+ * restarts — and an isolated test instance (DSH_HOME=/tmp/...) automatically
+ * gets its own throwaway profile. The debugging endpoint binds to 127.0.0.1
+ * (Chrome's default for --remote-debugging-port) and is never exposed.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/browser-host
+ */
+
+import { spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+/** Known Chromium-family installs, first hit wins in auto mode. */
+const CANDIDATES: { name: string; path: string }[] = process.platform === 'darwin'
+  ? [
+      { name: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+      { name: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
+      { name: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
+      { name: 'Brave', path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' },
+      { name: 'Arc', path: '/Applications/Arc.app/Contents/MacOS/Arc' },
+      { name: 'Vivaldi', path: '/Applications/Vivaldi.app/Contents/MacOS/Vivaldi' },
+    ]
+  : [
+      { name: 'Google Chrome', path: '/usr/bin/google-chrome' },
+      { name: 'Chromium', path: '/usr/bin/chromium' },
+      { name: 'Chromium', path: '/usr/bin/chromium-browser' },
+      { name: 'Microsoft Edge', path: '/usr/bin/microsoft-edge' },
+      { name: 'Brave', path: '/usr/bin/brave-browser' },
+    ]
+
+/** One detected install the settings dropdown offers. */
+export interface DetectedBrowser { name: string; path: string }
+
+/** Scan the candidate table for actually-installed browsers (dropdown source). */
+export function detectBrowsers(): DetectedBrowser[] {
+  return CANDIDATES.filter(candidate => existsSync(candidate.path))
+}
+
+/** Headless viewport; the panel scales the jpeg to its own width. */
+const VIEW_W = 1280
+const VIEW_H = 800
+/** One CDP call's ceiling — a hung browser must not wedge the route. */
+const CALL_TIMEOUT_MS = 15_000
+/** Launch ceiling (cold start + profile migration can be slow once). */
+const LAUNCH_TIMEOUT_MS = 15_000
+
+/** Special keys the panel forwards; text goes through Input.insertText instead. */
+const KEY_MAP: Record<string, { code: string; vk: number; text?: string }> = {
+  Enter: { code: 'Enter', vk: 13, text: '\r' },
+  Backspace: { code: 'Backspace', vk: 8 },
+  Delete: { code: 'Delete', vk: 46 },
+  Tab: { code: 'Tab', vk: 9, text: '\t' },
+  Escape: { code: 'Escape', vk: 27 },
+  ArrowUp: { code: 'ArrowUp', vk: 38 },
+  ArrowDown: { code: 'ArrowDown', vk: 40 },
+  ArrowLeft: { code: 'ArrowLeft', vk: 37 },
+  ArrowRight: { code: 'ArrowRight', vk: 39 },
+  PageUp: { code: 'PageUp', vk: 33 },
+  PageDown: { code: 'PageDown', vk: 34 },
+  Home: { code: 'Home', vk: 36 },
+  End: { code: 'End', vk: 35 },
+}
+
+/** One workbench-facing tab row. */
+export interface BrowserTab { id: string; url: string; title: string }
+
+/** One viewport frame plus the navigation facts the panel bar renders. */
+export interface BrowserFrame {
+  /** base64 jpeg of the current viewport. */
+  data: string
+  /** CSS viewport size the jpeg maps onto (click coordinates scale to this). */
+  width: number
+  height: number
+  url: string
+  title: string
+  canBack: boolean
+  canForward: boolean
+}
+
+interface Pending { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }
+
+/**
+ * The headless browser handle: lazy single launch, raw CDP over one browser
+ * WebSocket (flattened sessions), per-target attach cache, and the op surface
+ * the route calls. Every op ensures the browser first — a crashed or
+ * user-killed Chrome relaunches transparently on the next op.
+ */
+export class HeadlessBrowser {
+  private proc: ChildProcess | undefined
+  private ws: WebSocket | undefined
+  private launching: Promise<void> | undefined
+  private nextId = 1
+  private readonly pending = new Map<number, Pending>()
+  /** targetId → attached (flat) sessionId. */
+  private readonly attached = new Map<string, string>()
+
+  constructor(private readonly executable: () => string) {}
+
+  /** Resolve the executable: the user's dropdown pick first, else first detected. */
+  private resolveExecutable(): string {
+    const configured = this.executable().trim()
+    if (configured.length > 0) {
+      if (!existsSync(configured)) throw new Error(`所选浏览器已不存在: ${configured};请到工作台设置重新选择`)
+      return configured
+    }
+    const detected = detectBrowsers()[0] as DetectedBrowser | undefined
+    if (detected === undefined) throw new Error('未在主机上检测到 Chrome/Edge/Chromium 系浏览器')
+    return detected.path
+  }
+
+  /** Kill the running instance so the next op relaunches (browser switch). */
+  restart(): void {
+    this.teardown()
+  }
+
+  private alive(): boolean {
+    return this.ws !== undefined && this.ws.readyState === WebSocket.OPEN && this.proc !== undefined && this.proc.exitCode === null
+  }
+
+  /** Launch once; concurrent callers share the same in-flight launch. */
+  private async ensure(): Promise<void> {
+    if (this.alive()) return
+    this.launching ??= this.launch().finally(() => { this.launching = undefined })
+    await this.launching
+  }
+
+  private async launch(): Promise<void> {
+    this.teardown()
+    const executable = this.resolveExecutable()
+    const profile = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'ypuddin-browser')
+    const proc = spawn(executable, [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--user-data-dir=${profile}`,
+      `--window-size=${String(VIEW_W)},${String(VIEW_H)}`,
+      '--mute-audio',
+      '--disable-background-networking',
+      '--disable-sync',
+    ], { stdio: ['ignore', 'ignore', 'pipe'] })
+    this.proc = proc
+    const wsUrl = await new Promise<string>((resolve, reject) => {
+      let buf = ''
+      const timer = setTimeout(() => { reject(new Error(`浏览器启动超时: ${buf.slice(-300)}`)) }, LAUNCH_TIMEOUT_MS)
+      proc.stderr?.on('data', (chunk: Buffer) => {
+        buf += String(chunk)
+        const found = /DevTools listening on (ws:\/\/\S+)/.exec(buf)
+        if (found !== null) { clearTimeout(timer); resolve(found[1]) }
+      })
+      proc.once('exit', (code) => { clearTimeout(timer); reject(new Error(`浏览器进程退出(code ${String(code)})`)) })
+    })
+    const ws = new WebSocket(wsUrl)
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = (): void => { resolve() }
+      ws.onerror = (): void => { reject(new Error('无法连接浏览器调试通道')) }
+    })
+    ws.onmessage = (event): void => { this.onMessage(String(event.data)) }
+    ws.onclose = (): void => { this.failAll(new Error('浏览器连接已断开')) }
+    this.ws = ws
+    // The boot tab Chrome opens on its own would show up as a stray row;
+    // close every pre-existing page target so the panel starts clean.
+    const { targetInfos } = await this.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets')
+    for (const info of targetInfos) {
+      if (info.type === 'page') await this.call('Target.closeTarget', { targetId: info.targetId }).catch(() => undefined)
+    }
+  }
+
+  private onMessage(raw: string): void {
+    let msg: { id?: number; result?: unknown; error?: { message?: string }; method?: string; params?: { sessionId?: string; targetId?: string } }
+    try { msg = JSON.parse(raw) as typeof msg } catch { return }
+    if (msg.id !== undefined) {
+      const entry = this.pending.get(msg.id)
+      if (entry === undefined) return
+      this.pending.delete(msg.id)
+      clearTimeout(entry.timer)
+      if (msg.error !== undefined) entry.reject(new Error(msg.error.message ?? 'CDP 调用失败'))
+      else entry.resolve(msg.result)
+      return
+    }
+    // Detached targets (tab closed by the page itself) drop from the cache.
+    if (msg.method === 'Target.detachedFromTarget') {
+      for (const [targetId, sessionId] of this.attached) {
+        if (sessionId === msg.params?.sessionId) this.attached.delete(targetId)
+      }
+    }
+  }
+
+  private failAll(error: Error): void {
+    for (const [, entry] of this.pending) { clearTimeout(entry.timer); entry.reject(error) }
+    this.pending.clear()
+    this.attached.clear()
+  }
+
+  private call<T = unknown>(method: string, params: object = {}, sessionId?: string): Promise<T> {
+    const ws = this.ws
+    if (ws === undefined || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('浏览器未连接'))
+    const id = this.nextId++
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`浏览器响应超时 (${method})`))
+      }, CALL_TIMEOUT_MS)
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer })
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }))
+    })
+  }
+
+  /** Attach to a page target (flat session), cached per target. */
+  private async session(targetId: string): Promise<string> {
+    const cached = this.attached.get(targetId)
+    if (cached !== undefined) return cached
+    const { sessionId } = await this.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
+    await this.call('Page.enable', {}, sessionId).catch(() => undefined)
+    this.attached.set(targetId, sessionId)
+    return sessionId
+  }
+
+  // ---------- ops ----------
+
+  async tabs(): Promise<BrowserTab[]> {
+    await this.ensure()
+    const { targetInfos } = await this.call<{ targetInfos: { targetId: string; type: string; url: string; title: string }[] }>('Target.getTargets')
+    return targetInfos
+      .filter(info => info.type === 'page')
+      .map(info => ({ id: info.targetId, url: info.url, title: info.title }))
+  }
+
+  async newTab(url?: string): Promise<BrowserTab> {
+    await this.ensure()
+    const target = url === undefined || url.length === 0 ? 'about:blank' : url
+    const { targetId } = await this.call<{ targetId: string }>('Target.createTarget', { url: target })
+    return { id: targetId, url: target, title: '' }
+  }
+
+  async closeTab(targetId: string): Promise<void> {
+    await this.ensure()
+    this.attached.delete(targetId)
+    await this.call('Target.closeTarget', { targetId })
+  }
+
+  async navigate(targetId: string, url: string): Promise<void> {
+    await this.ensure()
+    await this.call('Page.navigate', { url }, await this.session(targetId))
+  }
+
+  async history(targetId: string, direction: 'back' | 'forward'): Promise<void> {
+    await this.ensure()
+    const sessionId = await this.session(targetId)
+    const nav = await this.call<{ currentIndex: number; entries: { id: number }[] }>('Page.getNavigationHistory', {}, sessionId)
+    const index = nav.currentIndex + (direction === 'back' ? -1 : 1)
+    const entry = nav.entries[index]
+    if (entry !== undefined) await this.call('Page.navigateToHistoryEntry', { entryId: entry.id }, sessionId)
+  }
+
+  async reload(targetId: string): Promise<void> {
+    await this.ensure()
+    await this.call('Page.reload', {}, await this.session(targetId))
+  }
+
+  async frame(targetId: string): Promise<BrowserFrame> {
+    await this.ensure()
+    const sessionId = await this.session(targetId)
+    const [shot, metrics, nav] = await Promise.all([
+      this.call<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 62 }, sessionId),
+      this.call<{ cssVisualViewport?: { clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics', {}, sessionId),
+      this.call<{ currentIndex: number; entries: { url: string; title: string }[] }>('Page.getNavigationHistory', {}, sessionId),
+    ])
+    const current = nav.entries[nav.currentIndex] as { url: string; title: string } | undefined
+    return {
+      data: shot.data,
+      width: Math.round(metrics.cssVisualViewport?.clientWidth ?? VIEW_W),
+      height: Math.round(metrics.cssVisualViewport?.clientHeight ?? VIEW_H),
+      url: current?.url ?? '',
+      title: current?.title ?? '',
+      canBack: nav.currentIndex > 0,
+      canForward: nav.currentIndex < nav.entries.length - 1,
+    }
+  }
+
+  async click(targetId: string, x: number, y: number, double: boolean): Promise<void> {
+    await this.ensure()
+    const sessionId = await this.session(targetId)
+    const clickCount = double ? 2 : 1
+    const base = { x, y, button: 'left', clickCount } as const
+    await this.call('Input.dispatchMouseEvent', { type: 'mousePressed', ...base }, sessionId)
+    await this.call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base }, sessionId)
+  }
+
+  async scroll(targetId: string, x: number, y: number, deltaX: number, deltaY: number): Promise<void> {
+    await this.ensure()
+    await this.call('Input.dispatchMouseEvent', {
+      type: 'mouseWheel', x, y, deltaX: -Math.round(deltaX), deltaY: -Math.round(deltaY),
+    }, await this.session(targetId))
+  }
+
+  async typeText(targetId: string, text: string): Promise<void> {
+    await this.ensure()
+    await this.call('Input.insertText', { text }, await this.session(targetId))
+  }
+
+  async key(targetId: string, name: string): Promise<void> {
+    const spec = KEY_MAP[name]
+    if (spec === undefined) throw new Error(`不支持的按键: ${name}`)
+    await this.ensure()
+    const sessionId = await this.session(targetId)
+    const base = { key: name, code: spec.code, windowsVirtualKeyCode: spec.vk, nativeVirtualKeyCode: spec.vk }
+    await this.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base }, sessionId)
+    if (spec.text !== undefined) await this.call('Input.dispatchKeyEvent', { type: 'char', text: spec.text, ...base }, sessionId)
+    await this.call('Input.dispatchKeyEvent', { type: 'keyUp', ...base }, sessionId)
+  }
+
+  private teardown(): void {
+    this.failAll(new Error('浏览器已重启'))
+    try { this.ws?.close() } catch { /* already closed */ }
+    this.ws = undefined
+    if (this.proc !== undefined && this.proc.exitCode === null) this.proc.kill()
+    this.proc = undefined
+  }
+
+  /** Kill the browser (plugin dispose / DSH shutdown). */
+  dispose(): void {
+    this.teardown()
+  }
+}

@@ -1,16 +1,16 @@
 /**
- * 工作台设置 settings page — the panel's user-tunable knobs: the browser's
- * default load mode for NEW tabs (per-tab switches still win), the terminal
- * font size (live-applied to open shells), and a reset for the drag-remembered
+ * 工作台设置 settings page — the panel's user-tunable knobs: which host
+ * browser the 浏览器 tab drives (auto-detected dropdown), the terminal font
+ * size (live-applied to open shells), and a reset for the drag-remembered
  * panel width. Registered only while the 文件工作台 feature is on.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/workbench-page
  */
 
-import { createElement as h, useState } from 'react'
+import { createElement as h, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useStore, RemoteAccessStore } from './store.ts'
-import type { Props, ToolsSettings } from './store.ts'
+import type { Props } from './store.ts'
 import { WB_WIDTH_RESET_EVENT } from './workbench.ts'
 
 /** Change handler shape for the plain inputs below. */
@@ -20,12 +20,56 @@ const ROW = { display: 'flex', alignItems: 'center', gap: '12px', padding: '9px 
 const NAME = { flex: '0 0 130px', fontSize: '13px' } as const
 const HINT = { margin: '0 0 0 142px', fontSize: '12px', color: 'var(--dsw-alias-label-tertiary)' } as const
 
-type WebModeValue = ToolsSettings['workbenchWebMode']
+const WORKBENCH_ROUTE = '/ypuddin/workbench'
 
-const MODE_HINTS: Record<WebModeValue, string> = {
-  proxy: '经本机代理加载,拒绝被嵌入的站点也能显示;复杂单页应用可能不完整。',
-  direct: '沙箱 iframe 直连,还原度最高;拒绝被嵌入的站点会是空白。',
-  unlock: '不带沙箱、以真实登录态运行;仅对新标签生效,请只用于信任的站点。',
+/** One host browser the detect op reported. */
+interface DetectedBrowser { name: string; path: string }
+
+/**
+ * The host-browser picker: auto (first detected) plus every install the host
+ * found. Switching restarts the headless browser so the next open uses it.
+ */
+function BrowserPickerRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
+  const snapshot = useStore(props.store)
+  const selected = snapshot.value?.browserExecutable ?? ''
+  const [found, setFound] = useState<DetectedBrowser[]>([])
+  useEffect(() => {
+    let live = true
+    void fetch(WORKBENCH_ROUTE, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ op: 'browser', sessionId: '-', cmd: 'detect' }),
+    })
+      .then(res => res.ok ? res.json() as Promise<{ browsers?: DetectedBrowser[] }> : undefined)
+      .then((body) => { if (live && body?.browsers !== undefined) setFound(body.browsers) })
+      .catch(() => undefined)
+    return () => { live = false }
+  }, [])
+  const pick = (e: ValueEvent): void => {
+    void props.store.save({ browserExecutable: e.currentTarget.value })
+      .then((message) => {
+        props.onError(message ?? '')
+        // Kill the running headless browser so the pick takes effect next open.
+        return fetch(WORKBENCH_ROUTE, {
+          method: 'PUT', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ op: 'browser', sessionId: '-', cmd: 'restart' }),
+        }).catch(() => undefined)
+      })
+  }
+  // The saved path may be one the auto-detect list doesn't contain (a browser
+  // later uninstalled); surface it so the select still shows the real choice.
+  const extra = selected.length > 0 && !found.some(b => b.path === selected)
+    ? [{ name: selected, path: selected }]
+    : []
+  return h('div', { style: ROW },
+    h('span', { style: NAME }, '浏览器程序'),
+    found.length === 0 && extra.length === 0
+      ? h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '未检测到 Chrome / Edge / Chromium 系浏览器')
+      : h('select', {
+          className: 'yp-input', style: { flex: 1 }, value: selected,
+          disabled: !snapshot.writable, onChange: pick,
+        },
+        h('option', { value: '' }, `自动(${found[0]?.name ?? '首个检测到的'})`),
+        ...[...found, ...extra].map(b => h('option', { key: b.path, value: b.path }, `${b.name} — ${b.path}`))))
 }
 
 /** The terminal-font slider: local value while dragging, saved on release. */
@@ -55,27 +99,13 @@ function FontSizeRow(props: { store: RemoteAccessStore; onError: (message: strin
 export function WorkbenchPage(props: Props): ReactNode {
   const snapshot = useStore(props.store)
   const [err, setErr] = useState('')
-  const mode: WebModeValue = snapshot.value?.workbenchWebMode ?? 'proxy'
-  const setMode = (e: ValueEvent): void => {
-    const next = e.currentTarget.value
-    if (next !== 'proxy' && next !== 'direct' && next !== 'unlock') return
-    void props.store.save({ workbenchWebMode: next }).then((message) => { setErr(message ?? '') })
-  }
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, '工作台设置'),
     h('p', { className: 'yp-intro' }, '会话右侧的文件 / Git / 浏览器 / 终端 / 产物面板。'),
     snapshot.hint === 'restart' ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, '运行中的 DSH 还是旧版插件,重启 DSH 后这些设置才能保存。') : null,
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, `保存失败:${err}`) : null,
-    h('div', { style: ROW },
-      h('span', { style: NAME }, '浏览器新标签模式'),
-      h('select', {
-        className: 'yp-input', style: { flex: 1 }, value: mode,
-        disabled: !snapshot.writable, onChange: setMode,
-      },
-      h('option', { value: 'proxy' }, '代理(默认)'),
-      h('option', { value: 'direct' }, '直连'),
-      h('option', { value: 'unlock' }, '解锁'))),
-    h('p', { style: HINT }, `${MODE_HINTS[mode]} 已打开的标签保持各自的模式。`),
+    h(BrowserPickerRow, { store: props.store, onError: setErr }),
+    h('p', { style: HINT }, '浏览器标签页在主机上以这个程序无头运行,画面回传到面板,可点击/滚动/输入。切换后下次打开生效。'),
     h(FontSizeRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, '对已打开的终端即时生效。'),
     h('div', { style: { ...ROW, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },

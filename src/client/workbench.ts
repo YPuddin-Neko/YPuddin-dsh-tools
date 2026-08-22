@@ -24,7 +24,7 @@ import { HIGHLIGHT_MAX_CHARS, detectLang, highlight, renderMarkdown, typeBadge }
 import { buildGitPanel } from './workbench-git.ts'
 import type { GitPanel } from './workbench-git.ts'
 import { buildWebPanel } from './workbench-web.ts'
-import type { WebPanel, WebMode } from './workbench-web.ts'
+import type { WebPanel } from './workbench-web.ts'
 import { buildTermPanel } from './workbench-term.ts'
 import type { TermPanel } from './workbench-term.ts'
 import { buildDeliverablesPanel } from './workbench-deliverables.ts'
@@ -677,47 +677,12 @@ body[data-yp-wb-dragging] { transition: none; }
 .yp-wb-webtab-add:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.1)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-webbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.12)); flex: none; }
 .yp-wb-webbar .yp-wb-input { flex: 1; }
-.yp-wb-sbx {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  font-size: 11px;
-  color: var(--dsw-alias-label-secondary, #5a5f66);
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.12));
-}
-.yp-wb-sbx[data-off="true"] {
-  color: var(--dsw-alias-state-error-primary, #e5534b);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #e5534b) 10%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #e5534b) 45%, transparent);
-}
-.yp-wb-sbx-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #2ea043); }
-.yp-wb-sbx[data-off="true"] .yp-wb-sbx-dot { background: var(--dsw-alias-state-error-primary, #e5534b); }
-.yp-wb-sbx-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.yp-wb-sbx-act {
-  flex: none;
-  appearance: none;
-  padding: 2px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.3));
-  border-radius: 6px;
-  background: transparent;
-  font: inherit;
-  font-size: 11px;
-  color: inherit;
-  cursor: pointer;
-}
-.yp-wb-sbx-act:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.08)); }
-.yp-wb-webstage { flex: 1; min-height: 0; position: relative; background: var(--dsw-alias-bg-layer-2, #f2f3f5); }
-.yp-wb-webhost { position: absolute; inset: 0; }
-.yp-wb-webframe { display: block; width: 100%; height: 100%; border: none; background: #fff; }
-.yp-wb-webreason { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; padding: 30px; text-align: center; }
-.yp-wb-webreason-h { font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary, #1f2329); }
-.yp-wb-webreason-p { font-size: 12.5px; line-height: 1.7; color: var(--dsw-alias-label-tertiary, #8a919e); max-width: 400px; }
-.yp-wb-webreason-u { font-size: 11.5px; color: var(--dsw-alias-label-dimmed, #8a919e); word-break: break-all; max-width: 90%; }
-.yp-wb-webreason-acts { display: flex; align-items: center; gap: 10px; }
-.yp-wb-webreason-acts .yp-wb-btn { height: 30px; padding: 0 14px; border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.3)); border-radius: 8px; }
+.yp-wb-webscreen { flex: 1; min-height: 0; position: relative; overflow: auto; background: var(--dsw-alias-bg-layer-2, #f2f3f5); outline: none; }
+.yp-wb-webscreen:focus-visible { box-shadow: inset 0 0 0 2px var(--dsw-alias-button-primary-fill, #3b6ad4); }
+/* Width fills the pane, height follows the frame's aspect — the element box
+   then EQUALS the image content box, so pointer→viewport mapping is exact
+   (no object-fit letterbox to reverse). */
+.yp-wb-webshot { display: block; width: 100%; height: auto; background: #fff; user-select: none; -webkit-user-drag: none; }
 
 .yp-wb-termpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .yp-wb-termstrip {
@@ -1153,10 +1118,6 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
 
   // Configured knobs, falling back to the pre-setting hardcoded values so an
   // old host that predates the fields keeps today's behavior.
-  const webDefaultMode = (): WebMode => {
-    const value = store.getSnapshot().value?.workbenchWebMode
-    return value === 'direct' || value === 'unlock' ? value : 'proxy'
-  }
   const termFontSize = (): number => {
     const value = store.getSnapshot().value?.workbenchTermFontSize
     return typeof value === 'number' && Number.isFinite(value) ? Math.min(22, Math.max(9, value)) : 12.5
@@ -1186,9 +1147,11 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       gitPanel.refresh()
     }
     if (page === 'web' && webPanel === undefined) {
-      webPanel = buildWebPanel({ getSessionId: () => sessionId, getDefaultMode: webDefaultMode })
+      webPanel = buildWebPanel()
       webPage.appendChild(webPanel.el)
     }
+    // The frame poll runs only while the 浏览器 page is the visible one.
+    webPanel?.setActive(page === 'web' && open)
     if (page === 'term') {
       if (termPanel === undefined) {
         termPanel = buildTermPanel({ getSessionId: () => sessionId, setStatus, getFontSize: termFontSize })
@@ -2252,6 +2215,8 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       void loadRoot()
     } else {
       closeMenu()
+      // Stop the browser frame poll while the panel is closed.
+      webPanel?.setActive(false)
     }
   }
   const onToggle = (): void => { if (mounted) setOpen(!open) }

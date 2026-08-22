@@ -11,10 +11,12 @@
  * reconciles on every show). The picture is a live SSE stream: the host runs
  * a CDP screencast per viewed tab — Chrome pushes a jpeg frame per visual
  * change and stays silent while idle — so typing echo, scrolling and clicks
- * paint at wire speed with no poll tick. Input mapping: pointer coordinates
- * scale from the displayed image to the CSS viewport each frame reports;
- * printable keys batch ~40ms into `Input.insertText`, special keys go as key
- * events; wheel deltas batch ~60ms.
+ * paint at wire speed with no poll tick. The host viewport is kept at the
+ * panel's own CSS size (pushViewport), so the browser window IS the panel:
+ * sites lay out to the real width and tall content scrolls for real. Input
+ * mapping: pointer coordinates scale from the displayed image to the CSS
+ * viewport each frame reports; printable keys batch ~40ms into
+ * `Input.insertText`, special keys go as key events; wheel deltas batch ~60ms.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/workbench-web
  */
@@ -321,19 +323,20 @@ export function buildWebPanel(): WebPanel {
 
   // ---------- viewport sizing ----------
 
-  // Tell the host to render at THIS panel's aspect ratio: width pinned to a
-  // desktop 1280, height = 1280 × (panelH / panelW). The screencast frame then
-  // has the panel's shape, so `width:100%` fills it top-to-bottom — no dead
-  // band, no letterbox. Debounced; skipped when the shape hasn't moved.
-  let lastVpHeight = 0
+  // Render at THIS panel's own CSS size — the headless window becomes the
+  // panel, exactly like a real browser resized to that shape. The frame's
+  // aspect ratio equals the panel's, so the image fills it with no dead band;
+  // content taller than the panel scrolls for real. Debounced; skipped when
+  // the box hasn't moved.
+  let lastVpKey = ''
   const pushViewport = (): void => {
-    const w = screen.clientWidth
-    const h = screen.clientHeight
+    const w = Math.round(screen.clientWidth)
+    const h = Math.round(screen.clientHeight)
     if (w < 50 || h < 50) return
-    const vpHeight = Math.round(1280 * h / w)
-    if (vpHeight === lastVpHeight) return
-    lastVpHeight = vpHeight
-    void bop('viewport', { width: 1280, height: vpHeight }).catch(() => undefined)
+    const key = `${w}x${h}`
+    if (key === lastVpKey) return
+    lastVpKey = key
+    void bop('viewport', { width: w, height: h }).catch(() => undefined)
   }
   let vpTimer: ReturnType<typeof setTimeout> | undefined
   const resizeObs = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {

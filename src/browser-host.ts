@@ -46,12 +46,14 @@ export function detectBrowsers(): DetectedBrowser[] {
   return CANDIDATES.filter(candidate => existsSync(candidate.path))
 }
 
-/** Headless viewport default. Width stays a normal desktop 1280 so sites serve
- *  their desktop layout; height tracks the panel's aspect ratio (set live via
- *  setViewport) so the jpeg fills the tall narrow panel with no letterbox. */
+/** Headless viewport default, replaced live by setViewport with the panel's
+ *  own CSS size — the browser window IS the panel, exactly as a real browser
+ *  resized to that shape: sites lay out to the real width, tall content
+ *  scrolls, and the jpeg fills the panel with no letterbox or dead band. */
 const VIEW_W = 1280
 const VIEW_H = 800
-/** Screencast frame-size ceiling — the live viewport height varies under it. */
+/** Screencast frame-size ceiling (px) — the live viewport varies under it. */
+const MAX_CAST_W = 2560
 const MAX_CAST_H = 4000
 /** One CDP call's ceiling — a hung browser must not wedge the route. */
 const CALL_TIMEOUT_MS = 15_000
@@ -321,18 +323,19 @@ export class HeadlessBrowser {
   }
 
   /**
-   * Set the rendered viewport from the panel's own box. Width is pinned to a
-   * desktop 1280 (sites keep their desktop layout); the panel sends the height
-   * that makes the frame's aspect ratio match the panel, so `width:100%` fills
-   * it exactly with no dead band. Applied to every open target at once; the
-   * running screencast picks up the new frame size without a restart (its
-   * ceiling is MAX_CAST_H). Cheap and idempotent — safe to call on resize.
+   * Set the rendered viewport to the panel's OWN CSS box (width and height
+   * both). The headless window then equals the panel exactly — a site lays
+   * out to the real width, content taller than the panel scrolls for real,
+   * and the frame's aspect ratio equals the panel's so it fills with no dead
+   * band. Applied to every open target; the running screencast picks up the
+   * new frame size without a restart (ceilings MAX_CAST_W/H). Idempotent.
    */
-  async setViewport(_width: number, height: number): Promise<void> {
+  async setViewport(width: number, height: number): Promise<void> {
     await this.ensure()
+    const w = Math.round(Math.min(MAX_CAST_W, Math.max(320, width)))
     const h = Math.round(Math.min(MAX_CAST_H, Math.max(360, height)))
-    if (h === this.viewport.height) return
-    this.viewport = { width: VIEW_W, height: h }
+    if (w === this.viewport.width && h === this.viewport.height) return
+    this.viewport = { width: w, height: h }
     for (const [, sessionId] of this.attached) await this.applyViewport(sessionId)
   }
 
@@ -438,8 +441,12 @@ export class HeadlessBrowser {
 
   async scroll(targetId: string, x: number, y: number, deltaX: number, deltaY: number): Promise<void> {
     await this.ensure()
+    // CDP mouseWheel deltas share the DOM WheelEvent sign (positive = scroll
+    // down / right), so the panel's raw e.deltaX/Y pass straight through —
+    // negating them (an earlier mistake) scrolled backwards and looked frozen
+    // at the top of a page.
     await this.call('Input.dispatchMouseEvent', {
-      type: 'mouseWheel', x, y, deltaX: -Math.round(deltaX), deltaY: -Math.round(deltaY),
+      type: 'mouseWheel', x, y, deltaX: Math.round(deltaX), deltaY: Math.round(deltaY),
     }, await this.session(targetId))
   }
 
@@ -488,7 +495,7 @@ export class HeadlessBrowser {
       this.casting.add(targetId)
       try {
         await this.call('Page.startScreencast', {
-          format: 'jpeg', quality: 55, maxWidth: VIEW_W, maxHeight: MAX_CAST_H, everyNthFrame: 1,
+          format: 'jpeg', quality: 55, maxWidth: MAX_CAST_W, maxHeight: MAX_CAST_H, everyNthFrame: 1,
         }, sessionId)
       } catch (err) {
         this.casting.delete(targetId)

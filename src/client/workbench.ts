@@ -677,14 +677,14 @@ body[data-yp-wb-dragging] { transition: none; }
 .yp-wb-webtab-add:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.1)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-webbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.12)); flex: none; }
 .yp-wb-webbar .yp-wb-input { flex: 1; }
-/* White ground (matches most pages) so any sub-frame sliver never flashes the
-   panel's dark layer; the viewport is aspect-matched, so normally no sliver. */
+/* White ground so any transient sliver never flashes the panel's dark layer. */
 .yp-wb-webscreen { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #fff; outline: none; }
 .yp-wb-webscreen:focus-visible { box-shadow: inset 0 0 0 2px var(--dsw-alias-button-primary-fill, #3b6ad4); }
-/* Width fills the pane, height follows the frame's aspect — the element box
-   then EQUALS the image content box, so pointer→viewport mapping is exact
-   (no object-fit letterbox to reverse). */
-.yp-wb-webshot { display: block; width: 100%; height: auto; background: #fff; user-select: none; -webkit-user-drag: none; }
+/* The image fills the whole screen box. The host viewport is set to the
+   panel's exact CSS size, so the frame already has this box's aspect ratio —
+   filling it neither letterboxes nor distorts, and the element box equals the
+   displayed image, keeping pointer→viewport mapping exact. */
+.yp-wb-webshot { position: absolute; inset: 0; width: 100%; height: 100%; background: #fff; user-select: none; -webkit-user-drag: none; }
 
 .yp-wb-termpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .yp-wb-termstrip {

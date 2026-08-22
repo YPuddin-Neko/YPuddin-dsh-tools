@@ -86,7 +86,13 @@ export function buildWebPanel(): WebPanel {
   goBtn.className = 'yp-wb-btn'
   goBtn.textContent = '访问'
   const externalBtn = mk('↗', '在系统浏览器打开')
-  bar.append(backBtn, fwdBtn, reloadBtn, address, goBtn, externalBtn)
+  const zoomOut = mk('−', '缩小')
+  const zoomLabel = document.createElement('button')
+  zoomLabel.type = 'button'
+  zoomLabel.className = 'yp-wb-btn yp-wb-zoomlabel'
+  zoomLabel.title = '重置为 100%'
+  const zoomIn = mk('+', '放大')
+  bar.append(backBtn, fwdBtn, reloadBtn, address, goBtn, zoomOut, zoomLabel, zoomIn, externalBtn)
 
   // The screen: one scaled jpeg of the real viewport; clicks/keys land on it.
   const screen = document.createElement('div')
@@ -321,23 +327,42 @@ export function buildWebPanel(): WebPanel {
     screen.focus()
   }
 
-  // ---------- viewport sizing ----------
+  // ---------- viewport sizing + zoom ----------
 
-  // Render at THIS panel's own CSS size — the headless window becomes the
-  // panel, exactly like a real browser resized to that shape. The frame's
-  // aspect ratio equals the panel's, so the image fills it with no dead band;
-  // content taller than the panel scrolls for real. Debounced; skipped when
-  // the box hasn't moved.
+  // Render at the panel's own CSS size DIVIDED BY the zoom: the headless
+  // window becomes the panel, like a real browser resized to that shape and
+  // zoomed. zoom>1 shrinks the viewport so content renders larger; zoom<1
+  // grows it so more fits. The aspect ratio stays the panel's, so the image
+  // shows with neither distortion nor a dead band. Debounced; skipped when the
+  // computed viewport hasn't moved (zoom changes flow through the same path).
+  const ZOOM_KEY = 'yp-wb-zoom'
+  let zoom = 1
+  try { const z = Number(localStorage.getItem(ZOOM_KEY)); if (z >= 0.5 && z <= 2) zoom = z } catch { /* storage may be blocked */ }
   let lastVpKey = ''
   const pushViewport = (): void => {
-    const w = Math.round(screen.clientWidth)
-    const h = Math.round(screen.clientHeight)
-    if (w < 50 || h < 50) return
+    const cw = screen.clientWidth
+    const ch = screen.clientHeight
+    if (cw < 50 || ch < 50) return
+    const w = Math.round(cw / zoom)
+    const h = Math.round(ch / zoom)
     const key = `${w}x${h}`
     if (key === lastVpKey) return
     lastVpKey = key
     void bop('viewport', { width: w, height: h }).catch(() => undefined)
   }
+  const renderZoom = (): void => { zoomLabel.textContent = `${String(Math.round(zoom * 100))}%` }
+  const setZoom = (next: number): void => {
+    const clamped = Math.min(2, Math.max(0.5, Math.round(next * 100) / 100))
+    if (clamped === zoom) return
+    zoom = clamped
+    try { localStorage.setItem(ZOOM_KEY, String(zoom)) } catch { /* storage may be blocked */ }
+    renderZoom()
+    pushViewport()
+  }
+  renderZoom()
+  zoomOut.addEventListener('click', () => { setZoom(zoom - 0.1) })
+  zoomIn.addEventListener('click', () => { setZoom(zoom + 0.1) })
+  zoomLabel.addEventListener('click', () => { setZoom(1) })
   let vpTimer: ReturnType<typeof setTimeout> | undefined
   const resizeObs = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
     if (vpTimer !== undefined) clearTimeout(vpTimer)
@@ -346,21 +371,40 @@ export function buildWebPanel(): WebPanel {
 
   // ---------- input forwarding ----------
 
-  /** Map a pointer event on the displayed image to CSS-viewport coordinates. */
-  const mapPoint = (e: MouseEvent): { x: number; y: number } | undefined => {
+  // The image is `object-fit: contain` (never distorted). When the frame's
+  // aspect ratio differs from the element box, the content is scaled to fit
+  // and centered, leaving letterbox bands; pointer mapping must reverse that —
+  // subtract the band offset and divide by the fitted display size, not the
+  // element box. (Aspect matches the panel in the steady state, so bands are
+  // usually ~0.)
+  const contentBox = (): { left: number; top: number; w: number; h: number } | undefined => {
     const rect = img.getBoundingClientRect()
     if (rect.width === 0 || rect.height === 0 || img.style.display === 'none') return undefined
-    const x = (e.clientX - rect.left) / rect.width * frameW
-    const y = (e.clientY - rect.top) / rect.height * frameH
+    const frameAspect = frameW / frameH
+    const boxAspect = rect.width / rect.height
+    let dispW = rect.width
+    let dispH = rect.height
+    if (frameAspect > boxAspect) dispH = rect.width / frameAspect
+    else dispW = rect.height * frameAspect
+    return { left: rect.left + (rect.width - dispW) / 2, top: rect.top + (rect.height - dispH) / 2, w: dispW, h: dispH }
+  }
+
+  /** Map a pointer event on the displayed image to CSS-viewport coordinates (undefined = outside the picture). */
+  const mapPoint = (e: MouseEvent): { x: number; y: number } | undefined => {
+    const box = contentBox()
+    if (box === undefined) return undefined
+    const x = (e.clientX - box.left) / box.w * frameW
+    const y = (e.clientY - box.top) / box.h * frameH
     if (x < 0 || y < 0 || x > frameW || y > frameH) return undefined
     return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
   }
 
-  /** Same mapping but clamped into the viewport — a live drag may overshoot the image. */
+  /** Same mapping but clamped into the viewport — a live drag may overshoot the picture. */
   const mapPointClamped = (e: MouseEvent): { x: number; y: number } => {
-    const rect = img.getBoundingClientRect()
-    const x = rect.width === 0 ? 0 : (e.clientX - rect.left) / rect.width * frameW
-    const y = rect.height === 0 ? 0 : (e.clientY - rect.top) / rect.height * frameH
+    const box = contentBox()
+    if (box === undefined) return { x: 0, y: 0 }
+    const x = (e.clientX - box.left) / box.w * frameW
+    const y = (e.clientY - box.top) / box.h * frameH
     return {
       x: Math.round(Math.min(frameW, Math.max(0, x)) * 10) / 10,
       y: Math.round(Math.min(frameH, Math.max(0, y)) * 10) / 10,

@@ -677,14 +677,15 @@ body[data-yp-wb-dragging] { transition: none; }
 .yp-wb-webtab-add:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.1)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-webbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.12)); flex: none; }
 .yp-wb-webbar .yp-wb-input { flex: 1; }
+.yp-wb-zoomlabel { min-width: 46px; padding: 0 6px; font-variant-numeric: tabular-nums; text-align: center; }
 /* White ground so any transient sliver never flashes the panel's dark layer. */
 .yp-wb-webscreen { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #fff; outline: none; }
 .yp-wb-webscreen:focus-visible { box-shadow: inset 0 0 0 2px var(--dsw-alias-button-primary-fill, #3b6ad4); }
-/* The image fills the whole screen box. The host viewport is set to the
-   panel's exact CSS size, so the frame already has this box's aspect ratio —
-   filling it neither letterboxes nor distorts, and the element box equals the
-   displayed image, keeping pointer→viewport mapping exact. */
-.yp-wb-webshot { position: absolute; inset: 0; width: 100%; height: 100%; background: #fff; user-select: none; -webkit-user-drag: none; }
+/* object-fit contain NEVER distorts the page — a frame whose aspect differs
+   from the box (e.g. a scrollbar shaved 15px off the width) letterboxes on
+   white instead of stretching. The host viewport tracks the panel's shape, so
+   bands are usually ~0; pointer mapping reverses any that appear (contentBox). */
+.yp-wb-webshot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; user-select: none; -webkit-user-drag: none; }
 
 .yp-wb-termpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .yp-wb-termstrip {

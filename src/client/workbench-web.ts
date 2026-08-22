@@ -86,13 +86,14 @@ export function buildWebPanel(): WebPanel {
   goBtn.className = 'yp-wb-btn'
   goBtn.textContent = '访问'
   const externalBtn = mk('↗', '在系统浏览器打开')
+  const followBtn = mk('', '跟随 agent:自动切到 agent 正在操作的标签并显示它的光标')
   const zoomOut = mk('−', '缩小')
   const zoomLabel = document.createElement('button')
   zoomLabel.type = 'button'
   zoomLabel.className = 'yp-wb-btn yp-wb-zoomlabel'
   zoomLabel.title = '重置为 100%'
   const zoomIn = mk('+', '放大')
-  bar.append(backBtn, fwdBtn, reloadBtn, address, goBtn, zoomOut, zoomLabel, zoomIn, externalBtn)
+  bar.append(backBtn, fwdBtn, reloadBtn, address, goBtn, followBtn, zoomOut, zoomLabel, zoomIn, externalBtn)
 
   // The screen: one scaled jpeg of the real viewport; clicks/keys land on it.
   const screen = document.createElement('div')
@@ -106,7 +107,11 @@ export function buildWebPanel(): WebPanel {
   const hint = document.createElement('div')
   hint.className = 'yp-wb-empty'
   hint.textContent = '输入网址开始浏览——页面在主机的无头浏览器中真实运行,这里是它的屏幕。'
-  screen.append(img, hint)
+  // Agent cursor: a marker the panel drops where the agent clicks/types.
+  const cursor = document.createElement('div')
+  cursor.className = 'yp-wb-agentcursor'
+  cursor.style.display = 'none'
+  screen.append(img, hint, cursor)
 
   el.append(tabsbar, bar, screen)
 
@@ -619,12 +624,85 @@ export function buildWebPanel(): WebPanel {
     }
   })
 
+  // ── Follow the agent: switch to the tab it drives, animate its cursor ──
+  let agentStream: EventSource | undefined
+  let cursorTimer: ReturnType<typeof setTimeout> | undefined
+  const FOLLOW_KEY = 'yp-wb-follow'
+  // Monochrome inline icons (currentColor) — matches the toolbar's other glyph
+  // buttons; the eye/eye-off shapes read the follow state without a color cue.
+  const EYE_ON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>'
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+  let followAgent = localStorage.getItem(FOLLOW_KEY) !== '0'
+  const renderFollow = (): void => {
+    followBtn.dataset.active = String(followAgent)
+    followBtn.innerHTML = followAgent ? EYE_ON : EYE_OFF
+    followBtn.title = followAgent
+      ? '跟随 agent:已开(自动切到 agent 操作的标签并显示光标);点击关闭'
+      : '跟随 agent:已关(agent 在后台标签操作,不打扰当前浏览);点击开启'
+  }
+  followBtn.addEventListener('click', () => {
+    followAgent = !followAgent
+    localStorage.setItem(FOLLOW_KEY, followAgent ? '1' : '0')
+    renderFollow()
+  })
+  renderFollow()
+
+  /** Drop the agent-cursor marker at one viewport point (mapped to the displayed image). */
+  const showAgentCursor = (vx: number, vy: number): void => {
+    const box = contentBox()
+    if (box === undefined) return
+    const sRect = screen.getBoundingClientRect()
+    const px = (box.left - sRect.left) + Math.min(frameW, Math.max(0, vx)) / frameW * box.w
+    const py = (box.top - sRect.top) + Math.min(frameH, Math.max(0, vy)) / frameH * box.h
+    cursor.style.left = `${String(Math.round(px))}px`
+    cursor.style.top = `${String(Math.round(py))}px`
+    cursor.style.display = ''
+    cursor.classList.remove('yp-wb-agentcursor-click')
+    void cursor.offsetWidth // reflow so the ripple animation restarts
+    cursor.classList.add('yp-wb-agentcursor-click')
+    if (cursorTimer !== undefined) clearTimeout(cursorTimer)
+    cursorTimer = setTimeout(() => { cursor.style.display = 'none' }, 2600)
+  }
+
+  /** Make the panel show the tab the agent is operating (syncing tab list if it's new). */
+  const followTab = async (tabId: string): Promise<void> => {
+    if (!tabs.some(t => t.id === tabId)) await syncTabs()
+    const target = tabs.find(t => t.id === tabId)
+    if (target !== undefined && active?.id !== target.id) {
+      active = target
+      renderChips()
+      syncStream()
+    }
+  }
+
+  const syncAgentStream = (): void => {
+    const want = visible && !disposed
+    if (want && agentStream === undefined) {
+      const es = new EventSource(`${WORKBENCH_ROUTE}?op=agentStream`)
+      agentStream = es
+      es.addEventListener('agent', (event) => {
+        if (agentStream !== es || !followAgent) return
+        const ev = JSON.parse((event as MessageEvent).data as string) as { tabId: string; action: string; x?: number; y?: number }
+        void followTab(ev.tabId).then(() => {
+          if (typeof ev.x === 'number' && typeof ev.y === 'number') {
+            const x = ev.x; const y = ev.y
+            requestAnimationFrame(() => { showAgentCursor(x, y) })
+          }
+        }).catch(() => undefined)
+      })
+    } else if (!want && agentStream !== undefined) {
+      agentStream.close()
+      agentStream = undefined
+    }
+  }
+
   return {
     el,
     setActive: (on: boolean) => {
       if (on === visible) return
       visible = on
       syncWatchdog()
+      syncAgentStream()
       if (on) {
         resizeObs?.observe(screen)
         // Match the viewport to the panel BEFORE streaming, so the first frame
@@ -645,6 +723,8 @@ export function buildWebPanel(): WebPanel {
       resizeObs?.disconnect()
       syncStream()
       syncWatchdog()
+      syncAgentStream()
+      if (cursorTimer !== undefined) clearTimeout(cursorTimer)
       if (vpTimer !== undefined) clearTimeout(vpTimer)
       if (wheelTimer !== undefined) clearTimeout(wheelTimer)
       if (typeTimer !== undefined) clearTimeout(typeTimer)

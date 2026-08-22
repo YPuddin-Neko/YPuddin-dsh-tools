@@ -818,6 +818,10 @@ async function handleWorkbenchRoute(
         await handleBrowserStream(browser, url.searchParams.get('id') ?? '', req, res)
         return
       }
+      if (url.searchParams.get('op') === 'agentStream') {
+        handleAgentStream(browser, req, res)
+        return
+      }
       await handleServe(ctx, req, res)
     } catch (err) {
       respondJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
@@ -1021,6 +1025,33 @@ async function handleBrowserStream(browser: HeadlessBrowser, targetId: string, r
     closed = true
     clearInterval(heartbeat)
     unsubscribe?.()
+  })
+}
+
+/**
+ * SSE stream of the global agent-activity channel: one `agent` event per
+ * model-driven browser action, so the panel can follow the tab the agent is
+ * operating and animate a cursor at the click point. Independent of the
+ * per-tab screencast stream (that one is keyed by targetId).
+ */
+function handleAgentStream(browser: HeadlessBrowser, req: IncomingMessage, res: ServerResponse): void {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-store',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  })
+  res.write(': agent stream open\n\n')
+  let closed = false
+  const unsubscribe = browser.subscribeAgent((event) => {
+    if (closed) return
+    res.write(`event: agent\ndata: ${JSON.stringify(event)}\n\n`)
+  })
+  const heartbeat = setInterval(() => { if (!closed) res.write(': hb\n\n') }, 20_000)
+  req.on('close', () => {
+    closed = true
+    clearInterval(heartbeat)
+    unsubscribe()
   })
 }
 

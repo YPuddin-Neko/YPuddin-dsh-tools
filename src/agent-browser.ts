@@ -137,10 +137,9 @@ export function installAgentBrowserTool(
   const ensureTab = async (): Promise<string> => {
     const live = await browser.tabs()
     if (agentTab !== undefined && !live.some(t => t.id === agentTab)) agentTab = undefined
-    if (agentTab === undefined) {
-      // Reuse an existing tab if the panel already opened one; else make ours.
-      agentTab = live[0]?.id ?? (await browser.newTab()).id
-    }
+    // Always the agent's OWN tab — never hijack a tab the human is watching in
+    // the panel. The panel follows this tab on its own (agent-activity channel).
+    if (agentTab === undefined) agentTab = (await browser.newTab()).id
     return agentTab
   }
 
@@ -185,6 +184,8 @@ export function installAgentBrowserTool(
       }
       const tab = await ensureTab()
       let note = ''
+      // Tell the panel which tab the agent is operating, so it can follow along.
+      browser.notifyAgentActivity({ tabId: tab, action: args.action })
 
       switch (args.action) {
         case 'open': {
@@ -201,6 +202,7 @@ export function installAgentBrowserTool(
           if (typeof args.ref !== 'number') throw new Error('click 需要 ref 参数(元素编号)')
           const center = await browser.refCenter(tab, args.ref)
           if (center === undefined) throw new Error(`找不到编号 ${String(args.ref)} 的元素(页面可能已变化,请先 snapshot 重新获取编号)`)
+          browser.notifyAgentActivity({ tabId: tab, action: 'click', x: center.x, y: center.y })
           await browser.click(tab, center.x, center.y, false)
           await settle(900)
           break
@@ -210,6 +212,7 @@ export function installAgentBrowserTool(
           if (typeof args.text !== 'string') throw new Error('type 需要 text 参数')
           const center = await browser.refCenter(tab, args.ref)
           if (center === undefined) throw new Error(`找不到编号 ${String(args.ref)} 的元素(请先 snapshot 重新获取编号)`)
+          browser.notifyAgentActivity({ tabId: tab, action: 'type', x: center.x, y: center.y })
           await browser.click(tab, center.x, center.y, false)
           await browser.typeText(tab, args.text)
           if (args.submit === true) { await browser.key(tab, 'Enter'); await settle(1200) } else await settle(300)

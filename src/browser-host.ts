@@ -131,6 +131,18 @@ export type StreamEvent =
   | { kind: 'nav'; url: string; title: string; canBack: boolean; canForward: boolean }
   | { kind: 'gone' }
 
+/**
+ * One agent-driven browser action, broadcast on the global agent channel so
+ * the panel can follow the tab the model is operating and animate a cursor at
+ * the action point. `x`/`y` are viewport coordinates (present for click/type).
+ */
+export interface AgentActivity {
+  tabId: string
+  action: string
+  x?: number
+  y?: number
+}
+
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }
 
 /**
@@ -151,6 +163,8 @@ export class HeadlessBrowser {
   private userAgent = ''
   /** targetId → live-stream subscribers (screencast runs while non-empty). */
   private readonly streams = new Map<string, Set<(event: StreamEvent) => void>>()
+  /** Global subscribers to agent-driven activity (panel follow + cursor animation). */
+  private readonly agentListeners = new Set<(event: AgentActivity) => void>()
   /** Targets whose screencast is on, plus any pending grace-stop timers. */
   private readonly casting = new Set<string>()
   private readonly stopTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -620,6 +634,26 @@ export class HeadlessBrowser {
     await this.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base }, sessionId)
     if (spec.text !== undefined) await this.call('Input.dispatchKeyEvent', { type: 'char', text: spec.text, ...base }, sessionId)
     await this.call('Input.dispatchKeyEvent', { type: 'keyUp', ...base }, sessionId)
+  }
+
+  /**
+   * Broadcast one agent-driven action on the global agent channel. The panel
+   * uses it to follow the tab the model is operating and to animate a cursor
+   * at the action point. Silent when nothing is listening.
+   */
+  notifyAgentActivity(event: AgentActivity): void {
+    for (const listener of this.agentListeners) {
+      try { listener(event) } catch { /* a broken subscriber must not stop the tool */ }
+    }
+  }
+
+  /**
+   * Subscribe to the global agent-activity channel (one panel connection).
+   * @returns the unsubscribe disposer.
+   */
+  subscribeAgent(listener: (event: AgentActivity) => void): () => void {
+    this.agentListeners.add(listener)
+    return () => { this.agentListeners.delete(listener) }
   }
 
   /**

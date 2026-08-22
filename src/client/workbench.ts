@@ -686,6 +686,10 @@ body[data-yp-wb-dragging] { transition: none; }
    white instead of stretching. The host viewport tracks the panel's shape, so
    bands are usually ~0; pointer mapping reverses any that appear (contentBox). */
 .yp-wb-webshot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; user-select: none; -webkit-user-drag: none; }
+.yp-wb-agentcursor { position: absolute; z-index: 6; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: rgba(37, 99, 235, 0.9); box-shadow: 0 0 0 2px #fff, 0 1px 5px rgba(0, 0, 0, 0.45); pointer-events: none; transition: left 0.16s ease, top 0.16s ease; }
+.yp-wb-agentcursor::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid rgba(37, 99, 235, 0.6); opacity: 0; }
+.yp-wb-agentcursor-click::after { animation: yp-wb-ripple 0.5s ease-out; }
+@keyframes yp-wb-ripple { 0% { transform: scale(0.4); opacity: 0.9; } 100% { transform: scale(2.4); opacity: 0; } }
 
 .yp-wb-termpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .yp-wb-termstrip {

@@ -813,6 +813,10 @@ async function handleWorkbenchRoute(
         await handleProxy(url.searchParams.get('url') ?? '', res)
         return
       }
+      if (url.searchParams.get('op') === 'browserStream') {
+        await handleBrowserStream(browser, url.searchParams.get('id') ?? '', req, res)
+        return
+      }
       await handleServe(ctx, req, res)
     } catch (err) {
       respondJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
@@ -957,6 +961,48 @@ async function handleWorkbenchRoute(
   } catch (err) {
     respondJson(res, 400, { error: err instanceof Error ? err.message : String(err) })
   }
+}
+
+/**
+ * The live view: one SSE stream per open panel, fed by the target's CDP
+ * screencast — Chrome pushes a frame per visual change (typing echo, scroll,
+ * animation) and nothing while idle, so interaction is as fast as the wire
+ * instead of a poll tick. `nav` events carry url/title/history bits; `gone`
+ * ends the stream when the tab closes. A 20s comment heartbeat keeps proxies
+ * from reaping the idle connection.
+ */
+async function handleBrowserStream(browser: HeadlessBrowser, targetId: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (targetId.length === 0) { respondJson(res, 400, { error: '参数 id 缺失' }); return }
+  // Headers must go out before the subscription: its initial nav/frame events
+  // write immediately, and a bare res.write would lock in non-SSE defaults.
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-store',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  })
+  res.write(': stream open\n\n')
+  let closed = false
+  const send = (event: { kind: string; [key: string]: unknown }): void => {
+    if (closed) return
+    res.write(`event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`)
+    if (event.kind === 'gone') { closed = true; res.end() }
+  }
+  let unsubscribe: (() => void) | undefined
+  try {
+    unsubscribe = await browser.subscribe(targetId, send)
+  } catch (err) {
+    // Launch/attach failure surfaces as a terminal event on the open stream.
+    send({ kind: 'fail', error: err instanceof Error ? err.message : String(err) })
+    send({ kind: 'gone' })
+    return
+  }
+  const heartbeat = setInterval(() => { if (!closed) res.write(': hb\n\n') }, 20_000)
+  req.on('close', () => {
+    closed = true
+    clearInterval(heartbeat)
+    unsubscribe?.()
+  })
 }
 
 /**

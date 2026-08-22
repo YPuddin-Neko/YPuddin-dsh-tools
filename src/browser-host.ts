@@ -87,6 +87,12 @@ export interface BrowserFrame {
   canForward: boolean
 }
 
+/** One push event on a target's live stream (SSE fan-out). */
+export type StreamEvent =
+  | { kind: 'frame'; data: string; width: number; height: number }
+  | { kind: 'nav'; url: string; title: string; canBack: boolean; canForward: boolean }
+  | { kind: 'gone' }
+
 interface Pending { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }
 
 /**
@@ -103,6 +109,11 @@ export class HeadlessBrowser {
   private readonly pending = new Map<number, Pending>()
   /** targetId → attached (flat) sessionId. */
   private readonly attached = new Map<string, string>()
+  /** targetId → live-stream subscribers (screencast runs while non-empty). */
+  private readonly streams = new Map<string, Set<(event: StreamEvent) => void>>()
+  /** Targets whose screencast is on, plus any pending grace-stop timers. */
+  private readonly casting = new Set<string>()
+  private readonly stopTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   constructor(private readonly executable: () => string) {}
 
@@ -168,6 +179,8 @@ export class HeadlessBrowser {
     ws.onmessage = (event): void => { this.onMessage(String(event.data)) }
     ws.onclose = (): void => { this.failAll(new Error('浏览器连接已断开')) }
     this.ws = ws
+    // Target discovery feeds the live streams (url/title changes, closures).
+    await this.call('Target.setDiscoverTargets', { discover: true }).catch(() => undefined)
     // The boot tab Chrome opens on its own would show up as a stray row;
     // close every pre-existing page target so the panel starts clean.
     const { targetInfos } = await this.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets')
@@ -177,7 +190,11 @@ export class HeadlessBrowser {
   }
 
   private onMessage(raw: string): void {
-    let msg: { id?: number; result?: unknown; error?: { message?: string }; method?: string; params?: { sessionId?: string; targetId?: string } }
+    let msg: {
+      id?: number; result?: unknown; error?: { message?: string }
+      method?: string; sessionId?: string
+      params?: { sessionId?: number | string; targetId?: string; data?: string; metadata?: { deviceWidth?: number; deviceHeight?: number }; targetInfo?: { targetId: string; type: string; url: string; title: string } }
+    }
     try { msg = JSON.parse(raw) as typeof msg } catch { return }
     if (msg.id !== undefined) {
       const entry = this.pending.get(msg.id)
@@ -188,12 +205,75 @@ export class HeadlessBrowser {
       else entry.resolve(msg.result)
       return
     }
+    // Screencast frames: fan out to the target's subscribers and ack at once
+    // (no ack = Chrome stops sending). The event's flat sessionId names the
+    // target; params.sessionId is the frame's own ack token.
+    if (msg.method === 'Page.screencastFrame' && msg.sessionId !== undefined) {
+      const targetId = this.targetOf(msg.sessionId)
+      const ackToken = msg.params?.sessionId
+      if (typeof ackToken === 'number') {
+        void this.call('Page.screencastFrameAck', { sessionId: ackToken }, msg.sessionId).catch(() => undefined)
+      }
+      if (targetId !== undefined && typeof msg.params?.data === 'string') {
+        this.emit(targetId, {
+          kind: 'frame',
+          data: msg.params.data,
+          width: Math.round(msg.params.metadata?.deviceWidth ?? VIEW_W),
+          height: Math.round(msg.params.metadata?.deviceHeight ?? VIEW_H),
+        })
+      }
+      return
+    }
+    // Url/title changes push nav facts to the stream (discovery is on).
+    if (msg.method === 'Target.targetInfoChanged') {
+      const info = msg.params?.targetInfo
+      if (info !== undefined && info.type === 'page' && this.streams.has(info.targetId)) {
+        void this.navEventOf(info.targetId, info.url, info.title)
+      }
+      return
+    }
+    if (msg.method === 'Target.targetDestroyed') {
+      const targetId = msg.params?.targetId
+      if (targetId !== undefined) {
+        this.attached.delete(targetId)
+        this.emit(targetId, { kind: 'gone' })
+        this.streams.delete(targetId)
+        this.casting.delete(targetId)
+        const timer = this.stopTimers.get(targetId)
+        if (timer !== undefined) { clearTimeout(timer); this.stopTimers.delete(targetId) }
+      }
+      return
+    }
     // Detached targets (tab closed by the page itself) drop from the cache.
     if (msg.method === 'Target.detachedFromTarget') {
       for (const [targetId, sessionId] of this.attached) {
         if (sessionId === msg.params?.sessionId) this.attached.delete(targetId)
       }
     }
+  }
+
+  private targetOf(sessionId: string): string | undefined {
+    for (const [targetId, attached] of this.attached) if (attached === sessionId) return targetId
+    return undefined
+  }
+
+  private emit(targetId: string, event: StreamEvent): void {
+    const listeners = this.streams.get(targetId)
+    if (listeners === undefined) return
+    for (const listener of [...listeners]) listener(event)
+  }
+
+  /** Assemble and emit one nav event (history adds the back/forward bits). */
+  private async navEventOf(targetId: string, url: string, title: string): Promise<void> {
+    let canBack = false
+    let canForward = false
+    try {
+      const sessionId = await this.session(targetId)
+      const nav = await this.call<{ currentIndex: number; entries: unknown[] }>('Page.getNavigationHistory', {}, sessionId)
+      canBack = nav.currentIndex > 0
+      canForward = nav.currentIndex < nav.entries.length - 1
+    } catch { /* a closing tab settles for url/title only */ }
+    this.emit(targetId, { kind: 'nav', url, title, canBack, canForward })
   }
 
   private failAll(error: Error): void {
@@ -320,8 +400,74 @@ export class HeadlessBrowser {
     await this.call('Input.dispatchKeyEvent', { type: 'keyUp', ...base }, sessionId)
   }
 
+  /**
+   * Subscribe to a target's live stream: the first subscriber starts the
+   * screencast (jpeg, viewport-capped — Chrome pushes a frame per visual
+   * change and stays silent while idle), later ones share it. Emits an
+   * initial nav event so the bar paints before the first frame.
+   * @returns the unsubscribe disposer (the last one stops the screencast).
+   */
+  async subscribe(targetId: string, listener: (event: StreamEvent) => void): Promise<() => void> {
+    await this.ensure()
+    const sessionId = await this.session(targetId)
+    let listeners = this.streams.get(targetId)
+    if (listeners === undefined) {
+      listeners = new Set()
+      this.streams.set(targetId, listeners)
+    }
+    listeners.add(listener)
+    // A tab switch races the old connection's teardown against the new one's
+    // start: a stop landing AFTER the fresh start would freeze the stream for
+    // good. The `casting` set makes start idempotent, and stops only run
+    // after a grace delay with a live re-check (cancelled by any new joiner).
+    const pendingStop = this.stopTimers.get(targetId)
+    if (pendingStop !== undefined) {
+      clearTimeout(pendingStop)
+      this.stopTimers.delete(targetId)
+    }
+    if (!this.casting.has(targetId)) {
+      this.casting.add(targetId)
+      try {
+        await this.call('Page.startScreencast', {
+          format: 'jpeg', quality: 55, maxWidth: VIEW_W, maxHeight: VIEW_H, everyNthFrame: 1,
+        }, sessionId)
+      } catch (err) {
+        this.casting.delete(targetId)
+        throw err
+      }
+    }
+    // Prime the bar (and give late joiners a picture) regardless of motion.
+    const { targetInfos } = await this.call<{ targetInfos: { targetId: string; url: string; title: string }[] }>('Target.getTargets')
+    const info = targetInfos.find(row => row.targetId === targetId)
+    if (info !== undefined) void this.navEventOf(targetId, info.url, info.title)
+    void this.frame(targetId).then((frame) => {
+      listener({ kind: 'frame', data: frame.data, width: frame.width, height: frame.height })
+    }).catch(() => undefined)
+    return () => {
+      const set = this.streams.get(targetId)
+      if (set === undefined) return
+      set.delete(listener)
+      if (set.size > 0) return
+      const timer = setTimeout(() => {
+        this.stopTimers.delete(targetId)
+        const current = this.streams.get(targetId)
+        if (current !== undefined && current.size > 0) return
+        this.streams.delete(targetId)
+        if (this.casting.delete(targetId)) {
+          void this.call('Page.stopScreencast', {}, sessionId).catch(() => undefined)
+        }
+      }, 120)
+      this.stopTimers.set(targetId, timer)
+    }
+  }
+
   private teardown(): void {
     this.failAll(new Error('浏览器已重启'))
+    for (const [targetId] of this.streams) this.emit(targetId, { kind: 'gone' })
+    this.streams.clear()
+    for (const [, timer] of this.stopTimers) clearTimeout(timer)
+    this.stopTimers.clear()
+    this.casting.clear()
     try { this.ws?.close() } catch { /* already closed */ }
     this.ws = undefined
     if (this.proc !== undefined && this.proc.exitCode === null) this.proc.kill()

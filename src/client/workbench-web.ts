@@ -8,11 +8,13 @@
  * cookies (profile persists under DSH_HOME), real logins, real SPAs.
  *
  * Tabs are real browser targets (server is the source of truth; the strip
- * reconciles on every show). Input mapping: pointer coordinates scale from
- * the displayed image to the CSS viewport the frame reports; printable keys
- * batch into `Input.insertText`, special keys go as key events; wheel deltas
- * batch ~120ms. A frame is polled ~1.1s while the page is visible, plus an
- * immediate one after every action for tight feedback.
+ * reconciles on every show). The picture is a live SSE stream: the host runs
+ * a CDP screencast per viewed tab — Chrome pushes a jpeg frame per visual
+ * change and stays silent while idle — so typing echo, scrolling and clicks
+ * paint at wire speed with no poll tick. Input mapping: pointer coordinates
+ * scale from the displayed image to the CSS viewport each frame reports;
+ * printable keys batch ~40ms into `Input.insertText`, special keys go as key
+ * events; wheel deltas batch ~60ms.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/workbench-web
  */
@@ -45,9 +47,6 @@ interface WebTab {
   chip: HTMLButtonElement
   chipLabel: HTMLSpanElement
 }
-
-/** One viewport frame from the host. */
-interface Frame { data: string; width: number; height: number; url: string; title: string; canBack: boolean; canForward: boolean }
 
 /** Keys forwarded as key events (everything printable rides insertText). */
 const FORWARDED_KEYS = new Set(['Enter', 'Backspace', 'Delete', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
@@ -106,11 +105,15 @@ export function buildWebPanel(): WebPanel {
   let tabs: WebTab[] = []
   let active: WebTab | undefined
   let visible = false
-  let pollTimer: ReturnType<typeof setInterval> | undefined
-  let pollBusy = false
+  /** Live SSE stream of the active tab (screencast frames + nav pushes). */
+  let stream: EventSource | undefined
+  let streamTabId = ''
   let frameW = 1280
   let frameH = 800
   let disposed = false
+  /** Watchdog: a quiet stream still refreshes a keyframe every ~10s. */
+  let lastFrameAt = 0
+  let watchdog: ReturnType<typeof setInterval> | undefined
 
   /** One browser op against the host; throws the host's error message. */
   const bop = async <T = { ok?: boolean }>(cmd: string, extra: object = {}): Promise<T> => {
@@ -155,42 +158,89 @@ export function buildWebPanel(): WebPanel {
     tabsbar.appendChild(add)
   }
 
-  const applyFrame = (tab: WebTab, frame: Frame): void => {
-    tab.url = frame.url
-    tab.title = frame.title
-    frameW = Math.max(1, frame.width)
-    frameH = Math.max(1, frame.height)
-    img.src = `data:image/jpeg;base64,${frame.data}`
+  const applyShot = (data: string, width: number, height: number): void => {
+    lastFrameAt = Date.now()
+    frameW = Math.max(1, width)
+    frameH = Math.max(1, height)
+    img.src = `data:image/jpeg;base64,${data}`
     img.style.display = ''
     hint.style.display = 'none'
-    backBtn.disabled = !frame.canBack
-    fwdBtn.disabled = !frame.canForward
+  }
+
+  /**
+   * Screencast sends nothing while a page is visually still — correct, but it
+   * also means a silently dead stream looks identical. Every ~10 quiet seconds
+   * pull one keyframe by hand: cheap when healthy, self-healing when not.
+   */
+  const syncWatchdog = (): void => {
+    const want = visible && !disposed
+    if (want && watchdog === undefined) {
+      watchdog = setInterval(() => {
+        const tab = active
+        if (tab === undefined || Date.now() - lastFrameAt < 10_000) return
+        void bop<{ data: string; width: number; height: number }>('frame', { id: tab.id })
+          .then((frame) => { if (active?.id === tab.id) applyShot(frame.data, frame.width, frame.height) })
+          .catch(() => undefined)
+      }, 10_000)
+    } else if (!want && watchdog !== undefined) {
+      clearInterval(watchdog)
+      watchdog = undefined
+    }
+  }
+
+  const applyNav = (tab: WebTab, nav: { url: string; title: string; canBack: boolean; canForward: boolean }): void => {
+    tab.url = nav.url
+    tab.title = nav.title
+    backBtn.disabled = !nav.canBack
+    fwdBtn.disabled = !nav.canForward
     if (document.activeElement !== address) {
-      address.value = frame.url === 'about:blank' ? '' : frame.url
+      address.value = nav.url === 'about:blank' ? '' : nav.url
     }
     renderChips()
   }
 
-  /** Pull one frame of the active tab (busy-deduped; a dead tab resyncs the strip). */
-  const poll = async (): Promise<void> => {
+  /**
+   * Point the live stream at the active tab: Chrome pushes a screencast frame
+   * per visual change (plus nav events), so feedback is wire-speed — no poll
+   * tick. Reopening on the same tab is a no-op; `gone` (tab closed under us)
+   * resyncs the strip.
+   */
+  const syncStream = (): void => {
     const tab = active
-    if (tab === undefined || pollBusy || disposed) return
-    pollBusy = true
-    try {
-      const frame = await bop<Frame>('frame', { id: tab.id })
-      if (active === tab) applyFrame(tab, frame)
-    } catch (err) {
-      // Tab gone (closed by the page) or browser relaunched — resync; a
-      // launch failure surfaces as text on the screen.
-      const message = err instanceof Error ? err.message : String(err)
-      if (/未检测到|不存在|启动超时|进程退出/.test(message)) showError(message)
-      else await syncTabs().catch(() => undefined)
-    } finally {
-      pollBusy = false
+    if (!visible || disposed || tab === undefined) {
+      stream?.close()
+      stream = undefined
+      streamTabId = ''
+      return
     }
-  }
-  const pollSoon = (delay = 140): void => {
-    setTimeout(() => { void poll() }, delay)
+    if (stream !== undefined && streamTabId === tab.id) return
+    stream?.close()
+    streamTabId = tab.id
+    const es = new EventSource(`${WORKBENCH_ROUTE}?op=browserStream&id=${encodeURIComponent(tab.id)}`)
+    stream = es
+    es.addEventListener('frame', (event) => {
+      if (stream !== es || active?.id !== tab.id) return
+      const body = JSON.parse((event as MessageEvent).data as string) as { data: string; width: number; height: number }
+      applyShot(body.data, body.width, body.height)
+    })
+    es.addEventListener('nav', (event) => {
+      if (stream !== es || active?.id !== tab.id) return
+      const body = JSON.parse((event as MessageEvent).data as string) as { url: string; title: string; canBack: boolean; canForward: boolean }
+      applyNav(tab, body)
+    })
+    es.addEventListener('fail', (event) => {
+      if (stream !== es) return
+      const body = JSON.parse((event as MessageEvent).data as string) as { error?: string }
+      showError(body.error ?? '浏览器不可用')
+    })
+    es.addEventListener('gone', () => {
+      if (stream !== es) return
+      stream.close()
+      stream = undefined
+      streamTabId = ''
+      void syncTabs().then(() => { syncStream() }).catch(() => undefined)
+    })
+    // EventSource auto-reconnects on transient drops; nothing to do here.
   }
 
   /** Reconcile the strip with the server's real target list. */
@@ -229,7 +279,7 @@ export function buildWebPanel(): WebPanel {
       if (e.target === close) { void closeTab(tab); return }
       active = tab
       renderChips()
-      pollSoon(0)
+      syncStream()
     })
     return tab
   }
@@ -240,7 +290,7 @@ export function buildWebPanel(): WebPanel {
       await syncTabs()
       active = tabs.find(tab => tab.id === born.id) ?? active
       renderChips()
-      pollSoon(0)
+      syncStream()
       address.focus()
     } catch (err) {
       showError(err instanceof Error ? err.message : String(err))
@@ -250,7 +300,7 @@ export function buildWebPanel(): WebPanel {
   const closeTab = async (tab: WebTab): Promise<void> => {
     try { await bop('close', { id: tab.id }) } catch { /* already gone */ }
     await syncTabs().catch(() => undefined)
-    pollSoon(0)
+    syncStream()
   }
 
   const navigate = (raw: string): void => {
@@ -265,7 +315,6 @@ export function buildWebPanel(): WebPanel {
     hint.textContent = '加载中…'
     if (img.style.display === 'none') hint.style.display = ''
     void bop('nav', { id: tab.id, url })
-      .then(() => { pollSoon(350); pollSoon(1200) })
       .catch((err: unknown) => { showError(err instanceof Error ? err.message : String(err)) })
     screen.focus()
   }
@@ -287,16 +336,17 @@ export function buildWebPanel(): WebPanel {
     const point = mapPoint(e)
     screen.focus()
     if (tab === undefined || point === undefined) return
-    void bop('click', { id: tab.id, ...point }).then(() => { pollSoon(180); pollSoon(900) }).catch(() => undefined)
+    void bop('click', { id: tab.id, ...point }).catch(() => undefined)
   })
   screen.addEventListener('dblclick', (e) => {
     const tab = active
     const point = mapPoint(e)
     if (tab === undefined || point === undefined) return
-    void bop('click', { id: tab.id, ...point, double: true }).then(() => { pollSoon(180) }).catch(() => undefined)
+    void bop('click', { id: tab.id, ...point, double: true }).catch(() => undefined)
   })
 
-  // Wheel deltas batch per ~120ms window, anchored at the latest pointer spot.
+  // Wheel deltas batch per ~60ms window, anchored at the latest pointer spot
+  // (the screencast pushes the scrolled frames back on its own).
   let wheelDX = 0
   let wheelDY = 0
   let wheelAt: { x: number; y: number } | undefined
@@ -317,11 +367,12 @@ export function buildWebPanel(): WebPanel {
       wheelDX = 0
       wheelDY = 0
       if (tab === undefined || at === undefined || (dx === 0 && dy === 0)) return
-      void bop('scroll', { id: tab.id, ...at, dx, dy }).then(() => { pollSoon(160) }).catch(() => undefined)
-    }, 120)
+      void bop('scroll', { id: tab.id, ...at, dx, dy }).catch(() => undefined)
+    }, 60)
   }, { passive: false })
 
-  // Printable keys batch into one insertText; special keys forward as events.
+  // Printable keys batch into one insertText (~40ms — echo rides the
+  // screencast); special keys forward as events.
   let typeBuf = ''
   let typeTimer: ReturnType<typeof setTimeout> | undefined
   const flushType = (): void => {
@@ -330,7 +381,7 @@ export function buildWebPanel(): WebPanel {
     const text = typeBuf
     typeBuf = ''
     if (tab === undefined || text.length === 0) return
-    void bop('type', { id: tab.id, text }).then(() => { pollSoon(160) }).catch(() => undefined)
+    void bop('type', { id: tab.id, text }).catch(() => undefined)
   }
   screen.addEventListener('keydown', (e) => {
     const tab = active
@@ -339,7 +390,6 @@ export function buildWebPanel(): WebPanel {
       e.preventDefault()
       void navigator.clipboard.readText()
         .then((text) => { if (text.length > 0) return bop('type', { id: tab.id, text }) })
-        .then(() => { pollSoon(180) })
         .catch(() => undefined)
       return
     }
@@ -347,13 +397,13 @@ export function buildWebPanel(): WebPanel {
     if (e.key.length === 1) {
       e.preventDefault()
       typeBuf += e.key
-      typeTimer ??= setTimeout(flushType, 140)
+      typeTimer ??= setTimeout(flushType, 40)
       return
     }
     if (FORWARDED_KEYS.has(e.key)) {
       e.preventDefault()
       if (typeTimer !== undefined) { clearTimeout(typeTimer); flushType() }
-      void bop('key', { id: tab.id, key: e.key }).then(() => { pollSoon(180) }).catch(() => undefined)
+      void bop('key', { id: tab.id, key: e.key }).catch(() => undefined)
     }
   })
 
@@ -361,15 +411,15 @@ export function buildWebPanel(): WebPanel {
   goBtn.addEventListener('click', () => { navigate(address.value) })
   backBtn.addEventListener('click', () => {
     const tab = active
-    if (tab !== undefined) void bop('back', { id: tab.id }).then(() => { pollSoon(300); pollSoon(1000) }).catch(() => undefined)
+    if (tab !== undefined) void bop('back', { id: tab.id }).catch(() => undefined)
   })
   fwdBtn.addEventListener('click', () => {
     const tab = active
-    if (tab !== undefined) void bop('forward', { id: tab.id }).then(() => { pollSoon(300); pollSoon(1000) }).catch(() => undefined)
+    if (tab !== undefined) void bop('forward', { id: tab.id }).catch(() => undefined)
   })
   reloadBtn.addEventListener('click', () => {
     const tab = active
-    if (tab !== undefined) void bop('reload', { id: tab.id }).then(() => { pollSoon(400); pollSoon(1400) }).catch(() => undefined)
+    if (tab !== undefined) void bop('reload', { id: tab.id }).catch(() => undefined)
   })
   externalBtn.addEventListener('click', () => {
     const tab = active
@@ -383,19 +433,19 @@ export function buildWebPanel(): WebPanel {
     setActive: (on: boolean) => {
       if (on === visible) return
       visible = on
+      syncWatchdog()
       if (on) {
-        void syncTabs().then(() => { pollSoon(0) }).catch((err: unknown) => {
+        void syncTabs().then(() => { syncStream() }).catch((err: unknown) => {
           showError(err instanceof Error ? err.message : String(err))
         })
-        pollTimer ??= setInterval(() => { void poll() }, 1100)
-      } else if (pollTimer !== undefined) {
-        clearInterval(pollTimer)
-        pollTimer = undefined
+      } else {
+        syncStream()
       }
     },
     dispose: () => {
       disposed = true
-      if (pollTimer !== undefined) clearInterval(pollTimer)
+      syncStream()
+      syncWatchdog()
       if (wheelTimer !== undefined) clearTimeout(wheelTimer)
       if (typeTimer !== undefined) clearTimeout(typeTimer)
       el.remove()

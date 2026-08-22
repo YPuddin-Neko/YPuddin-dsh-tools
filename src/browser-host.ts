@@ -377,6 +377,35 @@ export class HeadlessBrowser {
     await this.call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base }, sessionId)
   }
 
+  /** Press the left button (drag start / first half of a real click). */
+  async mouseDown(targetId: string, x: number, y: number, clickCount: number): Promise<void> {
+    await this.ensure()
+    await this.call('Input.dispatchMouseEvent', {
+      type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount,
+    }, await this.session(targetId))
+  }
+
+  /**
+   * Move with the left button held. `button` MUST be `none` on a move (it
+   * names the button that CAUSED the event; a move has none) — sending `left`
+   * makes Chrome ignore the drag, so text selection / slider captchas never
+   * register. `buttons: 1` is the held-state bitmask that marks the live drag.
+   */
+  async mouseMove(targetId: string, x: number, y: number): Promise<void> {
+    await this.ensure()
+    await this.call('Input.dispatchMouseEvent', {
+      type: 'mouseMoved', x, y, button: 'none', buttons: 1,
+    }, await this.session(targetId))
+  }
+
+  /** Release the left button (drag end / second half of a click). */
+  async mouseUp(targetId: string, x: number, y: number, clickCount: number): Promise<void> {
+    await this.ensure()
+    await this.call('Input.dispatchMouseEvent', {
+      type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount,
+    }, await this.session(targetId))
+  }
+
   async scroll(targetId: string, x: number, y: number, deltaX: number, deltaY: number): Promise<void> {
     await this.ensure()
     await this.call('Input.dispatchMouseEvent', {

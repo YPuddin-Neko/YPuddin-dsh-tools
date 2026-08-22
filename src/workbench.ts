@@ -1037,6 +1037,9 @@ async function handleBrowserOp(browser: HeadlessBrowser, body: Record<string, un
   if (cmd === 'reload') { await browser.reload(id); return { ok: true } }
   if (cmd === 'frame') return await browser.frame(id)
   if (cmd === 'click') { await browser.click(id, num('x'), num('y'), body.double === true); return { ok: true } }
+  if (cmd === 'down') { await browser.mouseDown(id, num('x'), num('y'), typeof body.clickCount === 'number' ? body.clickCount : 1); return { ok: true } }
+  if (cmd === 'move') { await browser.mouseMove(id, num('x'), num('y')); return { ok: true } }
+  if (cmd === 'up') { await browser.mouseUp(id, num('x'), num('y'), typeof body.clickCount === 'number' ? body.clickCount : 1); return { ok: true } }
   if (cmd === 'scroll') { await browser.scroll(id, num('x'), num('y'), num('dx'), num('dy')); return { ok: true } }
   if (cmd === 'type' && typeof body.text === 'string') { await browser.typeText(id, body.text); return { ok: true } }
   if (cmd === 'key' && typeof body.key === 'string') { await browser.key(id, body.key); return { ok: true } }

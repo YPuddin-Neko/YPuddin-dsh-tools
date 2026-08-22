@@ -331,19 +331,77 @@ export function buildWebPanel(): WebPanel {
     return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
   }
 
-  screen.addEventListener('click', (e) => {
+  /** Same mapping but clamped into the viewport — a live drag may overshoot the image. */
+  const mapPointClamped = (e: MouseEvent): { x: number; y: number } => {
+    const rect = img.getBoundingClientRect()
+    const x = rect.width === 0 ? 0 : (e.clientX - rect.left) / rect.width * frameW
+    const y = rect.height === 0 ? 0 : (e.clientY - rect.top) / rect.height * frameH
+    return {
+      x: Math.round(Math.min(frameW, Math.max(0, x)) * 10) / 10,
+      y: Math.round(Math.min(frameH, Math.max(0, y)) * 10) / 10,
+    }
+  }
+
+  // Real pointer forwarding: press / (throttled) moves / release, so drags —
+  // slider captchas, text selection, drag-and-drop — work and a plain click
+  // emerges naturally from press+release at one spot. A promise chain keeps
+  // strict event order over HTTP; queued moves coalesce to the latest point,
+  // preserving the user's actual (human) trajectory at wire pace.
+  let mouseChain: Promise<void> = Promise.resolve()
+  const enqueueMouse = (op: () => Promise<unknown>): void => {
+    mouseChain = mouseChain.then(op).then(() => undefined, () => undefined)
+  }
+  let dragTabId = ''
+  let dragMove: { x: number; y: number } | undefined
+  let dragMoveQueued = false
+  let lastDownAt = 0
+  let lastDownPos = { x: 0, y: 0 }
+  /** clickCount of the in-flight press — the release must carry the same. */
+  let downClickCount = 1
+
+  screen.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return
     const tab = active
     const point = mapPoint(e)
     screen.focus()
     if (tab === undefined || point === undefined) return
-    void bop('click', { id: tab.id, ...point }).catch(() => undefined)
+    e.preventDefault()
+    screen.setPointerCapture(e.pointerId)
+    dragTabId = tab.id
+    // Double-click = a second press landing fast and close (the page needs
+    // matching clickCount on the press/release pair).
+    const now = Date.now()
+    const near = Math.abs(point.x - lastDownPos.x) < 8 && Math.abs(point.y - lastDownPos.y) < 8
+    downClickCount = now - lastDownAt < 400 && near ? 2 : 1
+    lastDownAt = now
+    lastDownPos = point
+    enqueueMouse(() => bop('down', { id: tab.id, ...point, clickCount: downClickCount }))
   })
-  screen.addEventListener('dblclick', (e) => {
-    const tab = active
-    const point = mapPoint(e)
-    if (tab === undefined || point === undefined) return
-    void bop('click', { id: tab.id, ...point, double: true }).catch(() => undefined)
+  screen.addEventListener('pointermove', (e) => {
+    if (dragTabId.length === 0 || active?.id !== dragTabId) return
+    dragMove = mapPointClamped(e)
+    if (dragMoveQueued) return
+    dragMoveQueued = true
+    enqueueMouse(async () => {
+      dragMoveQueued = false
+      const point = dragMove
+      dragMove = undefined
+      if (point === undefined || dragTabId.length === 0) return
+      await bop('move', { id: dragTabId, ...point })
+    })
   })
+  const endDrag = (e: PointerEvent): void => {
+    if (dragTabId.length === 0) return
+    const tabId = dragTabId
+    dragTabId = ''
+    const point = mapPointClamped(e)
+    enqueueMouse(() => bop('up', { id: tabId, ...point, clickCount: downClickCount }))
+  }
+  screen.addEventListener('pointerup', (e) => {
+    if (e.button !== 0) return
+    endDrag(e)
+  })
+  screen.addEventListener('pointercancel', endDrag)
 
   // Wheel deltas batch per ~60ms window, anchored at the latest pointer spot
   // (the screencast pushes the scrolled frames back on its own).

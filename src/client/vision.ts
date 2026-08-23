@@ -37,7 +37,7 @@ export function VisionPage(props: Props) {
   const fieldStyle = { display: 'grid', gap: '6px', marginTop: '4px' }
   return createElement('section', { className: 'yp-section' },
     createElement('h2', { className: 'yp-heading' }, '视觉功能'),
-    createElement('p', { className: 'yp-intro' }, '为已添加的模型单独开启视觉;当不支持视觉的模型收到图片时,自动改用下面选定的全局视觉模型作答。'),
+    createElement('p', { className: 'yp-intro' }, '按模型开启视觉;不支持的模型收到图片时,改由全局视觉模型作答。'),
     createElement('label', { style: fieldStyle },
       createElement('span', { className: 'yp-label' }, '全局视觉模型'),
       createElement('select', {

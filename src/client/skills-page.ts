@@ -101,7 +101,7 @@ export function SkillsPage(): ReactNode {
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, 'Skills 管理'),
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status', style: { marginBottom: '4px' } }, err) : null,
-    h('p', { className: 'yp-intro' }, 'DSH 从 ~/.agents/skills 与 ~/.dsh/skills 两个目录发现 skill,provider 实时监听、增删即时可用。'),
+    h('p', { className: 'yp-intro' }, '管理 ~/.agents/skills 与 ~/.dsh/skills 两个目录;增删即时生效。'),
 
     // ---- Existing skills ----
     h('div', { style: LABEL }, `已有(${String(snap.skills.length)})`),
@@ -131,7 +131,7 @@ export function SkillsPage(): ReactNode {
           type: 'file', disabled: busy, style: { display: 'none' }, onChange: onFolder,
           ref: (el: HTMLInputElement | null) => { if (el !== null) { el.setAttribute('webkitdirectory', ''); el.setAttribute('directory', '') } },
         }))),
-    h('p', { className: 'yp-hint' }, '.md=扁平 skill(文件需自带 name/description frontmatter);文件夹=含 SKILL.md 的完整 bundle(带 references/scripts 等资源)。'),
+    h('p', { className: 'yp-hint' }, '.md=扁平 skill(需 frontmatter);文件夹=含 SKILL.md 的 bundle。'),
 
     // ---- Manual ----
     h('div', { style: LABEL }, '手动新建'),

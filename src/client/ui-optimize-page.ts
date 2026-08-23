@@ -84,7 +84,7 @@ export function UiOptimizePage(props: Props) {
 
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, '原生功能优化'),
-    h('p', { className: 'yp-intro' }, '对 DSH 原生行为的替代与放宽,按项启停。开关即时生效;图片上限写入 profile 补丁层,重启 DSH 后生效。'),
+    h('p', { className: 'yp-intro' }, '按项启停;开关即时生效,补丁层项需重启。'),
     h('div', { className: 'yp-fields' },
       h(SwitchRow, {
         store: props.store, field: 'optStatsWide', label: '状态行加宽',
@@ -98,7 +98,7 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'optStatsLive', label: '状态栏动态化',
-        hint: '流式思考/输出期间,统计行的 LLM 时间每秒走字,输出 token 与 tok/s 按流式文本实时估算(≈ 标记);每步结束自动换回精确值。',
+        hint: '运行时统计行实时走字、token 按流式估算(≈);每步结束换回精确值。',
         onError: setErr,
       }),
       h(SwitchRow, {
@@ -115,7 +115,7 @@ export function UiOptimizePage(props: Props) {
           onChange: (event: { currentTarget: { value: string } }) => { setDirty(true); setDraft(event.currentTarget.value) },
         }),
         h('p', { className: 'yp-hint' },
-          'DSH 默认单张图片上限:旧版 3.5MB;0.1.1 起 20MB 且入库时会压缩到 2048px/4MB。填入 MB 值即可解锁(同时放宽像素/尺寸/聚合上限,并保留原图不被压缩);填 0 恢复默认。上限 200MB。')),
+          'DSH 默认单张 20MB 且入库压缩;填 MB 值解锁并保留原图,填 0 恢复默认(≤200MB)。')),
     ),
     h('div', { className: 'yp-footer' },
       h('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },

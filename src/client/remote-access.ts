@@ -73,7 +73,7 @@ export function RemoteSettingsPage(props: Props) {
   }
   return createElement('section', { className: 'yp-section' },
     createElement('h2', { className: 'yp-heading' }, '远程访问'),
-    createElement('p', { className: 'yp-intro' }, '仅白名单内的设备可通过 http://<本机局域网 IP>:<监听端口> 访问本面板;设置保存后立即生效。'),
+    createElement('p', { className: 'yp-intro' }, '仅白名单设备可经 http://<本机IP>:<监听端口> 访问;保存即生效。'),
     createElement('div', { className: 'yp-fields' },
       createElement('label', { className: 'yp-field' },
         createElement('span', { className: 'yp-label' }, '监听端口'),

@@ -46,7 +46,7 @@ export function McpPage(): ReactNode {
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, 'MCP 管理'),
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status', style: { marginBottom: '4px' } }, err) : null,
-    h('p', { className: 'yp-intro' }, '每个 MCP 服务器是 patch 层里一条 mcp-client 条目,增删即时热载,无需重启。'),
+    h('p', { className: 'yp-intro' }, '增删 MCP 服务器,即时热载。'),
     h('div', { style: LABEL }, `已配置(${String(snap.mcp.length)})`),
     ...snap.mcp.map((s) => h('div', { key: s.serverName, style: ROW },
       h('span', { style: GROW, title: JSON.stringify(s) }, `${s.serverName} · ${s.transport} · ${s.command ?? s.url ?? ''}${(s.args ?? []).length > 0 ? ' ' + (s.args ?? []).join(' ') : ''}`),

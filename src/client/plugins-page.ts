@@ -59,6 +59,6 @@ export function PluginsPage(): ReactNode {
       h('input', { className: 'yp-input', placeholder: 'npm 包名 (安装 / 卸载)', value: pkg, style: { flex: 1 }, onChange: (e: ValueEvent) => setPkg(e.currentTarget.value) }),
       h('button', { className: 'yp-save', disabled: busy || pkg.length === 0, onClick: () => op({ op: 'install', pkg }) }, '安装'),
       h('button', { className: 'yp-input', style: { cursor: 'pointer' }, disabled: busy || pkg.length === 0, onClick: () => op({ op: 'remove', pkg }) }, '卸载')),
-    h('p', { className: 'yp-hint' }, '开关=启用/禁用(改用户 patch,即时热载;本工具箱自身不在列表内)。安装/卸载改依赖,新插件可能需重启 DSH。'),
+    h('p', { className: 'yp-hint' }, '开关即时热载(本工具箱不在列);安装新插件可能需重启 DSH。'),
   )
 }

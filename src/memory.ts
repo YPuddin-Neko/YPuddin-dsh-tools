@@ -215,17 +215,50 @@ export async function testLlmEndpoint(baseUrl: string, apiKey: string, model: st
   return { reply: (typeof content === 'string' ? content : '').trim().slice(0, 60), ms: Date.now() - started }
 }
 
-/** One embedding call — proves the endpoint works AND reveals the true vector dimension. */
-export async function testEmbEndpoint(baseUrl: string, apiKey: string, model: string): Promise<{ dims: number; ms: number }> {
+/**
+ * One embedding call — proves the endpoint works and reports the dimension it
+ * ACTUALLY returns. `requested` mirrors what mem0 will do: it forwards the
+ * configured `embedding_dims` as the OpenAI `dimensions` parameter, which
+ * matryoshka models (Qwen3-Embedding, text-embedding-3-*) honor by truncating.
+ * A backend that ignores or rejects the parameter is the case worth catching
+ * here — configuring a width the model never returns is the collection
+ * dimension-mismatch bug in slow motion.
+ */
+export async function testEmbEndpoint(
+  baseUrl: string,
+  apiKey: string,
+  model: string,
+  requested?: number,
+): Promise<{ dims: number; ms: number; requested?: number; honored?: boolean; note?: string }> {
   const started = Date.now()
-  const payload = await openaiCompatRequest<{ data?: { embedding?: unknown }[] }>(
-    baseUrl, apiKey, '/embeddings',
-    { model, input: '记忆功能维度探测' },
-    30_000,
-  )
+  const body: Record<string, unknown> = { model, input: '记忆功能维度探测' }
+  if (requested !== undefined) body.dimensions = requested
+  let payload: { data?: { embedding?: unknown }[] }
+  try {
+    payload = await openaiCompatRequest<{ data?: { embedding?: unknown }[] }>(baseUrl, apiKey, '/embeddings', body, 30_000)
+  } catch (err) {
+    // Some backends reject `dimensions` outright — retry native so the user
+    // learns the real width instead of only seeing a 400.
+    if (requested === undefined) throw err
+    const native = await openaiCompatRequest<{ data?: { embedding?: unknown }[] }>(
+      baseUrl, apiKey, '/embeddings', { model, input: '记忆功能维度探测' }, 30_000,
+    )
+    const vector = native.data?.[0]?.embedding
+    if (!Array.isArray(vector) || vector.length === 0) throw new Error('端点没有返回向量(响应缺 data[0].embedding)')
+    return {
+      dims: vector.length, ms: Date.now() - started, requested, honored: false,
+      note: `端点不接受 dimensions 参数,只能用原生 ${String(vector.length)} 维`,
+    }
+  }
   const embedding = payload.data?.[0]?.embedding
   if (!Array.isArray(embedding) || embedding.length === 0) throw new Error('端点没有返回向量(响应缺 data[0].embedding)')
-  return { dims: embedding.length, ms: Date.now() - started }
+  const dims = embedding.length
+  if (requested === undefined) return { dims, ms: Date.now() - started }
+  const honored = dims === requested
+  return {
+    dims, ms: Date.now() - started, requested, honored,
+    ...(honored ? {} : { note: `端点忽略了 dimensions=${String(requested)},实际返回 ${String(dims)} 维` }),
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,6 +308,8 @@ interface MemoryOpBody {
   model?: unknown
   /** Probe target kind — selects the stashed-key fallback when apiKey is blank. */
   kind?: unknown
+  /** testEmb: the width to request (mirrors mem0 forwarding `dimensions`). */
+  dims?: unknown
 }
 
 /** The api_key inside one `/configure` model block, when a real one was sent. */
@@ -415,7 +450,8 @@ async function handleMemoryRoute(
       case 'testEmb': {
         if (typeof b.baseUrl !== 'string' || b.baseUrl.length === 0) { respondJson(res, 400, { error: 'baseUrl 必填' }); return }
         if (typeof b.model !== 'string' || b.model.length === 0) { respondJson(res, 400, { error: 'model 必填' }); return }
-        respondJson(res, 200, await testEmbEndpoint(b.baseUrl, probeKey(b, slice), b.model))
+        const want = typeof b.dims === 'number' && b.dims > 0 ? Math.round(b.dims) : undefined
+        respondJson(res, 200, await testEmbEndpoint(b.baseUrl, probeKey(b, slice), b.model, want))
         return
       }
       default:

@@ -302,9 +302,22 @@ export function MemoryPage(props: Props) {
         const out = await memoryOp<{ reply: string; ms: number }>({ op: 'testLlm', baseUrl, apiKey, model, kind })
         setText(`✓ 可用,回复「${out.reply || '(空)'}」,耗时 ${String(out.ms)}ms`)
       } else {
-        const out = await memoryOp<{ dims: number; ms: number }>({ op: 'testEmb', baseUrl, apiKey, model, kind })
-        setText(`✓ 可用,实测维度 ${String(out.dims)},耗时 ${String(out.ms)}ms(已自动填入维度)`)
-        setEmbDims(String(out.dims))
+        // Mirror what mem0 does: forward the typed width as `dimensions`, so a
+        // matryoshka model is probed at the width it will actually be used at.
+        const want = Number(embDims.trim())
+        const dims = Number.isInteger(want) && want > 0 ? want : undefined
+        const out = await memoryOp<{ dims: number; ms: number; requested?: number; honored?: boolean; note?: string }>(
+          { op: 'testEmb', baseUrl, apiKey, model, kind, ...(dims === undefined ? {} : { dims }) })
+        if (out.honored === false) {
+          // The field must match reality or every insert fails on width.
+          setText(`⚠️ ${out.note ?? ''};已把维度改回 ${String(out.dims)},耗时 ${String(out.ms)}ms`)
+          setEmbDims(String(out.dims))
+        } else if (out.requested !== undefined) {
+          setText(`✓ 可用,按 ${String(out.dims)} 维输出(端点支持自定义维度),耗时 ${String(out.ms)}ms`)
+        } else {
+          setText(`✓ 可用,原生维度 ${String(out.dims)},耗时 ${String(out.ms)}ms(已自动填入)`)
+          setEmbDims(String(out.dims))
+        }
       }
     })
   }
@@ -465,7 +478,7 @@ export function MemoryPage(props: Props) {
                       onFetch: () => { fetchModels('emb') },
                       onTest: () => { testModel('emb') },
                     }),
-                    h(Field, { label: 'Embedding 维度', value: embDims, disabled: !writable, placeholder: '点「测试」自动填入', hint: '⚠️ 点「测试」自动实测填入;换 embedding 模型会作废已有记忆向量。', onChange: setEmbDims }),
+                    h(Field, { label: 'Embedding 维度', value: embDims, disabled: !writable, placeholder: '留空点「测试」取原生维度', hint: '必填,决定向量库列宽。支持自定义维度的模型(如 Qwen3-Embedding)可填更小值,点「测试」验证端点是否照办;pgvector 索引上限 2000。', onChange: setEmbDims }),
                     h('div', { style: { display: 'flex', gap: '8px' } },
                       h('button', { type: 'button', className: 'yp-save', disabled: !writable || busy === 'savecfg', onClick: saveConfig }, busy === 'savecfg' ? '写入中…' : '保存模型配置'),
                       h('button', { type: 'button', className: 'yp-save', disabled: cfgLoading, onClick: () => { loadConfig() } }, '重新读取')))),

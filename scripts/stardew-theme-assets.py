@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageChops
 except ImportError:
     sys.exit("需要 Pillow:python3 -m pip install Pillow")
 
@@ -40,6 +40,11 @@ CROPS = [
     ("cursor-default.png", "LooseSprites/Cursors..png", (0, 0, 16, 16), 2),
     ("cursor-wait.png", "LooseSprites/Cursors..png", (16, 0, 16, 16), 2),
     ("cursor-pointer.png", "LooseSprites/Cursors..png", (32, 0, 16, 16), 2),
+    # 点缀图标:金星(junimo 表底排)/ 绿加号(能量 +)
+    ("deco-star.png", "Characters/Junimo..png", (0, 112, 16, 16), 4),
+    ("deco-plus.png", "LooseSprites/Cursors..png", (0, 409, 16, 16), 4),
+    # 羊皮纸内芯(去掉撕边,做整框平铺纹理)
+    ("parchment-tile.png", "LooseSprites/letterBG..png", (24, 24, 272, 128), 4),
 ]
 
 
@@ -64,6 +69,27 @@ def main() -> None:
         img = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
         img.save(out / name)
         print(f"{name}: {img.width}x{img.height}")
+
+    # junimo 是白模(游戏内靠染色),乘法染成游戏绿再放大
+    junimo_src = content / "Characters/Junimo..png"
+    if junimo_src.exists():
+        frame = Image.open(junimo_src).convert("RGBA").crop((0, 0, 16, 16))
+        tinted = ImageChops.multiply(frame, Image.new("RGBA", frame.size, (90, 190, 100, 255)))
+        tinted.putalpha(frame.getchannel("A"))
+        tinted = tinted.resize((96, 96), Image.NEAREST)
+        tinted.save(out / "deco-junimo.png")
+        print("deco-junimo.png: 96x96")
+
+    # 春季草丛三款拼成一条,repeat-x 当地面
+    grass_src = content / "TerrainFeatures/grass..png"
+    if grass_src.exists():
+        sheet = Image.open(grass_src).convert("RGBA")
+        strip = Image.new("RGBA", (66, 20), (0, 0, 0, 0))
+        for i in range(3):
+            strip.paste(sheet.crop((i * 22, 0, i * 22 + 22, 20)), (i * 22, 0))
+        strip = strip.resize((66 * 6, 120), Image.NEAREST)
+        strip.save(out / "grass-strip.png")
+        print("grass-strip.png: 396x120")
     print(f"完成 → {out}")
 
 

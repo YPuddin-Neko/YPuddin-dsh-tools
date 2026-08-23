@@ -214,6 +214,90 @@ body[${ATTR}]:not([data-ds-dark-theme]) [role='dialog'] {
   background: none;
 }
 
+/* ---- 背景:整框羊皮纸纹理(亮色;multiply 让 token 底色透出纹路) ---- */
+body[${ATTR}]:not([data-ds-dark-theme]) [class*='_frame'] {
+  background-image: url('${ASSET}/parchment-tile.png');
+  background-size: 560px;
+  background-blend-mode: multiply;
+}
+
+/* ---- 空态:最外层 hero 容器 = 木框全景明信片(暗色压成月夜)。
+   空态渲染在布局 overlay 层而非 centerCol 里,所以直接钉在 hero 上 ---- */
+body[${ATTR}] [class*='_hero']:not([class*='_hero'] *):not([class*='_hero'] ~ *) {
+  border: 10px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 / 10px stretch;
+  border-radius: 0;
+  background-image: linear-gradient(rgba(255, 240, 206, 0.18), rgba(239, 217, 167, 0.34) 58%, rgba(239, 217, 167, 0.72)), url('${ASSET}/panorama.png');
+  background-size: auto, cover;
+  background-position: center, center 38%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}][data-ds-dark-theme] [class*='_hero']:not([class*='_hero'] *):not([class*='_hero'] ~ *) {
+  background-image: linear-gradient(rgba(16, 13, 28, 0.55), rgba(20, 15, 26, 0.82)), url('${ASSET}/panorama.png');
+}
+
+/* ---- 聊天列底部草地 ---- */
+body[${ATTR}] [class*='_centerCol'] { position: relative; }
+body[${ATTR}] [class*='_centerCol']::after {
+  content: '';
+  position: absolute;
+  /* 会话视图里 composer 底座盖住本层,只会在滚动条槽里露缝——右缩让缝消失 */
+  inset: auto 16px 0 0;
+  height: 24px;
+  background-image: url('${ASSET}/grass-strip.png'), url('${ASSET}/grass-strip.png');
+  background-position: 0 bottom, 33px bottom;
+  background-size: auto 24px, auto 24px;
+  background-repeat: repeat-x;
+  image-rendering: pixelated;
+  pointer-events: none;
+  opacity: 0.85;
+}
+body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::after {
+  filter: brightness(0.45) saturate(0.75);
+  opacity: 0.75;
+}
+
+/* ---- 侧栏底部蹲一只 junimo(composer 祖先链有裁剪,侧栏才是安全锚点) ---- */
+body[${ATTR}] [class*='_sidebarCol'] { position: relative; }
+body[${ATTR}] [class*='_sidebarCol']::after {
+  content: '';
+  position: absolute;
+  bottom: 46px;
+  right: 14px;
+  width: 26px;
+  height: 26px;
+  background: url('${ASSET}/deco-junimo.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* ---- 当前会话行:金星标记 ---- */
+body[${ATTR}] [class*='_sessionRow'][aria-selected='true'] { position: relative; }
+body[${ATTR}] [class*='_sessionRow'][aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  background: url('${ASSET}/deco-star.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* ---- 新会话按钮:游戏绿加号 ---- */
+body[${ATTR}] button[class*='_newSession'] svg { display: none; }
+body[${ATTR}] button[class*='_newSession']::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  background: url('${ASSET}/deco-plus.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
 /* ---- 自家设置卡片:迷你木框 ---- */
 body[${ATTR}] .yp-card {
   border: 7px solid transparent;

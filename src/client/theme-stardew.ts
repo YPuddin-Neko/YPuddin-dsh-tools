@@ -1,0 +1,303 @@
+/**
+ * 星露谷主题 — the whole-panel Stardew Valley skin. Two cooperating halves:
+ *
+ *  - **Token layer**: a `ctx.theme.overrideTokens()` override registered with
+ *    DSH's own theme service, so the palette rides the official presenter
+ *    (inline variables on `<body>`, always winning) and the native
+ *    light/dark/system preference keeps working — light is the farm by day,
+ *    dark is the valley at night.
+ *  - **Companion stylesheet**: everything tokens cannot express — the game's
+ *    nine-slice frames (border-image over pre-upscaled crops; browsers ignore
+ *    `image-rendering` for border-image, hence the 8x nearest-neighbor
+ *    assets), the CJK pixel font, cursors, scrollbars. Scoped under
+ *    `body[data-yp-stardew]` so removing the attribute removes the skin.
+ *
+ * Frames carry the game's fixed warm colors, so dark mode drops their `fill`
+ * keyword (edges only, token background shows through) except the user
+ * bubble, which stays the cream dialogue box in both modes — exactly like
+ * talking to someone at night in game.
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/client/theme-stardew
+ */
+
+import type { RemoteAccessStore } from './store.ts'
+
+/** Minimal structural face of DSH's client theme service (`ctx.theme`). */
+export interface StardewThemeService {
+  overrideTokens(source: string, tokens: Record<string, { light: string; dark: string }>): () => void
+}
+
+/** Host route prefix the skin loads its art and font through. */
+const ASSET = '/ypuddin/theme-asset'
+/** Body attribute the companion stylesheet is scoped under. */
+const ATTR = 'data-yp-stardew'
+const FONT_ATTR = 'data-yp-stardew-font'
+const CURSOR_ATTR = 'data-yp-stardew-cursor'
+const STYLE_ID = 'yp-stardew-style'
+const FONT_LINK_ID = 'yp-stardew-font'
+/** Override-layer identity handed to the theme service. */
+const SOURCE = 'ypuddin-dsh-tools:stardew'
+
+/**
+ * The palette, anchored on pixels sampled from the game sheets: frame orange
+ * `#FA9305→#853605`, outline maroon `#44121C`, dialogue cream `#FFD284`,
+ * letter parchment `#FFDEA6`, textbox brown `#5B2B2A`. Light = day farm
+ * (parchment surfaces, dark-wood primary buttons, junimo-green info), dark =
+ * night valley (dusk-indigo base, lamplit wood surfaces, amber primary).
+ */
+export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
+  '--dsw-alias-bg-base': { light: '#EFD9A7', dark: '#191420' },
+  '--dsw-alias-bg-layer-1': { light: '#FCEBC5', dark: '#2A2018' },
+  '--dsw-alias-bg-layer-2': { light: '#F7E2B2', dark: '#33281D' },
+  '--dsw-alias-bg-layer-3': { light: '#FFF2D6', dark: '#413324' },
+  '--dsw-alias-bg-mask-1': { light: 'rgba(68, 18, 28, 0.3)', dark: 'rgba(0, 0, 0, 0.55)' },
+  '--dsw-alias-bg-mask-2': { light: 'rgba(68, 18, 28, 0.16)', dark: 'rgba(0, 0, 0, 0.25)' },
+  '--dsw-alias-bg-mask-3': { light: 'rgba(68, 18, 28, 0.5)', dark: 'rgba(0, 0, 0, 0.55)' },
+  '--dsw-alias-bg-mask-photo': { light: 'rgba(30, 8, 10, 0.88)', dark: 'rgba(0, 0, 0, 0.9)' },
+  '--dsw-alias-bg-mask-drop': { light: 'rgba(255, 233, 190, 0.72)', dark: 'rgba(42, 32, 24, 0.72)' },
+  '--dsw-alias-bg-module-platform': { light: '#F7E5BC', dark: '#2E241A' },
+  '--dsw-alias-bg-multi-select': { light: '#F7E5BC', dark: '#33281D' },
+  '--dsw-alias-bg-overlay': { light: '#F3DCA4', dark: '#4A3A28' },
+  '--dsw-alias-bg-skeleton': { light: 'rgba(91, 43, 42, 0.06)', dark: 'rgba(255, 222, 166, 0.07)' },
+  '--dsw-alias-border-l1': { light: 'rgba(91, 43, 42, 0.1)', dark: 'rgba(255, 222, 166, 0.08)' },
+  '--dsw-alias-border-l2-darkmode-thin': { light: 'rgba(91, 43, 42, 0.22)', dark: 'rgba(255, 222, 166, 0.1)' },
+  '--dsw-alias-border-l2': { light: 'rgba(91, 43, 42, 0.22)', dark: 'rgba(255, 222, 166, 0.16)' },
+  '--dsw-alias-border-l3': { light: 'rgba(91, 43, 42, 0.32)', dark: 'rgba(255, 222, 166, 0.22)' },
+  '--dsw-alias-border-l4': { light: 'rgba(91, 43, 42, 0.44)', dark: 'rgba(255, 222, 166, 0.3)' },
+  '--dsw-alias-brand-primary-invert': { light: '#44121C', dark: '#FFE9C0' },
+  '--dsw-alias-brand-primary-new-colorprimary-new-color': { light: '#B4652A', dark: '#E8A33D' },
+  '--dsw-alias-brand-primary': { light: '#5B2B2A', dark: '#FFB84D' },
+  '--dsw-alias-brand-text': { light: '#44121C', dark: '#FFE9C0' },
+  '--dsw-alias-button-contrast-fill': { light: '#6E3A2E', dark: '#FFE9C0' },
+  '--dsw-alias-button-elevated-fill': { light: '#FFF0CE', dark: '#4A3A28' },
+  '--dsw-alias-button-floating-fill': { light: '#FCEBC5', dark: '#33281D' },
+  '--dsw-alias-button-floating-hover': { light: '#F3DCA4', dark: '#413324' },
+  '--dsw-alias-button-ghost-active-border': { light: '#A0622F', dark: '#8A6A40' },
+  '--dsw-alias-button-ghost-active-fill': { light: '#F3DCA4', dark: '#453525' },
+  '--dsw-alias-button-ghost-active-hover': { light: '#EDD194', dark: '#52402C' },
+  '--dsw-alias-button-info-fill': { light: '#3E8E49', dark: '#4E9455' },
+  '--dsw-alias-button-info-hover': { light: '#4DA65A', dark: '#5FAB66' },
+  '--dsw-alias-button-primary-dimmed': { light: '#EBD39C', dark: '#4A3A28' },
+  '--dsw-alias-button-primary-fill': { light: '#5B2B2A', dark: '#FFB84D' },
+  '--dsw-alias-button-primary-hover': { light: '#74423A', dark: '#FFC96E' },
+  '--dsw-alias-button-tool-bar-fill-invisible': { light: 'rgba(60, 25, 20, 0.36)', dark: 'rgba(20, 14, 10, 0.4)' },
+  '--dsw-alias-button-tool-bar-fill': { light: 'rgba(91, 43, 42, 0.5)', dark: 'rgba(74, 58, 40, 0.55)' },
+  '--dsw-alias-button-tool-bar-hover': { light: 'rgba(91, 43, 42, 0.62)', dark: 'rgba(74, 58, 40, 0.7)' },
+  '--dsw-alias-interactive-bg-active': { light: 'rgba(139, 69, 19, 0.14)', dark: 'rgba(255, 222, 166, 0.13)' },
+  '--dsw-alias-interactive-bg-hover-accent': { light: 'rgba(139, 69, 19, 0.18)', dark: 'rgba(255, 222, 166, 0.2)' },
+  '--dsw-alias-interactive-bg-hover-danger': { light: 'rgba(200, 40, 30, 0.08)', dark: 'rgba(242, 105, 92, 0.14)' },
+  '--dsw-alias-interactive-bg-hover-solid': { light: '#F3DFAF', dark: '#3A2D1F' },
+  '--dsw-alias-interactive-bg-hover': { light: 'rgba(139, 69, 19, 0.09)', dark: 'rgba(255, 222, 166, 0.08)' },
+  '--dsw-alias-label-caption': { light: '#A9825A', dark: '#9A7E5C' },
+  '--dsw-alias-label-dimmed': { light: '#E2C48D', dark: '#5A462E' },
+  '--dsw-alias-label-primary-bluish': { light: '#44121C', dark: '#FFE9C0' },
+  '--dsw-alias-label-primary-dimmed': { light: '#3A1512', dark: '#F7DFB4' },
+  '--dsw-alias-label-primary-foreground': { light: '#FFEBC4', dark: '#34200F' },
+  '--dsw-alias-label-primary-inverted': { light: '#FFF4DA', dark: '#2A2018' },
+  '--dsw-alias-label-primary': { light: '#44121C', dark: '#FFE9C0' },
+  '--dsw-alias-label-secondary': { light: '#7A4632', dark: '#DFC298' },
+  '--dsw-alias-label-tertiary': { light: '#96603F', dark: '#BE9C6E' },
+  '--dsw-alias-markdown-citation': { light: '#F3DCA4', dark: '#3A2D1E' },
+  '--dsw-alias-markdown-code-block-banner': { light: '#F0DAAB', dark: '#2E241A' },
+  '--dsw-alias-markdown-code-block': { light: '#F6E6BD', dark: '#241C13' },
+  '--dsw-alias-markdown-code-segment-selected': { light: '#FFF0CC', dark: '#453525' },
+  '--dsw-alias-markdown-code-segment-unselected': { light: '#F0DAAB', dark: '#241C13' },
+  '--dsw-alias-markdown-inline-code': { light: '#F3D89F', dark: '#3A2D1E' },
+  '--dsw-alias-markdown-placeholder': { light: '#F7E8C6', dark: '#2E241A' },
+  '--dsw-alias-markdown-tag': { light: '#F3DCA4', dark: '#3A2D1E' },
+  '--dsw-alias-scrollbar-bg-l1': { light: '#C08542', dark: '#6E4E2A' },
+  '--dsw-alias-scrollbar-bg-l2': { light: '#B4712F', dark: '#7E5A33' },
+  '--dsw-alias-scrollbar-hover-l1': { light: '#A9691F', dark: '#84603A' },
+  '--dsw-alias-scrollbar-hover-l2': { light: '#9C5E20', dark: '#946E42' },
+  '--dsw-alias-state-business-primary': { light: '#B4652A', dark: '#E8A33D' },
+  '--dsw-alias-state-business-tertiary': { light: '#F3DFB0', dark: '#4A3826' },
+  '--dsw-alias-state-error-primary': { light: '#C23217', dark: '#F2695C' },
+  '--dsw-alias-state-error-secondary': { light: '#E25B44', dark: '#E25B44' },
+  '--dsw-alias-state-success-primary': { light: '#3E8E49', dark: '#63C177' },
+  '--dsw-alias-state-success-secondary': { light: '#55B368', dark: '#55B368' },
+  '--dsw-alias-state-success-tertiary': { light: '#DCEDCA', dark: '#2E4A2C' },
+  '--dsw-alias-state-warn-label': { light: '#A96214', dark: '#E08914' },
+  '--dsw-alias-state-warn-primary': { light: '#E08914', dark: '#F7AD31' },
+  '--dsw-alias-state-warn-secondary': { light: '#F0A63C', dark: '#FFC96E' },
+  '--dsw-alias-state-warn-tertiary': { light: '#FBECC8', dark: '#3E2F1A' },
+  '--dsw-alias-toast-bg': { light: '#4A2B24', dark: '#4E3B28' },
+  '--dsw-alias-tooltip-bg': { light: '#4A2F37', dark: '#4E3B28' },
+  '--dsw-specific-bubble-highlight': { light: '#F7C061', dark: '#5A462E' },
+  '--dsw-specific-bubble': { light: '#FFD284', dark: '#4A3826' },
+  '--dsw-specific-input-major': { light: '#FFF3D2', dark: '#33281D' },
+  '--dsw-specific-login-input': { light: '#FFF0CE', dark: '#241C13' },
+  '--dsw-specific-menu': { light: '#FFF2D6', dark: '#413324' },
+  '--dsw-specific-selector': { light: '#F7E5BC', dark: '#3A2D1F' },
+  '--dsw-specific-sidebar-fill': { light: '#F2DCA6', dark: '#221A12' },
+  '--dsw-specific-sidebar-nav-item-active-accent': { light: '#FFD284', dark: '#5A462E' },
+  '--dsw-specific-sidebar-nav-item-active': { light: '#F0D290', dark: '#453425' },
+  '--dsw-specific-sidebar-nav-item-hover': { light: '#F7E5BC', dark: '#2E241A' },
+  '--dsw-specific-tip': { light: '#F9ECCA', dark: '#2E241A' },
+}
+
+/**
+ * Everything the token layer cannot express. Class hooks target the stable
+ * local-name half of DSH's CSS-module names — the app build emits
+ * `<hash>_<local>` (`A6tv6a_sessionRow`), so hooks match `_local` with NO
+ * trailing underscore (which also covers the `_local_<hash>_<line>` shape
+ * other pipelines emit); the user bubble is disambiguated from the tooltip
+ * bubble by its `_userStack` parent.
+ */
+function companionCss(): string {
+  return `
+/* ---- 像素字体(仅换 UI 字体变量;代码字体保持等宽可读) ---- */
+body[${ATTR}][${FONT_ATTR}] {
+  --dsw-font-family: 'Fusion Pixel 12px Proportional SC', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+/* ---- 游戏光标:箭头默认、手型点按、输入区还原文本卡尺 ---- */
+body[${ATTR}][${CURSOR_ATTR}] { cursor: url('${ASSET}/cursor-default.png') 2 2, auto; }
+body[${ATTR}][${CURSOR_ATTR}] :is(a, button, [role='button'], [role='menuitem'], [role='option'], [role='tab'], label, select, summary) {
+  cursor: url('${ASSET}/cursor-pointer.png') 12 2, pointer;
+}
+body[${ATTR}][${CURSOR_ATTR}] :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), textarea, [contenteditable='true']) {
+  cursor: text;
+}
+
+/* ---- 滚动条:方角木条 ---- */
+body[${ATTR}]::-webkit-scrollbar, body[${ATTR}] ::-webkit-scrollbar { width: 10px; height: 10px; }
+body[${ATTR}]::-webkit-scrollbar-thumb, body[${ATTR}] ::-webkit-scrollbar-thumb {
+  border-radius: 0;
+  border: 2px solid rgba(68, 18, 28, 0.35);
+}
+
+/* ---- 用户气泡 = 游戏对话框(两种模式都保留奶油底,文字压深) ---- */
+body[${ATTR}] [class*='_userStack'] [class*='_bubble'] {
+  border: 12px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
+  border-radius: 0;
+  background: none;
+  color: #44121C;
+}
+
+/* ---- 输入框 = 游戏 textBox(亮色填底;暗色只描边,底色走 token)。
+   composer 卡片不总在 hero 里(空态才是),用「含 textarea 的卡片」锁定 ---- */
+body[${ATTR}] [class*='_card']:has(textarea) {
+  border: 10px solid transparent;
+  border-image: url('${ASSET}/textbox.png') 64 64 48 / 10px 10px 8px stretch;
+  border-radius: 0;
+  box-shadow: none;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) [class*='_card']:has(textarea) {
+  background: #FFEFC6;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) [class*='_card']:has(textarea) textarea::placeholder {
+  color: #A97E4F;
+}
+
+/* ---- 弹层:菜单/下拉/对话框(按语义角色锁定;tooltip 太小不上框) ---- */
+body[${ATTR}] :is([role='menu'], [role='listbox']) {
+  border: 8px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 / 8px stretch;
+  border-radius: 0;
+  box-shadow: none;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) :is([role='menu'], [role='listbox']) {
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 8px stretch;
+  background: none;
+}
+body[${ATTR}] [role='dialog'] {
+  border: 12px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-radius: 0;
+  box-shadow: none;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) [role='dialog'] {
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
+  background: none;
+}
+
+/* ---- 自家设置卡片:迷你木框 ---- */
+body[${ATTR}] .yp-card {
+  border: 7px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  border-radius: 0;
+}
+
+/* ---- 点睛 ---- */
+body[${ATTR}] ::selection { background: rgba(250, 147, 5, 0.45); }
+body[${ATTR}] :focus-visible { outline-color: #E08914; }
+`
+}
+
+/** Reads the store flags this module reacts to. */
+function flagsOf(store: RemoteAccessStore): { on: boolean; font: boolean; cursor: boolean } {
+  const value = store.getSnapshot().value
+  return {
+    on: value?.themeStardew === true,
+    font: value?.themePixelFont === true,
+    cursor: value?.themeCursor === true,
+  }
+}
+
+/**
+ * Install the skin: companion stylesheet + body attributes + font `<link>` +
+ * the token override layer (through DSH's theme service, read lazily so a
+ * composition without it still gets the stylesheet half).
+ * @param store - settings store carrying the theme flags.
+ * @param themeService - lazy accessor for `ctx.theme` (undefined = no service).
+ * @returns disposer removing every trace of the skin.
+ */
+export function installStardewTheme(
+  store: RemoteAccessStore,
+  themeService: () => StardewThemeService | undefined,
+): () => void {
+  let style: HTMLStyleElement | undefined
+  let fontLink: HTMLLinkElement | undefined
+  let tokenLayer: (() => void) | undefined
+
+  const sync = (): void => {
+    const { on, font, cursor } = flagsOf(store)
+    const body = document.body
+    body.toggleAttribute(ATTR, on)
+    body.toggleAttribute(FONT_ATTR, on && font)
+    body.toggleAttribute(CURSOR_ATTR, on && cursor)
+    if (on && style === undefined) {
+      style = document.createElement('style')
+      style.id = STYLE_ID
+      style.textContent = companionCss()
+      document.head.appendChild(style)
+    } else if (!on && style !== undefined) {
+      style.remove()
+      style = undefined
+    }
+    // The font css is a real <link> (not inline) so its relative url(./files/…)
+    // chunk references resolve against the stylesheet URL. Tied to the font
+    // flag so the 600KB CJK font never downloads while it is off.
+    if (on && font && fontLink === undefined) {
+      fontLink = document.createElement('link')
+      fontLink.id = FONT_LINK_ID
+      fontLink.rel = 'stylesheet'
+      fontLink.href = `${ASSET}/font/index.css`
+      document.head.appendChild(fontLink)
+    } else if ((!on || !font) && fontLink !== undefined) {
+      fontLink.remove()
+      fontLink = undefined
+    }
+    if (on && tokenLayer === undefined) {
+      tokenLayer = themeService()?.overrideTokens(SOURCE, STARDEW_TOKENS)
+    } else if (!on && tokenLayer !== undefined) {
+      const dispose = tokenLayer
+      tokenLayer = undefined
+      dispose()
+    }
+  }
+
+  const unsubscribe = store.subscribe(sync)
+  sync()
+  return () => {
+    unsubscribe()
+    tokenLayer?.()
+    style?.remove()
+    fontLink?.remove()
+    document.body.removeAttribute(ATTR)
+    document.body.removeAttribute(FONT_ATTR)
+    document.body.removeAttribute(CURSOR_ATTR)
+  }
+}

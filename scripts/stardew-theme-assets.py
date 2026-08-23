@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""星露谷主题素材生成器。
+
+从本地解包好的游戏 Content 目录裁切主题要用的 UI 贴图,最近邻放大后写进
+DSH profile 的 theme-assets/ 目录。游戏原图有版权,仓库只带这份配方;
+产物永远只落在本机。用法:
+
+    python3 scripts/stardew-theme-assets.py \
+        --content "/path/to/Stardew valley" \
+        --out ~/.dsh/profiles/web/theme-assets
+
+预放大是必须的:浏览器的 border-image 不吃 image-rendering: pixelated,
+小图直接平滑缩放会糊;8x 最近邻之后残余的平滑缩放已看不出来。
+"""
+
+import argparse
+import sys
+from pathlib import Path
+
+try:
+    from PIL import Image
+except ImportError:
+    sys.exit("需要 Pillow:python3 -m pip install Pillow")
+
+# (输出名, 图集相对路径, 裁切区域 (x,y,w,h) 或 None=整图, 放大倍数)
+CROPS = [
+    # 经典菜单木框(drawTextureBox 默认九宫,切 6px → 8x 后 48px)
+    ("frame-menu.png", "LooseSprites/Cursors..png", (384, 373, 18, 18), 8),
+    # 迷你框(按钮用,切 5px → 8x 后 40px)
+    ("frame-mini.png", "LooseSprites/Cursors..png", (384, 396, 15, 15), 8),
+    # 悬浮提示框(切 12px → 8x 后 96px)
+    ("frame-hover.png", "LooseSprites/hoverBox..png", None, 8),
+    # 文本输入框(整条,左右端 8px → 8x 后 64px)
+    ("textbox.png", "LooseSprites/textBox..png", None, 8),
+    # 信纸羊皮纸(大面板背景;下缘 178 以下是另一枚小贴图)
+    ("parchment.png", "LooseSprites/letterBG..png", (0, 0, 320, 178), 4),
+    # 标题屏全景(整体背景,弱化使用)
+    ("panorama.png", "LooseSprites/stardewPanorama..png", None, 2),
+    # 光标三件套:箭头 / 沙漏(等待)/ 手(pointer)
+    ("cursor-default.png", "LooseSprites/Cursors..png", (0, 0, 16, 16), 2),
+    ("cursor-wait.png", "LooseSprites/Cursors..png", (16, 0, 16, 16), 2),
+    ("cursor-pointer.png", "LooseSprites/Cursors..png", (32, 0, 16, 16), 2),
+]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--content", required=True, help="解包好的游戏 Content 目录")
+    ap.add_argument("--out", required=True, help="DSH profile 的 theme-assets 目录")
+    args = ap.parse_args()
+    content = Path(args.content).expanduser()
+    out = Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+
+    for name, rel, box, scale in CROPS:
+        src = content / rel
+        if not src.exists():
+            print(f"跳过 {name}:找不到 {src}")
+            continue
+        img = Image.open(src).convert("RGBA")
+        if box is not None:
+            x, y, w, h = box
+            img = img.crop((x, y, x + w, y + h))
+        img = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
+        img.save(out / name)
+        print(f"{name}: {img.width}x{img.height}")
+    print(f"完成 → {out}")
+
+
+if __name__ == "__main__":
+    main()

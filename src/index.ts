@@ -40,6 +40,7 @@ import { installArchived } from './archived.ts'
 import { installWorkbench } from './workbench.ts'
 import { installTerminal } from './terminal.ts'
 import { installPetAssets } from './pet-assets.ts'
+import { installThemeAssets } from './theme-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
 import { installMemory } from './memory.ts'
 import { installMemoryTool } from './memory-tool.ts'
@@ -62,6 +63,7 @@ export { listVisionCatalog, messagesHaveImage, validateVisionSettings } from './
 export { encodeSessionSegment, ARCHIVED_ROUTE_PATH } from './archived.ts'
 export { resolveRelPath, isWithinRoot, WORKBENCH_ROUTE_PATH } from './workbench.ts'
 export { validateMemorySettings, MEMORY_ROUTE_PATH } from './memory.ts'
+export { validThemeRel, THEME_ASSET_ROUTE_PATH } from './theme-assets.ts'
 export type { MemorySettingsSlice, MemoryItem } from './memory.ts'
 
 export const name = 'ypuddin-dsh-tools'
@@ -99,6 +101,7 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installWorkbench(ctx, scope), 'ypuddin-dsh-tools: workbench')
   ctx.effect(() => installTerminal(ctx, scope), 'ypuddin-dsh-tools: terminal')
   ctx.effect(() => installPetAssets(ctx, scope), 'ypuddin-dsh-tools: pet-assets')
+  ctx.effect(() => installThemeAssets(ctx, scope), 'ypuddin-dsh-tools: theme-assets')
   ctx.effect(() => installMemory(ctx, scope), 'ypuddin-dsh-tools: memory')
   ctx.effect(() => installMemoryTool(ctx, scope), 'ypuddin-dsh-tools: memory-tool')
   ctx.effect(() => installMemoryAuto(ctx, scope), 'ypuddin-dsh-tools: memory-auto')

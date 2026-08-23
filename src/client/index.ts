@@ -36,6 +36,9 @@ import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { PetPage } from './pet-page.ts'
 import { MemoryPage } from './memory-page.ts'
+import { installStardewTheme } from './theme-stardew.ts'
+import type { StardewThemeService } from './theme-stardew.ts'
+import { ThemePage } from './theme-page.ts'
 
 export const name = 'ypuddin-dsh-tools-client'
 export const inject = ['slots']
@@ -106,6 +109,9 @@ export function apply(ctx: Context): void {
     connection: ctx.get('connection') as PetSources['connection'],
   }
   ctx.effect(() => installPet(store, petSources), 'ypuddin-dsh-tools: pet')
+  // The Stardew skin: the token layer rides DSH's own theme service, read
+  // lazily so a composition without it still gets the stylesheet half.
+  ctx.effect(() => installStardewTheme(store, () => ctx.get('theme') as StardewThemeService | undefined), 'ypuddin-dsh-tools: stardew-theme')
   const props: Props = { store }
   const injectProps = () => props
   // rc.7 made `settings.plugin.item` a KEYED slot: the tab pairs each settings
@@ -152,5 +158,6 @@ export function apply(ctx: Context): void {
   gatedSection(() => store.getSnapshot().value?.archivedEnabled === true, { id: 'ypuddin-archived', order: 36, label: '会话归档' }, ArchivedPage)
   gatedSection(() => store.getSnapshot().value?.workbenchEnabled === true, { id: 'ypuddin-workbench', order: 37, label: '工作台设置' }, WorkbenchPage)
   gatedSection(() => store.getSnapshot().value?.memoryEnabled === true, { id: 'ypuddin-memory', order: 38, label: '记忆设置' }, MemoryPage)
+  gatedSection(() => store.getSnapshot().value?.themeStardew === true, { id: 'ypuddin-theme', order: 39, label: '星露谷主题' }, ThemePage)
   gatedSection(() => store.getSnapshot().value?.petEnabled === true, { id: 'ypuddin-pet', order: 35, label: '宠物设置' }, PetPage)
 }

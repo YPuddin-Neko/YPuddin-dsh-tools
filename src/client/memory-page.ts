@@ -61,15 +61,14 @@ function Field(props: {
 }
 
 /**
- * Model-name row: input (with datalist suggestions), a fetch-models button, a
- * test button with its inline result, and clickable chips for the fetched
- * models (the datalist alone is easy to miss).
+ * Model-name row: input (with datalist suggestions), a fetch-models button
+ * (fetch opens the picker modal), and a test button with its inline result.
  */
 function ModelRow(props: {
   label: string
   value: string
-  models: string[]
   listId: string
+  models: string[]
   placeholder: string
   disabled: boolean
   busyList: boolean
@@ -79,7 +78,6 @@ function ModelRow(props: {
   onFetch: () => void
   onTest: () => void
 }): ReturnType<typeof h> {
-  const shown = props.models.slice(0, 12)
   return h('div', { className: 'yp-field' },
     h('span', { className: 'yp-label' }, props.label),
     h('div', { style: { display: 'flex', gap: '8px' } },
@@ -91,14 +89,49 @@ function ModelRow(props: {
       h('datalist', { id: props.listId }, props.models.map(id => h('option', { key: id, value: id }))),
       h('button', { type: 'button', className: 'yp-save', disabled: props.disabled || props.busyList, onClick: props.onFetch }, props.busyList ? '获取中…' : '获取模型列表'),
       h('button', { type: 'button', className: 'yp-save', disabled: props.disabled || props.busyTest, onClick: props.onTest }, props.busyTest ? '测试中…' : '测试')),
-    shown.length > 0 ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '6px' } },
-      shown.map(id => h('button', {
-        key: id, type: 'button',
-        style: { fontSize: '11px', padding: '2px 8px', borderRadius: '99px', cursor: 'pointer', border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.35))', background: id === props.value ? 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.18))' : 'transparent', color: 'inherit' },
-        onClick: () => { props.onChange(id) },
-      }, id)),
-      props.models.length > shown.length ? h('span', { className: 'yp-hint', style: { alignSelf: 'center', margin: 0 } }, `等 ${String(props.models.length)} 个(输入框内可搜索补全)`) : null) : null,
     props.testText.length > 0 ? h('p', { className: 'yp-hint', role: 'status', style: { margin: '4px 0 0' } }, props.testText) : null)
+}
+
+/** Centered model-picker modal: search box + scrollable list, click to pick. */
+function ModelPicker(props: {
+  title: string
+  models: string[]
+  current: string
+  onPick: (id: string) => void
+  onClose: () => void
+}): ReturnType<typeof h> {
+  const [filter, setFilter] = useState('')
+  const shown = filter.trim().length === 0
+    ? props.models
+    : props.models.filter(id => id.toLowerCase().includes(filter.trim().toLowerCase()))
+  return h('div', {
+    style: { position: 'fixed', inset: 0, zIndex: 2147482600, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    onClick: props.onClose,
+  },
+    h('div', {
+      style: { width: 'min(520px, 92vw)', maxHeight: '64vh', display: 'flex', flexDirection: 'column', background: 'var(--dsw-alias-bg-layer-1, #222)', border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.35))', borderRadius: '10px', boxShadow: '0 12px 40px rgba(0,0,0,0.4)', padding: '12px' },
+      onClick: (event: { stopPropagation: () => void }) => { event.stopPropagation() },
+    },
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' } },
+        h('span', { className: 'yp-label', style: { flex: 1 } }, `${props.title}(${String(props.models.length)} 个,点击选用)`),
+        h('button', { type: 'button', className: 'yp-save', style: { padding: '2px 10px' }, onClick: props.onClose }, '×')),
+      h('input', {
+        className: 'yp-input', type: 'text', placeholder: '输入关键字过滤…', autoFocus: true,
+        value: filter,
+        onChange: (event: { currentTarget: { value: string } }) => { setFilter(event.currentTarget.value) },
+      }),
+      h('div', { style: { marginTop: '8px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '2px' } },
+        shown.length === 0 ? h('p', { className: 'yp-hint' }, '没有匹配的模型。') : shown.map(id => h('button', {
+          key: id, type: 'button',
+          style: {
+            textAlign: 'left', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '12.5px',
+            border: 'none', color: 'inherit',
+            background: id === props.current ? 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.18))' : 'transparent',
+          },
+          onMouseEnter: (event: { currentTarget: { style: { background: string } } }) => { event.currentTarget.style.background = 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.18))' },
+          onMouseLeave: (event: { currentTarget: { style: { background: string } } }) => { event.currentTarget.style.background = id === props.current ? 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.18))' : 'transparent' },
+          onClick: () => { props.onPick(id) },
+        }, `${id === props.current ? '✓ ' : ''}${id}`)))))
 }
 
 /** The recalled/listed memory rows with delete buttons. */
@@ -172,6 +205,8 @@ export function MemoryPage(props: Props) {
   const [embProvider, setEmbProvider] = useState('openai')
   const [embModels, setEmbModels] = useState<string[]>([])
   const [embTestText, setEmbTestText] = useState('')
+  /** Which model list the picker modal is showing (undefined = closed). */
+  const [pickerFor, setPickerFor] = useState<'llm' | 'emb' | undefined>(undefined)
 
   // --- memory browser ---
   const [browseQuery, setBrowseQuery] = useState('')
@@ -250,9 +285,8 @@ export function MemoryPage(props: Props) {
       const out = await memoryOp<{ models: string[] }>({ op: 'models', baseUrl, apiKey })
       if (kind === 'llm') setLlmModels(out.models)
       else setEmbModels(out.models)
-      setNotice(out.models.length > 0
-        ? { kind: 'ok', text: `获取到 ${String(out.models.length)} 个模型,点击下方模型名可直接填入。` }
-        : { kind: 'error', text: '端点可达,但没有返回任何模型。' })
+      if (out.models.length > 0) setPickerFor(kind)
+      else setNotice({ kind: 'error', text: '端点可达,但没有返回任何模型。' })
     })
   }
 
@@ -340,7 +374,18 @@ export function MemoryPage(props: Props) {
 
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, '记忆设置'),
-    h('p', { className: 'yp-intro' }, '跨会话长期记忆,后端为你自托管的 mem0 服务器。模型配置直接写入 mem0(无需其 dashboard);agent 通过 memory 工具查存记忆。'),
+    h('p', { className: 'yp-intro' }, '为 agent 提供跨会话记忆(mem0 后端)。'),
+    pickerFor !== undefined ? h(ModelPicker, {
+      title: pickerFor === 'llm' ? '选择提取 LLM 模型' : '选择 Embedding 模型',
+      models: pickerFor === 'llm' ? llmModels : embModels,
+      current: pickerFor === 'llm' ? llmModel : embModel,
+      onPick: (id: string) => {
+        if (pickerFor === 'llm') setLlmModel(id)
+        else setEmbModel(id)
+        setPickerFor(undefined)
+      },
+      onClose: () => { setPickerFor(undefined) },
+    }) : null,
 
     // -- 服务器连接 --
     h('div', { className: 'yp-fields' },
@@ -348,7 +393,7 @@ export function MemoryPage(props: Props) {
       h(Field, {
         label: 'API key(ADMIN_API_KEY)', value: key, disabled: !writable, password: true,
         placeholder: keyIsSet ? '已配置(留空保持不变)' : '部署时 .env 里的 ADMIN_API_KEY',
-        hint: 'key 只保存在主机侧,浏览器端不可读;模型配置的写入需要管理员 key。',
+        hint: '仅存于主机侧,浏览器不可读。',
         onChange: (v: string) => { setDirty(true); setKey(v) },
       }),
       h(Field, { label: '用户标识(user_id)', value: userId, disabled: !writable, hint: '同一 user_id 的记忆在所有 agent 间共享。', onChange: (v: string) => { setDirty(true); setUserId(v) } }),
@@ -356,7 +401,7 @@ export function MemoryPage(props: Props) {
       h('div', { className: 'yp-field', style: { flexDirection: 'row', alignItems: 'center', gap: '12px' } },
         h('span', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } },
           h('span', { className: 'yp-label' }, '记忆工具(memory)'),
-          h('p', { className: 'yp-hint', style: { margin: 0 } }, '注册给模型的 memory 工具(save/search/recent),关掉则模型不可查存记忆。')),
+          h('p', { className: 'yp-hint', style: { margin: 0 } }, '给模型注册 memory 工具(save/search/recent)。')),
         h(Toggle, { checked: value?.memoryToolEnabled !== false, disabled: !writable || busy === 'tool', onChange: (next: boolean) => { flipTool(next) } })),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { type: 'button', className: 'yp-save', disabled: !writable || busy.length > 0, onClick: saveConnection }, busy === 'save' ? '保存中…' : '保存连接'),
@@ -369,10 +414,10 @@ export function MemoryPage(props: Props) {
 
     // -- 模型配置 --
     h('h3', { className: 'yp-heading', style: { fontSize: '13px', marginTop: '18px' } }, '模型配置(写入 mem0)'),
-    h('p', { className: 'yp-intro' }, 'mem0 用「提取 LLM」把对话蒸馏成事实、用「embedding 模型」做语义检索,均为 OpenAI 兼容接口,base_url/模型名/key 自由指定。「获取模型列表」和「测试」直接探测你填的端点,不经过 mem0;写进 mem0 之后的连通以「全链路测试」为准。'),
+    h('p', { className: 'yp-intro' }, 'OpenAI 兼容接口;「获取模型列表」「测试」直连所填端点,保存后以「全链路测试」为准。'),
     h('div', { className: 'yp-fields' },
       !configured
-        ? h('p', { className: 'yp-hint' }, '先在上方保存 mem0 服务器连接,这里会自动读取当前模型配置。')
+        ? h('p', { className: 'yp-hint' }, '先保存上方服务器连接。')
         : (cfgLoading && !cfgLoaded)
             ? h('p', { className: 'yp-hint', role: 'status' }, '正在读取当前模型配置……')
             : (!cfgLoaded)
@@ -382,7 +427,7 @@ export function MemoryPage(props: Props) {
                 : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
                     h('p', { className: 'yp-label', style: { margin: 0 } }, `提取 LLM(provider: ${llmProvider})`),
                     h(Field, { label: 'LLM base_url', value: llmBase, disabled: !writable, placeholder: 'https://api.deepseek.com/v1', onChange: setLlmBase }),
-                    h(Field, { label: 'LLM API key', value: llmKey, disabled: !writable, password: true, placeholder: llmKeySet ? '已配置(留空保持不变;获取列表/测试需重新填入)' : 'sk-…', onChange: setLlmKey }),
+                    h(Field, { label: 'LLM API key', value: llmKey, disabled: !writable, password: true, placeholder: llmKeySet ? '已配置,留空不改;测试需重填' : 'sk-…', onChange: setLlmKey }),
                     h(ModelRow, {
                       label: 'LLM 模型名', value: llmModel, models: llmModels, listId: 'yp-llm-modellist',
                       placeholder: 'deepseek-chat', disabled: !writable, busyList: busy === 'models-llm', busyTest: busy === 'test-llm',
@@ -392,8 +437,8 @@ export function MemoryPage(props: Props) {
                       onTest: () => { testModel('llm') },
                     }),
                     h('p', { className: 'yp-label', style: { margin: '6px 0 0' } }, `Embedding(provider: ${embProvider})`),
-                    h(Field, { label: 'Embedding base_url', value: embBase, disabled: !writable, placeholder: 'http://ollama:11434/v1(注意:mem0 容器视角的地址)', onChange: setEmbBase }),
-                    h(Field, { label: 'Embedding API key', value: embKey, disabled: !writable, password: true, placeholder: embKeySet ? '已配置(留空保持不变;获取列表/测试需重新填入)' : '端点不需要就留空', onChange: setEmbKey }),
+                    h(Field, { label: 'Embedding base_url', value: embBase, disabled: !writable, placeholder: 'https://…/v1', onChange: setEmbBase }),
+                    h(Field, { label: 'Embedding API key', value: embKey, disabled: !writable, password: true, placeholder: embKeySet ? '已配置,留空不改;测试需重填' : '端点不需要就留空', onChange: setEmbKey }),
                     h(ModelRow, {
                       label: 'Embedding 模型名', value: embModel, models: embModels, listId: 'yp-emb-modellist',
                       placeholder: 'bge-m3', disabled: !writable, busyList: busy === 'models-emb', busyTest: busy === 'test-emb',
@@ -402,7 +447,7 @@ export function MemoryPage(props: Props) {
                       onFetch: () => { fetchModels('emb') },
                       onTest: () => { testModel('emb') },
                     }),
-                    h(Field, { label: 'Embedding 维度', value: embDims, disabled: !writable, placeholder: '点上方「测试」自动实测填入', hint: '⚠️ 维度随模型定,配错检索直接失效;换 embedding 模型 = 旧记忆向量作废,需清库重嵌入,请慎重。', onChange: setEmbDims }),
+                    h(Field, { label: 'Embedding 维度', value: embDims, disabled: !writable, placeholder: '点「测试」自动填入', hint: '⚠️ 点「测试」自动实测填入;换 embedding 模型会作废已有记忆向量。', onChange: setEmbDims }),
                     h('div', { style: { display: 'flex', gap: '8px' } },
                       h('button', { type: 'button', className: 'yp-save', disabled: !writable || busy === 'savecfg', onClick: saveConfig }, busy === 'savecfg' ? '写入中…' : '保存模型配置'),
                       h('button', { type: 'button', className: 'yp-save', disabled: cfgLoading, onClick: () => { loadConfig() } }, '重新读取')))),

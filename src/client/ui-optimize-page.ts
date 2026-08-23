@@ -17,14 +17,19 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optChatNav' | 'optStatsLive'
+  field: 'optStatsWide' | 'optChatNav' | 'optStatsLive' | 'optNoAutoOpen'
   label: string
   hint: string
+  /** Fields that default OFF check on explicit true (the live tweaks default on). */
+  defaultOff?: boolean
   onError: (message: string) => void
 }): ReturnType<typeof h> {
   const snapshot = useStore(props.store)
-  // An old host that predates the field behaves as "on" (the pre-split bundle).
-  const checked = snapshot.value?.[props.field] !== false
+  // An old host that predates the field behaves as "on" (the pre-split bundle);
+  // default-off fields (new behavior overrides) require an explicit true.
+  const checked = props.defaultOff === true
+    ? snapshot.value?.[props.field] === true
+    : snapshot.value?.[props.field] !== false
   const [saving, setSaving] = useState(false)
   const flip = async (next: boolean): Promise<void> => {
     setSaving(true)
@@ -94,6 +99,11 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optStatsLive', label: '状态栏动态化',
         hint: '流式思考/输出期间,统计行的 LLM 时间每秒走字,输出 token 与 tok/s 按流式文本实时估算(≈ 标记);每步结束自动换回精确值。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optNoAutoOpen', label: '禁用启动自动打开浏览器', defaultOff: true,
+        hint: '等效常驻 --no-open,下次启动生效;关闭本开关时可能当场弹一次浏览器。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },

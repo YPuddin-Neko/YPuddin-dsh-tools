@@ -18,7 +18,7 @@
  */
 
 import { writeFile } from 'node:fs/promises'
-import { isSeq } from 'yaml'
+import { isSeq, isMap, isScalar } from 'yaml'
 import type { SettingsScope } from '@deepseek-ai/dsh-settings'
 import type { ToolsSettings } from './settings.ts'
 import { patchPath, readPatch } from './manage-shared.ts'
@@ -34,6 +34,63 @@ const UI_PKG = '@deepseek-ai/dsh-client-ui-directory-picker-browse'
 
 /** Base row id of the local attachment store whose image caps we widen. */
 const ATTACHMENT_ID = 'attachment-local'
+
+/** Base row id of the web glue that opens the default browser at startup. */
+const WEB_RUNTIME_ID = 'web-runtime'
+
+/** Whether a row is our auto-open override for `web-runtime`. */
+function isAutoOpenRow(row: unknown): boolean {
+  if (typeof row !== 'object' || row === null) return false
+  const r = row as Record<string, unknown>
+  return r.id === WEB_RUNTIME_ID && !('name' in r) && !('insert' in r)
+    && typeof r.config === 'object' && r.config !== null && (r.config as { openBrowser?: unknown }).openBrowser === false
+}
+
+/**
+ * Bring the patch file to the desired auto-open state. `on` writes a
+ * `web-runtime` config override with `openBrowser: false` — a patch replaces
+ * the row's whole config, so the bundle row's other keys are restated
+ * verbatim, including the `!!js` startup expression for `trustedHosts`
+ * (dropping it would silently disarm the `--trusted-host` flag). `off`
+ * removes exactly our row; the bundle default (open, honoring `--no-open`)
+ * returns. Effective on the next `dsh web` launch.
+ * @param on - true → never auto-open; false → stock behavior restored.
+ */
+async function applyAutoOpenSwap(on: boolean): Promise<void> {
+  const doc = await readPatch()
+  const seq = doc.contents
+  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
+  const rows = doc.toJS() as unknown
+  if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
+  let changed = false
+  const present = rows.some(isAutoOpenRow)
+  if (on && !present) {
+    const row = doc.createNode({
+      id: WEB_RUNTIME_ID,
+      config: {
+        openBrowser: false,
+        printUrl: true,
+        surfaceContext: true,
+        trustedHosts: 'ctx.webStartup.trustedHosts',
+      },
+    })
+    // trustedHosts must stay a startup-service expression, not a string.
+    if (isMap(row)) {
+      const cfg = row.get('config')
+      if (isMap(cfg)) {
+        const scalar = cfg.get('trustedHosts', true)
+        if (isScalar(scalar)) scalar.tag = '!!js'
+      }
+    }
+    seq.add(row)
+    changed = true
+  } else if (!on && present) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (isAutoOpenRow(rows[i])) { doc.deleteIn([i]); changed = true }
+    }
+  }
+  if (changed) await writeFile(patchPath(), doc.toString(), 'utf8')
+}
 
 /** A plain `{id, disabled}` toggle row for `id` (same shape 插件管理 writes). */
 function isToggleRow(row: unknown, id: string): boolean {
@@ -153,6 +210,7 @@ async function applyImageLimit(mb: number): Promise<void> {
 export function installNativeOptimize(scope: SettingsScope<ToolsSettings>): () => void {
   let lastPicker: boolean | undefined
   let lastImageMb: number | undefined
+  let lastNoOpen: boolean | undefined
   let chain: Promise<void> = Promise.resolve()
   const enqueue = (op: () => Promise<void>, label: string): void => {
     chain = chain.then(op).catch((error: unknown) => { console.warn(`[ypuddin-dsh-tools] ${label}失败:`, error) })
@@ -171,6 +229,12 @@ export function installNativeOptimize(scope: SettingsScope<ToolsSettings>): () =
     if (mb !== lastImageMb) {
       lastImageMb = mb
       enqueue(() => applyImageLimit(mb), '图片上限切换')
+    }
+    // Same sub-tweak contract for the auto-open suppression.
+    const noOpen = picker && value.optNoAutoOpen === true
+    if (noOpen !== lastNoOpen) {
+      lastNoOpen = noOpen
+      enqueue(() => applyAutoOpenSwap(noOpen), '启动自动开浏览器切换')
     }
   }
   const unwatch = scope.watch(() => { sync() })

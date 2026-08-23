@@ -127,10 +127,27 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'petGaze' && typeof value === 'boolean') patch.petGaze = value
     else if (key === 'petBlink' && typeof value === 'boolean') patch.petBlink = value
     else if (key === 'petWag' && typeof value === 'boolean') patch.petWag = value
+    else if (key === 'memoryEnabled' && typeof value === 'boolean') patch.memoryEnabled = value
+    else if (key === 'mem0Url' && typeof value === 'string') patch.mem0Url = value
+    else if (key === 'mem0ApiKey' && typeof value === 'string') patch.mem0ApiKey = value
+    else if (key === 'memoryUserId' && typeof value === 'string') patch.memoryUserId = value
+    else if (key === 'memoryAgentId' && typeof value === 'string') patch.memoryAgentId = value
+    else if (key === 'memoryToolEnabled' && typeof value === 'boolean') patch.memoryToolEnabled = value
     else throw new Error(`unexpected field ${JSON.stringify(key)}`)
   }
+  // The GET mask round-tripped back through a save means "unchanged" — never
+  // store the sentinel as the actual key.
+  if (patch.mem0ApiKey === MEM0_KEY_MASK) delete patch.mem0ApiKey
   return patch
 }
+
+/**
+ * Placeholder the config route returns instead of the stored mem0 API key: the
+ * key is used host-side only and never travels to the browser. The settings
+ * page shows "已配置" and sends this same value back on an untouched save,
+ * which the parser drops (= keep the stored key).
+ */
+export const MEM0_KEY_MASK = '__yp_mem0_key_set__'
 
 /**
  * Serve GET (read) and PUT (merge-patch) of the settings section plus the
@@ -150,7 +167,12 @@ async function handleConfigRoute(
     res.end(JSON.stringify(body))
   }
   const tier = classifyConfigRequest(req, sampleOwnHostnames())
-  const ok = (): void => respond(200, { value: scope.get(), version: PLUGIN_VERSION, visionCatalog: listVisionCatalog(ctx), scope: tier })
+  const ok = (): void => {
+    const value = scope.get()
+    // Secrets stay host-side: the browser only learns whether a key is set.
+    const masked = value.mem0ApiKey.length > 0 ? { ...value, mem0ApiKey: MEM0_KEY_MASK } : value
+    respond(200, { value: masked, version: PLUGIN_VERSION, visionCatalog: listVisionCatalog(ctx), scope: tier })
+  }
   if (tier === 'deny') {
     respond(403, { error: 'forbidden' })
     return

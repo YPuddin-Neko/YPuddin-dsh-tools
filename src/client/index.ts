@@ -35,6 +35,7 @@ import { WorkbenchToggle } from './workbench-toggle.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { PetPage } from './pet-page.ts'
+import { MemoryPage } from './memory-page.ts'
 
 export const name = 'ypuddin-dsh-tools-client'
 export const inject = ['slots']
@@ -150,5 +151,6 @@ export function apply(ctx: Context): void {
   gatedSection(() => store.getSnapshot().value?.skillsEnabled === true, { id: 'ypuddin-skills', order: 34, label: 'Skills 管理' }, SkillsPage)
   gatedSection(() => store.getSnapshot().value?.archivedEnabled === true, { id: 'ypuddin-archived', order: 36, label: '会话归档' }, ArchivedPage)
   gatedSection(() => store.getSnapshot().value?.workbenchEnabled === true, { id: 'ypuddin-workbench', order: 37, label: '工作台设置' }, WorkbenchPage)
+  gatedSection(() => store.getSnapshot().value?.memoryEnabled === true, { id: 'ypuddin-memory', order: 38, label: '记忆设置' }, MemoryPage)
   gatedSection(() => store.getSnapshot().value?.petEnabled === true, { id: 'ypuddin-pet', order: 35, label: '宠物设置' }, PetPage)
 }

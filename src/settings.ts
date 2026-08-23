@@ -11,6 +11,7 @@ import { validateRemoteAccessSettings } from './remote-access.ts'
 import type { RemoteAccessSettings } from './remote-access.ts'
 import { validateVisionSettings } from './vision.ts'
 import type { VisionSettingsSlice } from './vision.ts'
+import { validateMemorySettings } from './memory.ts'
 
 /** The whole toolbox settings section: remote access plus the standalone features. */
 export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice {
@@ -62,6 +63,18 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   petBlink: boolean
   /** 宠物摇尾. */
   petWag: boolean
+  /** 记忆: mem0-backed long-term memory (agent tool + settings UI); off by default. */
+  memoryEnabled: boolean
+  /** mem0 服务器地址 (e.g. http://192.168.1.10:8888); empty = unconfigured. */
+  mem0Url: string
+  /** mem0 admin API key — used host-side only; config-route reads return a mask. */
+  mem0ApiKey: string
+  /** 记忆作用域: user_id every memory is stored/queried under (shared across agents). */
+  memoryUserId: string
+  /** 记忆作用域: agent_id stamped on memories this DSH instance saves. */
+  memoryAgentId: string
+  /** 启用记忆工具调用: register the agent-facing `memory` tool; on by default (under memoryEnabled). */
+  memoryToolEnabled: boolean
 }
 
 /** Schema and composition-layer defaults for the toolbox settings section. */
@@ -97,10 +110,17 @@ export const Config: z<ToolsSettings> = z.object({
   petGaze: z.boolean().default(true),
   petBlink: z.boolean().default(true),
   petWag: z.boolean().default(true),
+  memoryEnabled: z.boolean().default(false),
+  mem0Url: z.string().default(''),
+  mem0ApiKey: z.string().default(''),
+  memoryUserId: z.string().default('me'),
+  memoryAgentId: z.string().default('dsh'),
+  memoryToolEnabled: z.boolean().default(true),
 })
 
-/** Whole-section validation: the remote-access fields plus the vision fields. */
+/** Whole-section validation: the remote-access fields plus the vision and memory fields. */
 export function validateToolsSettings(value: ToolsSettings): void {
   validateRemoteAccessSettings(value)
   validateVisionSettings(value)
+  validateMemorySettings(value)
 }

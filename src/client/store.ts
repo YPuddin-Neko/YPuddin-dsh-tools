@@ -29,6 +29,7 @@ export type ToolsSettings = {
   archivedEnabled: boolean; workbenchEnabled: boolean; petEnabled: boolean
   workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number; browserExecutable: string; agentBrowserEnabled: boolean; agentBrowserPip: boolean
   petSize: number; petOpacity: number; petShowBadge: boolean; petGaze: boolean; petBlink: boolean; petWag: boolean
+  memoryEnabled: boolean; mem0Url: string; mem0ApiKey: string; memoryUserId: string; memoryAgentId: string; memoryToolEnabled: boolean
 }
 /** One user-configured pi-ai model as the vision page lists it. */
 export type VisionCatalogEntry = { key: string; provider: string; model: string; label: string; vision: boolean }

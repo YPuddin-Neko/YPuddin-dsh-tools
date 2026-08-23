@@ -28,7 +28,8 @@ export function FeatureCard(props: Props) {
   const archivedOn = snapshot.value?.archivedEnabled === true
   const workbenchOn = snapshot.value?.workbenchEnabled === true
   const petOn = snapshot.value?.petEnabled === true
-  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'visionEnabled' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'archivedEnabled' | 'workbenchEnabled' | 'petEnabled', next: boolean) => {
+  const memoryOn = snapshot.value?.memoryEnabled === true
+  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'visionEnabled' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'archivedEnabled' | 'workbenchEnabled' | 'petEnabled' | 'memoryEnabled', next: boolean) => {
     setSaving(field)
     try { await props.store.save({ [field]: next }) } finally { setSaving(undefined) }
   }
@@ -55,6 +56,7 @@ export function FeatureCard(props: Props) {
         createElement(FeatureChip, { label: 'Git 工具', checked: gitOn, disabled: busy('gitEnabled'), onChange: (value) => { void toggle('gitEnabled', value) } }),
         createElement(FeatureChip, { label: '会话归档', checked: archivedOn, disabled: busy('archivedEnabled'), onChange: (value) => { void toggle('archivedEnabled', value) } }),
         createElement(FeatureChip, { label: '文件工作台', checked: workbenchOn, disabled: busy('workbenchEnabled'), onChange: (value) => { void toggle('workbenchEnabled', value) } }),
+        createElement(FeatureChip, { label: '记忆', checked: memoryOn, disabled: busy('memoryEnabled'), onChange: (value) => { void toggle('memoryEnabled', value) } }),
         createElement(FeatureChip, { label: '宠物', checked: petOn, disabled: busy('petEnabled'), onChange: (value) => { void toggle('petEnabled', value) } }),
       ),
       snapshot.hint === 'restart' ? createElement('p', { className: 'yp-hint', style: { padding: '0 0 10px' }, role: 'status' }, '插件已更新,重启 DSH 后生效。') : null,

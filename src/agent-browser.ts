@@ -141,11 +141,14 @@ export function installAgentBrowserTool(
     // the panel. The panel follows this tab on its own (agent-activity channel).
     if (agentTab === undefined) {
       agentTab = (await browser.newTab()).id
-      // Pin it to a normal widescreen (16:9) desktop viewport, independent of
-      // the panel's (possibly narrow sidebar) size — so pages render normally
-      // and the PiP is a proper landscape shape, not a tall strip.
-      await browser.setTabViewport(agentTab, 1280, 720)
     }
+    // (Re-)pin a normal widescreen (16:9) desktop viewport on EVERY call,
+    // independent of the panel's (possibly narrow sidebar) size — so pages
+    // render normally and the PiP is a proper landscape shape, not a tall
+    // strip. Idempotent: setTabViewport skips the CDP round-trip when the size
+    // is unchanged, so this is ~free and also corrects a tab that somehow
+    // predates the override (e.g. created by an older host build).
+    await browser.setTabViewport(agentTab, 1280, 720)
     return agentTab
   }
 

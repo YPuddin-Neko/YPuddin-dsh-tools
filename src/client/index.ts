@@ -84,8 +84,20 @@ export function apply(ctx: Context): void {
   // The workbench follows the same current-session handle as the git bar.
   ctx.effect(() => installWorkbench(store, sessionSource), 'ypuddin-dsh-tools: workbench')
   // The agent-browser picture-in-picture watch window: global, pops up on its
-  // own when the model drives the browser (no panel needed to see it).
-  ctx.effect(() => installAgentPip(store), 'ypuddin-dsh-tools: agent-pip')
+  // own when the model drives the browser (no panel needed to see it). It
+  // closes fast once the driving turn ends — and any session could be the one
+  // driving the browser (a background run, not necessarily the current tab),
+  // so its close signal is "is ANY session still running", not just current.
+  const anyRunningSource = {
+    running: (): boolean => {
+      const byId = sessions?.list?.getSnapshot().byId
+      if (byId === undefined) return false
+      for (const s of Object.values(byId)) if (s?.running === true) return true
+      return false
+    },
+    subscribe: (callback: () => void) => sessions?.list?.subscribe(callback) ?? ((): void => undefined),
+  }
+  ctx.effect(() => installAgentPip(store, anyRunningSource), 'ypuddin-dsh-tools: agent-pip')
   // The pet reads the same sessions service (plus the connection handle) with
   // its own structural face — richer fields, all optional.
   const petSources: PetSources = {

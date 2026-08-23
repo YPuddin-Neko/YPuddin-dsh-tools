@@ -2,7 +2,12 @@
  * Agent browser picture-in-picture: a small always-on floating window that
  * pops up on its own whenever the model drives the headless browser, so you
  * can watch what it's doing (live screencast + its cursor) without opening the
- * workbench panel. Pure DOM, draggable, auto-hides when the agent goes idle.
+ * workbench panel. Pure DOM, draggable.
+ *
+ * Closing is turn-aware: given a running-state source it closes ~1.2s after the
+ * turn driving the browser ENDS (fast — the common "browse then answer" case),
+ * while bridging inter-step think-gaps as long as the turn keeps running. With
+ * no running source it falls back to a plain inactivity timeout.
  *
  * It listens on the global agent-activity channel (`op=agentStream`) to learn
  * which tab the model is operating, then streams that tab's frames
@@ -15,11 +20,30 @@
 
 import type { RemoteAccessStore } from './store.ts'
 
+/**
+ * Minimal running-state face: is ANY agent turn active right now? The PiP uses
+ * it to close promptly when the turn driving the browser ends, rather than
+ * waiting out a fixed inactivity timeout (`running()` = "some session running";
+ * `subscribe` fires on live status pushes).
+ */
+export interface PipRunningSource {
+  running(): boolean
+  subscribe(callback: () => void): () => void
+}
+
 const WORKBENCH_ROUTE = '/ypuddin/workbench'
 const STYLE_ID = 'yp-pip-styles'
 const POS_KEY = 'yp-pip-pos'
-/** Hide the window this long after the agent's last browser action. */
-const IDLE_HIDE_MS = 14_000
+/** After the driving turn ENDS (running→false), close this soon — a short beat
+ *  to show the final frame, then out of the way fast. */
+const GRACE_AFTER_STOP_MS = 1_200
+/** Turn still running but the browser's gone quiet (agent moved to other
+ *  tools): retire only after this — long enough to bridge inter-step
+ *  think-gaps so it never flickers off between two browser actions. */
+const IDLE_WHILE_RUNNING_MS = 12_000
+/** No running signal at all (sessions service absent, or activity outside a
+ *  tracked turn): fall back to a plain inactivity timeout. */
+const IDLE_HIDE_MS = 10_000
 
 const PIP_CSS = `
 .yp-pip { position: fixed; z-index: 2147482000; width: 480px;
@@ -49,6 +73,10 @@ const PIP_CSS = `
 .yp-pip-cursor::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid rgba(37, 99, 235, 0.6); opacity: 0; }
 .yp-pip-cursor-click::after { animation: yp-pip-ripple 0.5s ease-out; }
 @keyframes yp-pip-ripple { 0% { transform: scale(0.4); opacity: 0.9; } 100% { transform: scale(2.4); opacity: 0; } }
+.yp-pip-hint { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: none;
+  padding: 5px 8px; font-size: 11px; line-height: 1.35; color: #fff; text-align: center;
+  background: rgba(180, 83, 9, 0.92); }
+.yp-pip-hint[data-show="1"] { display: block; }
 `
 
 function ensurePipStyles(): () => void {
@@ -72,6 +100,7 @@ class PipWidget {
   private readonly screenEl: HTMLElement
   private readonly img: HTMLImageElement
   private readonly cursor: HTMLElement
+  private readonly hintEl: HTMLElement
   private agentStream: EventSource | undefined
   private tabStream: EventSource | undefined
   private streamTabId = ''
@@ -85,8 +114,13 @@ class PipWidget {
   private pendingShot: { data: string; width: number; height: number } | undefined
   private dismissed = false
   private disposed = false
+  /** Seen `running===true` since this show cycle began (arms the fast close). */
+  private sawRunning = false
+  /** When `running` fell to false (0 = still running / not yet seen fall). */
+  private runningFellAt = 0
+  private runningUnsub: (() => void) | undefined
 
-  constructor() {
+  constructor(private readonly running?: PipRunningSource) {
     this.root = document.createElement('div')
     this.root.className = 'yp-pip'
     this.bar = document.createElement('div')
@@ -110,7 +144,13 @@ class PipWidget {
     this.img.draggable = false
     this.cursor = document.createElement('div')
     this.cursor.className = 'yp-pip-cursor'
-    this.screenEl.append(this.img, this.cursor)
+    // Shown only when a frame arrives PORTRAIT — which (the agent tab is always
+    // pinned 1280×720 landscape by current host code) can only mean the running
+    // DSH process predates that host code and needs a restart.
+    this.hintEl = document.createElement('div')
+    this.hintEl.className = 'yp-pip-hint'
+    this.hintEl.textContent = '画面偏竖 = 主机在跑旧版插件,请重启 DSH 后生效横屏'
+    this.screenEl.append(this.img, this.cursor, this.hintEl)
 
     const resize = document.createElement('div')
     resize.className = 'yp-pip-resize'
@@ -122,6 +162,8 @@ class PipWidget {
     this.installDrag()
     this.installResize(resize)
     this.openAgentStream()
+    // Close fast when the driving turn ends; live status pushes arrive here.
+    if (this.running !== undefined) this.runningUnsub = this.running.subscribe(() => { this.onRunningChange() })
   }
 
   /** Subscribe to the global agent channel — the trigger for showing the window. */
@@ -206,6 +248,9 @@ class PipWidget {
       // fills it edge to edge — no letterbox strips around a mismatched ratio.
       this.screenEl.style.aspectRatio = `${String(this.frameW)} / ${String(this.frameH)}`
       this.img.src = `data:image/jpeg;base64,${shot.data}`
+      // A portrait frame is impossible with current host code (agent tab pinned
+      // landscape) — surface it as the stale-host restart hint it really is.
+      this.hintEl.dataset.show = this.frameH > this.frameW ? '1' : '0'
     })
   }
 
@@ -243,13 +288,48 @@ class PipWidget {
 
   private show(): void {
     if (this.dismissed || this.disposed) return
+    const wasHidden = this.root.dataset.show !== '1'
     this.root.dataset.show = '1'
     this.dot.dataset.live = '1'
-    if (this.idleTimer === undefined) {
-      this.idleTimer = setInterval(() => {
-        if (Date.now() - this.lastActivityAt >= IDLE_HIDE_MS) this.hide()
-      }, 2000)
+    if (wasHidden) {
+      // Fresh show cycle: arm the fast close only once we've actually seen the
+      // turn running (so a stray pre-`running` activity can't close it early).
+      this.sawRunning = this.running?.running() === true
+      this.runningFellAt = 0
     }
+    if (this.idleTimer === undefined) {
+      this.idleTimer = setInterval(() => { this.evaluateHide() }, 600)
+    }
+  }
+
+  /**
+   * Decide whether to retire the window now. Turn-aware when a running source
+   * is present: patient while the turn runs (bridges think-gaps), then fast
+   * once it ends; a plain inactivity timeout otherwise.
+   */
+  private evaluateHide(): void {
+    if (this.root.dataset.show !== '1') return
+    const now = Date.now()
+    const state = this.running?.running()
+    if (state === true) {
+      this.sawRunning = true
+      this.runningFellAt = 0
+      if (now - this.lastActivityAt >= IDLE_WHILE_RUNNING_MS) this.hide()
+      return
+    }
+    if (state === false && this.sawRunning) {
+      if (this.runningFellAt === 0) this.runningFellAt = now
+      if (now - this.runningFellAt >= GRACE_AFTER_STOP_MS) this.hide()
+      return
+    }
+    if (now - this.lastActivityAt >= IDLE_HIDE_MS) this.hide()
+  }
+
+  /** React to a live running-state push: note the fall, let the tick close it. */
+  private onRunningChange(): void {
+    if (this.root.dataset.show !== '1') return
+    if (this.running?.running() === true) { this.sawRunning = true; this.runningFellAt = 0 }
+    else { if (this.sawRunning && this.runningFellAt === 0) this.runningFellAt = Date.now(); this.evaluateHide() }
   }
 
   private hide(): void {
@@ -258,6 +338,8 @@ class PipWidget {
     this.tabStream?.close()
     this.tabStream = undefined
     this.streamTabId = ''
+    this.sawRunning = false
+    this.runningFellAt = 0
     if (this.idleTimer !== undefined) { clearInterval(this.idleTimer); this.idleTimer = undefined }
   }
 
@@ -328,6 +410,7 @@ class PipWidget {
 
   dispose(): void {
     this.disposed = true
+    this.runningUnsub?.()
     this.agentStream?.close()
     this.tabStream?.close()
     if (this.idleTimer !== undefined) clearInterval(this.idleTimer)
@@ -339,16 +422,18 @@ class PipWidget {
 /**
  * Mount the PiP watch window while the browser tool + PiP switch are on.
  * @param store - the toolbox settings store (gate source).
+ * @param running - optional running-state source; enables the turn-aware fast
+ *   close (close ~1.2s after the driving turn ends). Absent = idle timeout.
  * @returns disposer removing the widget and its styles.
  */
-export function installAgentPip(store: RemoteAccessStore): () => void {
+export function installAgentPip(store: RemoteAccessStore, running?: PipRunningSource): () => void {
   const removeStyles = ensurePipStyles()
   let pip: PipWidget | undefined
   const sync = (): void => {
     const v = store.getSnapshot().value
     // Only when the agent can actually drive the browser AND PiP is enabled.
     const on = v?.workbenchEnabled === true && v.agentBrowserEnabled !== false && v.agentBrowserPip !== false
-    if (on && pip === undefined) pip = new PipWidget()
+    if (on && pip === undefined) pip = new PipWidget(running)
     else if (!on && pip !== undefined) { pip.dispose(); pip = undefined }
   }
   const unsubscribe = store.subscribe(sync)

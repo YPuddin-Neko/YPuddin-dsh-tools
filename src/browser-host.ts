@@ -455,9 +455,14 @@ export class HeadlessBrowser {
   async setTabViewport(targetId: string, width: number, height: number): Promise<void> {
     const w = Math.round(Math.min(MAX_CAST_W, Math.max(320, width)))
     const h = Math.round(Math.min(MAX_CAST_H, Math.max(360, height)))
+    const prev = this.tabViewports.get(targetId)
     this.tabViewports.set(targetId, { width: w, height: h })
     const sessionId = this.attached.get(targetId)
-    if (sessionId !== undefined) await this.applyViewport(sessionId, targetId)
+    // Re-applying identical metrics would be a needless CDP round-trip (and a
+    // possible relayout) — the agent re-pins on every action, so skip the no-op.
+    if (sessionId !== undefined && (prev === undefined || prev.width !== w || prev.height !== h)) {
+      await this.applyViewport(sessionId, targetId)
+    }
   }
 
   /**

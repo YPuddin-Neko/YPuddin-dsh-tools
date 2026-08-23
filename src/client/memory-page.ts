@@ -24,6 +24,17 @@ const KEY_MASK = '__yp_mem0_key_set__'
 /** mem0's own mask for configured secrets in /configure reads. */
 const MEM0_REDACTED = '[redacted]'
 
+/**
+ * One-click template for `custom_instructions`: mem0's stock extraction prompt
+ * writes facts in English, which costs recall when the queries are Chinese.
+ */
+const CHINESE_EXTRACTION = [
+  '用简体中文记录每一条记忆,即使对话中出现英文或代码也用中文陈述。',
+  '只保留跨会话仍然成立的信息:用户的偏好与习惯、长期决定与约定、项目的稳定背景。',
+  '不要保存:一次性的任务细节、临时状态、寒暄与情绪、大段原文或代码(记结论,不记过程)。',
+  '每条写成独立可懂的短句,包含必要的主语与对象。',
+].join('\n')
+
 /** One management-route call; throws with the server's message on failure. */
 async function memoryOp<T>(body: Record<string, unknown>): Promise<T> {
   const res = await fetch(MEMORY_ROUTE, {
@@ -205,6 +216,8 @@ export function MemoryPage(props: Props) {
   const [embProvider, setEmbProvider] = useState('openai')
   const [embModels, setEmbModels] = useState<string[]>([])
   const [embTestText, setEmbTestText] = useState('')
+  /** mem0's top-level custom_instructions — steers what/how facts are extracted. */
+  const [instructions, setInstructions] = useState('')
   /** Which model list the picker modal is showing (undefined = closed). */
   const [pickerFor, setPickerFor] = useState<'llm' | 'emb' | undefined>(undefined)
 
@@ -247,10 +260,11 @@ export function MemoryPage(props: Props) {
     setCfgError('')
     if (!silent) setNotice(undefined)
     void (async () => {
-      const out = await memoryOp<{ config?: { llm?: { provider?: string; config?: Record<string, unknown> }; embedder?: { provider?: string; config?: Record<string, unknown> } } }>({ op: 'getConfig' })
+      const out = await memoryOp<{ config?: { llm?: { provider?: string; config?: Record<string, unknown> }; embedder?: { provider?: string; config?: Record<string, unknown> }; custom_instructions?: unknown } }>({ op: 'getConfig' })
       const llm = out.config?.llm
       const emb = out.config?.embedder
       const str = (v: unknown): string => typeof v === 'string' ? v : ''
+      setInstructions(str(out.config?.custom_instructions))
       setLlmProvider(llm?.provider ?? 'openai')
       setLlmBase(str(llm?.config?.openai_base_url))
       setLlmModel(str(llm?.config?.model))
@@ -342,7 +356,11 @@ export function MemoryPage(props: Props) {
       if (embKey.trim().length > 0 && embKey.trim() !== MEM0_REDACTED) embConfig.api_key = embKey.trim()
       const dims = Number(embDims)
       if (embDims.trim().length > 0 && Number.isInteger(dims) && dims > 0) embConfig.embedding_dims = dims
-      await memoryOp({ op: 'setConfig', config: { llm: { provider: llmProvider, config: llmConfig }, embedder: { provider: embProvider, config: embConfig } } })
+      await memoryOp({ op: 'setConfig', config: {
+        llm: { provider: llmProvider, config: llmConfig },
+        embedder: { provider: embProvider, config: embConfig },
+        custom_instructions: instructions.trim(),
+      } })
       setNotice({ kind: 'ok', text: '模型配置已写入 mem0(持久化在其数据库,重启不丢)。' })
     })
   }
@@ -479,6 +497,21 @@ export function MemoryPage(props: Props) {
                       onTest: () => { testModel('emb') },
                     }),
                     h(Field, { label: 'Embedding 维度', value: embDims, disabled: !writable, placeholder: '留空点「测试」取原生维度', hint: '必填,决定向量库列宽。支持自定义维度的模型(如 Qwen3-Embedding)可填更小值,点「测试」验证端点是否照办;pgvector 索引上限 2000。', onChange: setEmbDims }),
+                    h('div', { className: 'yp-field' },
+                      h('span', { className: 'yp-label' }, '提取指令(custom_instructions)'),
+                      h('textarea', {
+                        className: 'yp-input', rows: 3, value: instructions, disabled: !writable,
+                        placeholder: '留空用 mem0 默认(英文提取)',
+                        style: { resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 },
+                        onChange: (event: { currentTarget: { value: string } }) => { setInstructions(event.currentTarget.value) },
+                      }),
+                      h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' } },
+                        h('button', {
+                          type: 'button', className: 'yp-save', style: { padding: '2px 10px', fontSize: '11px' },
+                          disabled: !writable,
+                          onClick: () => { setInstructions(CHINESE_EXTRACTION) },
+                        }, '填入中文提取模板'),
+                        h('p', { className: 'yp-hint', style: { margin: 0, flex: 1 } }, '指导提取什么、用什么语言写。默认提取为英文,中文对话建议改中文以免跨语言检索掉召回。'))),
                     h('div', { style: { display: 'flex', gap: '8px' } },
                       h('button', { type: 'button', className: 'yp-save', disabled: !writable || busy === 'savecfg', onClick: saveConfig }, busy === 'savecfg' ? '写入中…' : '保存模型配置'),
                       h('button', { type: 'button', className: 'yp-save', disabled: cfgLoading, onClick: () => { loadConfig() } }, '重新读取')))),

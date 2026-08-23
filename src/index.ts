@@ -43,6 +43,7 @@ import { installPetAssets } from './pet-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
 import { installMemory } from './memory.ts'
 import { installMemoryTool } from './memory-tool.ts'
+import { installMemoryAuto } from './memory-auto.ts'
 
 // Public surface: identity + settings.
 export { SETTINGS_NAMESPACE }
@@ -100,4 +101,5 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installPetAssets(ctx, scope), 'ypuddin-dsh-tools: pet-assets')
   ctx.effect(() => installMemory(ctx, scope), 'ypuddin-dsh-tools: memory')
   ctx.effect(() => installMemoryTool(ctx, scope), 'ypuddin-dsh-tools: memory-tool')
+  ctx.effect(() => installMemoryAuto(ctx, scope), 'ypuddin-dsh-tools: memory-auto')
 }

@@ -134,6 +134,9 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'memoryUserId' && typeof value === 'string') patch.memoryUserId = value
     else if (key === 'memoryAgentId' && typeof value === 'string') patch.memoryAgentId = value
     else if (key === 'memoryToolEnabled' && typeof value === 'boolean') patch.memoryToolEnabled = value
+    else if (key === 'memoryAutoRecall' && typeof value === 'boolean') patch.memoryAutoRecall = value
+    else if (key === 'memoryAutoCapture' && typeof value === 'boolean') patch.memoryAutoCapture = value
+    else if (key === 'memoryRecallLimit' && typeof value === 'number') patch.memoryRecallLimit = value
     else throw new Error(`unexpected field ${JSON.stringify(key)}`)
   }
   // The GET mask round-tripped back through a save means "unchanged" — never

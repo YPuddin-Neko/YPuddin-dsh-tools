@@ -186,6 +186,9 @@ export function MemoryPage(props: Props) {
   const [busy, setBusy] = useState('')
   const keyIsSet = value?.mem0ApiKey === KEY_MASK
   useEffect(() => {
+    if (value !== undefined) setRecallLimit(String(value.memoryRecallLimit ?? 6))
+  }, [value?.memoryRecallLimit])
+  useEffect(() => {
     if (dirty || value === undefined) return
     setUrl(value.mem0Url)
     setKey('')
@@ -218,6 +221,7 @@ export function MemoryPage(props: Props) {
   const [embTestText, setEmbTestText] = useState('')
   /** mem0's top-level custom_instructions — steers what/how facts are extracted. */
   const [instructions, setInstructions] = useState('')
+  const [recallLimit, setRecallLimit] = useState('6')
   /** Which model list the picker modal is showing (undefined = closed). */
   const [pickerFor, setPickerFor] = useState<'llm' | 'emb' | undefined>(undefined)
 
@@ -408,6 +412,23 @@ export function MemoryPage(props: Props) {
     })
   }
 
+  const flipFlag = (field: 'memoryAutoRecall' | 'memoryAutoCapture', next: boolean): void => {
+    run('auto', async () => {
+      const failure = await props.store.save({ [field]: next } as Partial<ToolsSettings>)
+      if (failure !== undefined) throw new Error(failure)
+    })
+  }
+
+  const saveRecallLimit = (): void => {
+    const n = Number(recallLimit)
+    if (!Number.isInteger(n) || n < 1 || n > 20) { setNotice({ kind: 'error', text: '每轮注入条数需为 1–20 的整数。' }); return }
+    if (n === value?.memoryRecallLimit) return
+    run('limit', async () => {
+      const failure = await props.store.save({ memoryRecallLimit: n })
+      if (failure !== undefined) throw new Error(failure)
+    })
+  }
+
   if (snapshot.status === 'loading') {
     return h('section', { className: 'yp-section' },
       h('h2', { className: 'yp-heading' }, '记忆设置'),
@@ -445,6 +466,25 @@ export function MemoryPage(props: Props) {
           h('span', { className: 'yp-label' }, '记忆工具(memory)'),
           h('p', { className: 'yp-hint', style: { margin: 0 } }, '给模型注册 memory 工具(save/search/recent)。')),
         h(Toggle, { checked: value?.memoryToolEnabled !== false, disabled: !writable || busy === 'tool', onChange: (next: boolean) => { flipTool(next) } })),
+      h('div', { className: 'yp-field', style: { flexDirection: 'row', alignItems: 'center', gap: '12px' } },
+        h('span', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } },
+          h('span', { className: 'yp-label' }, '自动召回'),
+          h('p', { className: 'yp-hint', style: { margin: 0 } }, '每轮开始自动检索相关记忆并注入上下文,不依赖模型调工具。')),
+        h(Toggle, { checked: value?.memoryAutoRecall !== false, disabled: !writable || busy === 'auto', onChange: (next: boolean) => { flipFlag('memoryAutoRecall', next) } })),
+      h('div', { className: 'yp-field', style: { flexDirection: 'row', alignItems: 'center', gap: '12px' } },
+        h('span', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } },
+          h('span', { className: 'yp-label' }, '自动采集'),
+          h('p', { className: 'yp-hint', style: { margin: 0 } }, '每轮结束把你说的话交给 mem0 提炼入库(后台进行,不拖慢对话)。')),
+        h(Toggle, { checked: value?.memoryAutoCapture !== false, disabled: !writable || busy === 'auto', onChange: (next: boolean) => { flipFlag('memoryAutoCapture', next) } })),
+      h('label', { className: 'yp-field' },
+        h('span', { className: 'yp-label' }, '每轮注入记忆条数'),
+        h('input', {
+          className: 'yp-input', type: 'number', min: 1, max: 20, step: 1, style: { maxWidth: '120px' },
+          value: recallLimit, disabled: !writable,
+          onChange: (event: { currentTarget: { value: string } }) => { setRecallLimit(event.currentTarget.value) },
+          onBlur: () => { saveRecallLimit() },
+        }),
+        h('p', { className: 'yp-hint' }, '1–20,越多越全但越占上下文。')),
       h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
         h('button', { type: 'button', className: 'yp-save', disabled: !writable || busy.length > 0, onClick: saveConnection }, busy === 'save' ? '保存中…' : '保存连接'),
         h('button', { type: 'button', className: 'yp-save', disabled: !configured || busy.length > 0, onClick: checkStatus }, busy === 'status' ? '检测中…' : '测试连接'),

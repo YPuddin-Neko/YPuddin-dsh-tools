@@ -77,6 +77,12 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   memoryAgentId: string
   /** 启用记忆工具调用: register the agent-facing `memory` tool; on by default (under memoryEnabled). */
   memoryToolEnabled: boolean
+  /** 自动召回: inject relevant memories into every turn's first model call (agent/pre-step). */
+  memoryAutoRecall: boolean
+  /** 自动采集: hand each finished turn's user text to mem0 for extraction. */
+  memoryAutoCapture: boolean
+  /** 自动召回条数上限 (1–20). */
+  memoryRecallLimit: number
   /** Host-side copy of the LLM api_key last written to mem0 — probe fallback (mem0 redacts reads); masked from clients. */
   memoryLlmApiKey: string
   /** Host-side copy of the embedding api_key last written to mem0 — probe fallback; masked from clients. */
@@ -123,6 +129,9 @@ export const Config: z<ToolsSettings> = z.object({
   memoryUserId: z.string().default('me'),
   memoryAgentId: z.string().default('dsh'),
   memoryToolEnabled: z.boolean().default(true),
+  memoryAutoRecall: z.boolean().default(true),
+  memoryAutoCapture: z.boolean().default(true),
+  memoryRecallLimit: z.natural().min(1).max(20).default(6),
   memoryLlmApiKey: z.string().default(''),
   memoryEmbApiKey: z.string().default(''),
 })

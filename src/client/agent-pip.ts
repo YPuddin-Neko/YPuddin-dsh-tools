@@ -164,9 +164,14 @@ class PipWidget {
     })
     es.addEventListener('gone', () => { if (this.tabStream === es) { es.close(); this.tabStream = undefined; this.streamTabId = '' } })
     // A screencast pushes a frame only on a visual change, so subscribing to an
-    // already-still page yields nothing — pull one keyframe by hand so the
-    // window is never blank (mirrors the panel's watchdog).
+    // already-still page yields nothing. Pull ONE keyframe now, and one more
+    // shortly after (in case the page was mid-load and no frame has landed) —
+    // then rely on the screencast. No repeating poll: a 2s `captureScreenshot`
+    // loop was a persistent host+client cost that jammed the main thread.
     void this.pullFrame(tabId)
+    setTimeout(() => {
+      if (this.streamTabId === tabId && Date.now() - this.lastFrameAt > 500) void this.pullFrame(tabId)
+    }, 700)
   }
 
   /** Fetch one keyframe on demand (initial paint + watchdog self-heal). */
@@ -242,9 +247,7 @@ class PipWidget {
     this.dot.dataset.live = '1'
     if (this.idleTimer === undefined) {
       this.idleTimer = setInterval(() => {
-        if (Date.now() - this.lastActivityAt >= IDLE_HIDE_MS) { this.hide(); return }
-        // Self-heal a quiet/blank stream: if no frame arrived recently, pull one.
-        if (this.streamTabId.length > 0 && Date.now() - this.lastFrameAt > 2500) void this.pullFrame(this.streamTabId)
+        if (Date.now() - this.lastActivityAt >= IDLE_HIDE_MS) this.hide()
       }, 2000)
     }
   }

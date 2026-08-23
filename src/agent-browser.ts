@@ -141,10 +141,10 @@ export function installAgentBrowserTool(
     // the panel. The panel follows this tab on its own (agent-activity channel).
     if (agentTab === undefined) {
       agentTab = (await browser.newTab()).id
-      // Pin it to a normal landscape desktop viewport, independent of the panel's
-      // (possibly narrow sidebar) size — so pages render normally and the PiP /
-      // screenshots aren't a tall thin strip.
-      await browser.setTabViewport(agentTab, 1280, 800)
+      // Pin it to a normal widescreen (16:9) desktop viewport, independent of
+      // the panel's (possibly narrow sidebar) size — so pages render normally
+      // and the PiP is a proper landscape shape, not a tall strip.
+      await browser.setTabViewport(agentTab, 1280, 720)
     }
     return agentTab
   }

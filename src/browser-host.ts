@@ -750,7 +750,7 @@ export class HeadlessBrowser {
       this.casting.add(targetId)
       try {
         await this.call('Page.startScreencast', {
-          format: 'jpeg', quality: 55, maxWidth: MAX_CAST_W, maxHeight: MAX_CAST_H, everyNthFrame: 1,
+          format: 'jpeg', quality: 45, maxWidth: MAX_CAST_W, maxHeight: MAX_CAST_H, everyNthFrame: 1,
         }, sessionId)
       } catch (err) {
         this.casting.delete(targetId)

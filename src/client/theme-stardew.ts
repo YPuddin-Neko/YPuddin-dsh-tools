@@ -1,5 +1,6 @@
 /**
- * 星露谷主题 — the whole-panel Stardew Valley skin. Two cooperating halves:
+ * 星露谷主题 — the first theme pack: a whole-panel Stardew Valley skin.
+ * Two cooperating halves:
  *
  *  - **Token layer**: a `ctx.theme.overrideTokens()` override registered with
  *    DSH's own theme service, so the palette rides the official presenter
@@ -27,8 +28,8 @@ export interface StardewThemeService {
   overrideTokens(source: string, tokens: Record<string, { light: string; dark: string }>): () => void
 }
 
-/** Host route prefix the skin loads its art and font through. */
-const ASSET = '/ypuddin/theme-asset'
+/** Host route prefix the skin loads its art and font through (per-theme subdir). */
+const ASSET = '/ypuddin/theme-asset/stardew'
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -226,66 +227,45 @@ body[${ATTR}] :focus-visible { outline-color: #E08914; }
 `
 }
 
-/** Reads the store flags this module reacts to. */
-function flagsOf(store: RemoteAccessStore): { on: boolean; font: boolean; cursor: boolean } {
-  const value = store.getSnapshot().value
-  return {
-    on: value?.themeStardew === true,
-    font: value?.themePixelFont === true,
-    cursor: value?.themeCursor === true,
-  }
-}
-
 /**
- * Install the skin: companion stylesheet + body attributes + font `<link>` +
- * the token override layer (through DSH's theme service, read lazily so a
- * composition without it still gets the stylesheet half).
- * @param store - settings store carrying the theme flags.
- * @param themeService - lazy accessor for `ctx.theme` (undefined = no service).
+ * Install the skin. Mounted and unmounted by the themes manager
+ * (`./themes.ts`) — while mounted the skin is unconditionally on; only the
+ * two sub-flags (pixel font / pixel cursor) are watched here.
+ * @param store - settings store carrying the sub-flags.
+ * @param themeService - lazy accessor for `ctx.theme` (undefined = no service,
+ * stylesheet half still applies).
  * @returns disposer removing every trace of the skin.
  */
 export function installStardewTheme(
   store: RemoteAccessStore,
   themeService: () => StardewThemeService | undefined,
 ): () => void {
-  let style: HTMLStyleElement | undefined
-  let fontLink: HTMLLinkElement | undefined
-  let tokenLayer: (() => void) | undefined
+  const body = document.body
+  body.toggleAttribute(ATTR, true)
+  const style = document.createElement('style')
+  style.id = STYLE_ID
+  style.textContent = companionCss()
+  document.head.appendChild(style)
+  const tokenLayer = themeService()?.overrideTokens(SOURCE, STARDEW_TOKENS)
 
+  let fontLink: HTMLLinkElement | undefined
   const sync = (): void => {
-    const { on, font, cursor } = flagsOf(store)
-    const body = document.body
-    body.toggleAttribute(ATTR, on)
-    body.toggleAttribute(FONT_ATTR, on && font)
-    body.toggleAttribute(CURSOR_ATTR, on && cursor)
-    if (on && style === undefined) {
-      style = document.createElement('style')
-      style.id = STYLE_ID
-      style.textContent = companionCss()
-      document.head.appendChild(style)
-    } else if (!on && style !== undefined) {
-      style.remove()
-      style = undefined
-    }
+    const value = store.getSnapshot().value
+    const font = value?.themePixelFont === true
+    body.toggleAttribute(FONT_ATTR, font)
+    body.toggleAttribute(CURSOR_ATTR, value?.themeCursor === true)
     // The font css is a real <link> (not inline) so its relative url(./files/…)
     // chunk references resolve against the stylesheet URL. Tied to the font
     // flag so the 600KB CJK font never downloads while it is off.
-    if (on && font && fontLink === undefined) {
+    if (font && fontLink === undefined) {
       fontLink = document.createElement('link')
       fontLink.id = FONT_LINK_ID
       fontLink.rel = 'stylesheet'
       fontLink.href = `${ASSET}/font/index.css`
       document.head.appendChild(fontLink)
-    } else if ((!on || !font) && fontLink !== undefined) {
+    } else if (!font && fontLink !== undefined) {
       fontLink.remove()
       fontLink = undefined
-    }
-    if (on && tokenLayer === undefined) {
-      tokenLayer = themeService()?.overrideTokens(SOURCE, STARDEW_TOKENS)
-    } else if (!on && tokenLayer !== undefined) {
-      const dispose = tokenLayer
-      tokenLayer = undefined
-      dispose()
     }
   }
 
@@ -294,10 +274,10 @@ export function installStardewTheme(
   return () => {
     unsubscribe()
     tokenLayer?.()
-    style?.remove()
+    style.remove()
     fontLink?.remove()
-    document.body.removeAttribute(ATTR)
-    document.body.removeAttribute(FONT_ATTR)
-    document.body.removeAttribute(CURSOR_ATTR)
+    body.removeAttribute(ATTR)
+    body.removeAttribute(FONT_ATTR)
+    body.removeAttribute(CURSOR_ATTR)
   }
 }

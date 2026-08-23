@@ -7,7 +7,7 @@ DSH profile 的 theme-assets/ 目录。游戏原图有版权,仓库只带这份�
 
     python3 scripts/stardew-theme-assets.py \
         --content "/path/to/Stardew valley" \
-        --out ~/.dsh/profiles/web/theme-assets
+        --out ~/.dsh/profiles/web/theme-assets/stardew
 
 预放大是必须的:浏览器的 border-image 不吃 image-rendering: pixelated,
 小图直接平滑缩放会糊;8x 最近邻之后残余的平滑缩放已看不出来。

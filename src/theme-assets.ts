@@ -5,10 +5,12 @@
  * references its woff2 chunks with relative `url(./files/…)` — path-based
  * URLs let the browser resolve those without any rewriting.
  *
- * The game art itself is copyrighted, so it never ships with the plugin: the
- * repo carries only `scripts/stardew-theme-assets.py`, which crops a locally
- * owned game copy into this directory. Answers 404 while the theme is off;
- * same trust-tier gate as every other toolbox route.
+ * Assets live under one subdirectory per theme id (`theme-assets/stardew/…`)
+ * so future skins never collide. The game art itself is copyrighted, so it
+ * never ships with the plugin: the repo carries only
+ * `scripts/stardew-theme-assets.py`, which crops a locally owned game copy
+ * into this directory. Answers 404 while the theme feature is off; same
+ * trust-tier gate as every other toolbox route.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/theme-assets
  */
@@ -49,7 +51,7 @@ async function handleThemeAsset(
   res: ServerResponse,
   scope: SettingsScope<ToolsSettings>,
 ): Promise<void> {
-  if (scope.get().themeStardew !== true) { respondJson(res, 404, { error: 'theme disabled' }); return }
+  if (scope.get().themeEnabled !== true) { respondJson(res, 404, { error: 'theme disabled' }); return }
   if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
   const url = new URL(req.url ?? '/', 'http://local')
   const rel = decodeURIComponent(url.pathname.slice(THEME_ASSET_ROUTE_PATH.length)).replace(/^\/+/, '')

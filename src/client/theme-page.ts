@@ -1,8 +1,10 @@
 /**
- * 「星露谷主题」settings page — the two sub-toggles (pixel font / pixel
- * cursor) plus an asset probe: the game art is generated locally by
- * `scripts/stardew-theme-assets.py` (never shipped), so a missing
- * `theme-assets/` directory is the one setup step worth surfacing.
+ * 「主题设置」settings page — the theme picker (fed by the client theme
+ * registry) plus the active pack's own options. For 星露谷物语 that is the
+ * two sub-toggles (pixel font / pixel cursor) and an asset probe: the game
+ * art is generated locally by `scripts/stardew-theme-assets.py` (never
+ * shipped), so a missing `theme-assets/stardew/` is the one setup step worth
+ * surfacing.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/theme-page
  */
@@ -13,6 +15,7 @@ import { useStore } from './store.ts'
 import type { Props } from './store.ts'
 import type { ToolsSettings } from '../settings.ts'
 import { Toggle } from './ui.ts'
+import { YP_THEMES } from './themes.ts'
 
 /** One label + hint + switch row. */
 function ToggleRow(props: {
@@ -41,25 +44,51 @@ function ToggleRow(props: {
     h(Toggle, { checked, disabled: !snapshot.writable || busy, onChange: (next: boolean) => { void flip(next) } }))
 }
 
-/** The 星露谷主题 settings section. */
-export function ThemePage(props: Props): ReactNode {
-  const snapshot = useStore(props.store)
-  const [err, setErr] = useState('')
+/** The 星露谷物语 pack's own rows (sub-toggles + asset probe). */
+function StardewOptions(props: { store: Props['store']; onError: (message: string) => void }): ReactNode {
   const [assets, setAssets] = useState<'ok' | 'missing' | undefined>(undefined)
   useEffect(() => {
     let alive = true
-    void fetch('/ypuddin/theme-asset/frame-menu.png', { method: 'HEAD' })
+    void fetch('/ypuddin/theme-asset/stardew/frame-menu.png', { method: 'HEAD' })
       .then(res => { if (alive) setAssets(res.ok ? 'ok' : 'missing') })
       .catch(() => { if (alive) setAssets('missing') })
     return () => { alive = false }
   }, [])
+  return h('div', { style: { display: 'contents' } },
+    assets === 'missing' ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' },
+      '未找到主题素材:在 DSH 这台机器上运行插件仓库的 scripts/stardew-theme-assets.py 生成到 profile 的 theme-assets/stardew/,配色仍生效,但木框、字体等素材不显示。') : null,
+    h(ToggleRow, { store: props.store, label: '像素字体', hint: '全界面换用缝合像素字体(含中文;代码区保持等宽)。', field: 'themePixelFont', onError: props.onError }),
+    h(ToggleRow, { store: props.store, label: '像素光标', hint: '鼠标指针换成游戏里的箭头和手型。', field: 'themeCursor', onError: props.onError }))
+}
+
+/** The 主题设置 settings section. */
+export function ThemePage(props: Props): ReactNode {
+  const snapshot = useStore(props.store)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const active = snapshot.value?.themeActive ?? 'stardew'
+  const pick = async (id: string): Promise<void> => {
+    setBusy(true)
+    try {
+      const failure = await props.store.save({ themeActive: id })
+      setErr(failure ?? '')
+    } finally {
+      setBusy(false)
+    }
+  }
   return h('section', { className: 'yp-section' },
-    h('h2', { className: 'yp-heading' }, '星露谷主题'),
-    h('p', { className: 'yp-intro' }, '亮色是白天的农场,暗色是夜里的谷——跟随原生「外观」设置切换。'),
+    h('h2', { className: 'yp-heading' }, '主题设置'),
+    h('p', { className: 'yp-intro' }, '整套面板换装;亮/暗观感跟随原生「外观」设置切换。'),
     snapshot.hint === 'restart' ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, '运行中的 DSH 还是旧版插件,重启 DSH 后这些设置才能保存。') : null,
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, `保存失败:${err}`) : null,
-    assets === 'missing' ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' },
-      '未找到主题素材:在 DSH 这台机器上运行插件仓库的 scripts/stardew-theme-assets.py 生成到 profile 的 theme-assets/,配色仍生效,但木框、字体等素材不显示。') : null,
-    h(ToggleRow, { store: props.store, label: '像素字体', hint: '全界面换用缝合像素字体(含中文;代码区保持等宽)。', field: 'themePixelFont', onError: setErr }),
-    h(ToggleRow, { store: props.store, label: '像素光标', hint: '鼠标指针换成游戏里的箭头和手型。', field: 'themeCursor', onError: setErr }))
+    h('div', { className: 'yp-field', style: { flexDirection: 'row', alignItems: 'center', gap: '12px' } },
+      h('span', { className: 'yp-label', style: { flex: 1 } }, '当前主题'),
+      h('select', {
+        className: 'yp-input',
+        value: active,
+        disabled: !snapshot.writable || busy,
+        style: { flex: '0 0 180px' },
+        onChange: (event: { currentTarget: { value: string } }) => { void pick(event.currentTarget.value) },
+      }, YP_THEMES.map(theme => h('option', { key: theme.id, value: theme.id }, theme.label)))),
+    active === 'stardew' ? h(StardewOptions, { store: props.store, onError: setErr }) : null)
 }

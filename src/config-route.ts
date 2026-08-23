@@ -128,7 +128,8 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'petGaze' && typeof value === 'boolean') patch.petGaze = value
     else if (key === 'petBlink' && typeof value === 'boolean') patch.petBlink = value
     else if (key === 'petWag' && typeof value === 'boolean') patch.petWag = value
-    else if (key === 'themeStardew' && typeof value === 'boolean') patch.themeStardew = value
+    else if (key === 'themeEnabled' && typeof value === 'boolean') patch.themeEnabled = value
+    else if (key === 'themeActive' && typeof value === 'string') patch.themeActive = value
     else if (key === 'themePixelFont' && typeof value === 'boolean') patch.themePixelFont = value
     else if (key === 'themeCursor' && typeof value === 'boolean') patch.themeCursor = value
     else if (key === 'memoryEnabled' && typeof value === 'boolean') patch.memoryEnabled = value

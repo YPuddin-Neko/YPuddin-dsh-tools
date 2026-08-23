@@ -65,11 +65,13 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   petBlink: boolean
   /** 宠物摇尾. */
   petWag: boolean
-  /** 星露谷主题: Stardew Valley skin for the whole panel (tokens + frames + font); off by default. */
-  themeStardew: boolean
-  /** 主题子项:像素字体(缝合像素,含中文);随主题生效. */
+  /** 主题: whole-panel skin packs (登记于 client 主题注册表); off by default. */
+  themeEnabled: boolean
+  /** 当前主题 id(主题设置页里选);首个主题包 'stardew'. */
+  themeActive: string
+  /** 星露谷子项:像素字体(缝合像素,含中文);随主题生效. */
   themePixelFont: boolean
-  /** 主题子项:像素光标(游戏箭头/手型);随主题生效. */
+  /** 星露谷子项:像素光标(游戏箭头/手型);随主题生效. */
   themeCursor: boolean
   /** 记忆: mem0-backed long-term memory (agent tool + settings UI); off by default. */
   memoryEnabled: boolean
@@ -129,7 +131,8 @@ export const Config: z<ToolsSettings> = z.object({
   petGaze: z.boolean().default(true),
   petBlink: z.boolean().default(true),
   petWag: z.boolean().default(true),
-  themeStardew: z.boolean().default(false),
+  themeEnabled: z.boolean().default(false),
+  themeActive: z.string().default('stardew'),
   themePixelFont: z.boolean().default(true),
   themeCursor: z.boolean().default(true),
   memoryEnabled: z.boolean().default(false),

@@ -171,7 +171,13 @@ async function handleConfigRoute(
   const ok = (): void => {
     const value = scope.get()
     // Secrets stay host-side: the browser only learns whether a key is set.
-    const masked = value.mem0ApiKey.length > 0 ? { ...value, mem0ApiKey: MEM0_KEY_MASK } : value
+    // The two model-key stashes are host-internal probe fallbacks — never sent.
+    const masked = {
+      ...value,
+      ...(value.mem0ApiKey.length > 0 ? { mem0ApiKey: MEM0_KEY_MASK } : {}),
+      memoryLlmApiKey: value.memoryLlmApiKey.length > 0 ? MEM0_KEY_MASK : '',
+      memoryEmbApiKey: value.memoryEmbApiKey.length > 0 ? MEM0_KEY_MASK : '',
+    }
     respond(200, { value: masked, version: PLUGIN_VERSION, visionCatalog: listVisionCatalog(ctx), scope: tier })
   }
   if (tier === 'deny') {

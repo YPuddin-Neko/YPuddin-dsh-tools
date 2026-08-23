@@ -38,6 +38,10 @@ export interface MemorySettingsSlice {
   memoryUserId: string
   memoryAgentId: string
   memoryToolEnabled: boolean
+  /** Host-side copies of the model keys last written to mem0 (mem0 redacts
+   *  reads, so probes could not otherwise run once the form field is blank). */
+  memoryLlmApiKey: string
+  memoryEmbApiKey: string
 }
 
 /**
@@ -269,6 +273,28 @@ interface MemoryOpBody {
   baseUrl?: unknown
   apiKey?: unknown
   model?: unknown
+  /** Probe target kind — selects the stashed-key fallback when apiKey is blank. */
+  kind?: unknown
+}
+
+/** The api_key inside one `/configure` model block, when a real one was sent. */
+function sentKeyOf(config: unknown, block: 'llm' | 'embedder'): string | undefined {
+  if (typeof config !== 'object' || config === null) return undefined
+  const section = (config as Record<string, unknown>)[block]
+  if (typeof section !== 'object' || section === null) return undefined
+  const inner = (section as { config?: unknown }).config
+  if (typeof inner !== 'object' || inner === null) return undefined
+  const key = (inner as { api_key?: unknown }).api_key
+  return typeof key === 'string' && key.length > 0 && key !== '[redacted]' ? key : undefined
+}
+
+/** The probe key: the form's value when typed, else the host-side stash. */
+function probeKey(b: MemoryOpBody, slice: MemorySettingsSlice): string {
+  const typed = typeof b.apiKey === 'string' ? b.apiKey : ''
+  if (typed.length > 0) return typed
+  if (b.kind === 'llm') return slice.memoryLlmApiKey
+  if (b.kind === 'emb') return slice.memoryEmbApiKey
+  return ''
 }
 
 async function handleMemoryRoute(
@@ -313,6 +339,16 @@ async function handleMemoryRoute(
       case 'setConfig': {
         if (typeof b.config !== 'object' || b.config === null) { respondJson(res, 400, { error: 'config 必须是对象' }); return }
         await mem0Request<unknown>(target, 'POST', '/configure', b.config, 60_000)
+        // Stash the keys that just went into mem0: mem0 redacts reads, so this
+        // host copy is what lets the probe buttons work with a blank key field.
+        const llmKey = sentKeyOf(b.config, 'llm')
+        const embKey = sentKeyOf(b.config, 'embedder')
+        if (llmKey !== undefined || embKey !== undefined) {
+          await scope.update({
+            ...(llmKey !== undefined ? { memoryLlmApiKey: llmKey } : {}),
+            ...(embKey !== undefined ? { memoryEmbApiKey: embKey } : {}),
+          })
+        }
         respondJson(res, 200, { ok: true })
         return
       }
@@ -358,20 +394,20 @@ async function handleMemoryRoute(
       // base_url/key/model before it is written into mem0's configuration.
       case 'models': {
         if (typeof b.baseUrl !== 'string' || b.baseUrl.length === 0) { respondJson(res, 400, { error: 'baseUrl 必填' }); return }
-        const models = await listEndpointModels(b.baseUrl, typeof b.apiKey === 'string' ? b.apiKey : '')
+        const models = await listEndpointModels(b.baseUrl, probeKey(b, slice))
         respondJson(res, 200, { models })
         return
       }
       case 'testLlm': {
         if (typeof b.baseUrl !== 'string' || b.baseUrl.length === 0) { respondJson(res, 400, { error: 'baseUrl 必填' }); return }
         if (typeof b.model !== 'string' || b.model.length === 0) { respondJson(res, 400, { error: 'model 必填' }); return }
-        respondJson(res, 200, await testLlmEndpoint(b.baseUrl, typeof b.apiKey === 'string' ? b.apiKey : '', b.model))
+        respondJson(res, 200, await testLlmEndpoint(b.baseUrl, probeKey(b, slice), b.model))
         return
       }
       case 'testEmb': {
         if (typeof b.baseUrl !== 'string' || b.baseUrl.length === 0) { respondJson(res, 400, { error: 'baseUrl 必填' }); return }
         if (typeof b.model !== 'string' || b.model.length === 0) { respondJson(res, 400, { error: 'model 必填' }); return }
-        respondJson(res, 200, await testEmbEndpoint(b.baseUrl, typeof b.apiKey === 'string' ? b.apiKey : '', b.model))
+        respondJson(res, 200, await testEmbEndpoint(b.baseUrl, probeKey(b, slice), b.model))
         return
       }
       default:

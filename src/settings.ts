@@ -77,6 +77,10 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   memoryAgentId: string
   /** 启用记忆工具调用: register the agent-facing `memory` tool; on by default (under memoryEnabled). */
   memoryToolEnabled: boolean
+  /** Host-side copy of the LLM api_key last written to mem0 — probe fallback (mem0 redacts reads); masked from clients. */
+  memoryLlmApiKey: string
+  /** Host-side copy of the embedding api_key last written to mem0 — probe fallback; masked from clients. */
+  memoryEmbApiKey: string
 }
 
 /** Schema and composition-layer defaults for the toolbox settings section. */
@@ -119,6 +123,8 @@ export const Config: z<ToolsSettings> = z.object({
   memoryUserId: z.string().default('me'),
   memoryAgentId: z.string().default('dsh'),
   memoryToolEnabled: z.boolean().default(true),
+  memoryLlmApiKey: z.string().default(''),
+  memoryEmbApiKey: z.string().default(''),
 })
 
 /** Whole-section validation: the remote-access fields plus the vision and memory fields. */

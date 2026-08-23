@@ -282,7 +282,7 @@ export function MemoryPage(props: Props) {
     const apiKey = (kind === 'llm' ? llmKey : embKey).trim()
     if (baseUrl.length === 0) { setNotice({ kind: 'error', text: '先填 base_url 再获取模型列表。' }); return }
     run(`models-${kind}`, async () => {
-      const out = await memoryOp<{ models: string[] }>({ op: 'models', baseUrl, apiKey })
+      const out = await memoryOp<{ models: string[] }>({ op: 'models', baseUrl, apiKey, kind })
       if (kind === 'llm') setLlmModels(out.models)
       else setEmbModels(out.models)
       if (out.models.length > 0) setPickerFor(kind)
@@ -299,10 +299,10 @@ export function MemoryPage(props: Props) {
     setText('测试中…')
     run(`test-${kind}`, async () => {
       if (kind === 'llm') {
-        const out = await memoryOp<{ reply: string; ms: number }>({ op: 'testLlm', baseUrl, apiKey, model })
+        const out = await memoryOp<{ reply: string; ms: number }>({ op: 'testLlm', baseUrl, apiKey, model, kind })
         setText(`✓ 可用,回复「${out.reply || '(空)'}」,耗时 ${String(out.ms)}ms`)
       } else {
-        const out = await memoryOp<{ dims: number; ms: number }>({ op: 'testEmb', baseUrl, apiKey, model })
+        const out = await memoryOp<{ dims: number; ms: number }>({ op: 'testEmb', baseUrl, apiKey, model, kind })
         setText(`✓ 可用,实测维度 ${String(out.dims)},耗时 ${String(out.ms)}ms(已自动填入维度)`)
         setEmbDims(String(out.dims))
       }
@@ -427,7 +427,7 @@ export function MemoryPage(props: Props) {
                 : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
                     h('p', { className: 'yp-label', style: { margin: 0 } }, `提取 LLM(provider: ${llmProvider})`),
                     h(Field, { label: 'LLM base_url', value: llmBase, disabled: !writable, placeholder: 'https://api.deepseek.com/v1', onChange: setLlmBase }),
-                    h(Field, { label: 'LLM API key', value: llmKey, disabled: !writable, password: true, placeholder: llmKeySet ? '已配置,留空不改;测试需重填' : 'sk-…', onChange: setLlmKey }),
+                    h(Field, { label: 'LLM API key', value: llmKey, disabled: !writable, password: true, placeholder: llmKeySet ? '已配置,留空即用已存 key' : 'sk-…', onChange: setLlmKey }),
                     h(ModelRow, {
                       label: 'LLM 模型名', value: llmModel, models: llmModels, listId: 'yp-llm-modellist',
                       placeholder: 'deepseek-chat', disabled: !writable, busyList: busy === 'models-llm', busyTest: busy === 'test-llm',
@@ -438,7 +438,7 @@ export function MemoryPage(props: Props) {
                     }),
                     h('p', { className: 'yp-label', style: { margin: '6px 0 0' } }, `Embedding(provider: ${embProvider})`),
                     h(Field, { label: 'Embedding base_url', value: embBase, disabled: !writable, placeholder: 'https://…/v1', onChange: setEmbBase }),
-                    h(Field, { label: 'Embedding API key', value: embKey, disabled: !writable, password: true, placeholder: embKeySet ? '已配置,留空不改;测试需重填' : '端点不需要就留空', onChange: setEmbKey }),
+                    h(Field, { label: 'Embedding API key', value: embKey, disabled: !writable, password: true, placeholder: embKeySet ? '已配置,留空即用已存 key' : '端点不需要就留空', onChange: setEmbKey }),
                     h(ModelRow, {
                       label: 'Embedding 模型名', value: embModel, models: embModels, listId: 'yp-emb-modellist',
                       placeholder: 'bge-m3', disabled: !writable, busyList: busy === 'models-emb', busyTest: busy === 'test-emb',

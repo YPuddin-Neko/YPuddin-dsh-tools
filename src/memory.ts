@@ -389,6 +389,14 @@ async function handleMemoryRoute(
         respondJson(res, 200, { ok: true })
         return
       }
+      case 'reset': {
+        // Drops the vector collection and recreates it from the CURRENT config
+        // — the supported way to change embedding dimensions (a collection is
+        // created at the dimension of its first write and cannot be widened).
+        await mem0Request<unknown>(target, 'POST', '/reset', {}, 60_000)
+        respondJson(res, 200, { ok: true })
+        return
+      }
       // The three endpoint probes run from THIS host straight at the model
       // endpoint (Bearer auth) — mem0 is not involved. They validate a form's
       // base_url/key/model before it is written into mem0's configuration.

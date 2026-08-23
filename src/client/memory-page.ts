@@ -359,6 +359,17 @@ export function MemoryPage(props: Props) {
     })
   }
 
+  const resetStore = (): void => {
+    // eslint-disable-next-line no-alert
+    if (!window.confirm('清空全部记忆并按当前 embedding 维度重建向量库?此操作不可恢复。')) return
+    run('reset', async () => {
+      await memoryOp({ op: 'reset' })
+      setBrowseItems([])
+      setTestResult(undefined)
+      setNotice({ kind: 'ok', text: '记忆库已清空重建,可重新「全链路测试」。' })
+    })
+  }
+
   const flipTool = (next: boolean): void => {
     run('tool', async () => {
       const failure = await props.store.save({ memoryToolEnabled: next })
@@ -410,7 +421,14 @@ export function MemoryPage(props: Props) {
       statusText.length > 0 ? h('p', { className: 'yp-hint', role: 'status' }, statusText) : null,
       testResult !== undefined ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
         h('p', { className: 'yp-hint', style: { margin: 0 } }, `提取入库 ${String(testResult.added.length)} 条:${testResult.added.join(' / ') || '(无)'}`),
-        h('p', { className: 'yp-hint', style: { margin: 0 } }, `语义召回 ${String(testResult.hits.length)} 条:${testResult.hits.map(hit => hit.memory).join(' / ') || '(无)'}`)) : null),
+        h('p', { className: 'yp-hint', style: { margin: 0 } }, `语义召回 ${String(testResult.hits.length)} 条:${testResult.hits.map(hit => hit.memory).join(' / ') || '(无)'}`),
+        // Extracted but nothing recalled = the classic dimension mismatch: the
+        // collection was created at another model's dimension and rejects
+        // today's vectors, so rows land without embeddings.
+        testResult.added.length > 0 && testResult.hits.length === 0
+          ? h('p', { className: 'yp-hint', 'data-kind': 'error', style: { margin: 0 } },
+              '⚠️ 只入库不召回,通常是向量库维度与当前 embedding 模型不符(向量库按首次写入的维度建成)。用下方「重置记忆库」按当前维度重建后重试。')
+          : null) : null),
 
     // -- 模型配置 --
     h('h3', { className: 'yp-heading', style: { fontSize: '13px', marginTop: '18px' } }, '模型配置(写入 mem0)'),
@@ -463,7 +481,14 @@ export function MemoryPage(props: Props) {
         }),
         h('button', { type: 'button', className: 'yp-save', disabled: !configured || busy === 'browse', onClick: () => { browse(true) } }, '搜索'),
         h('button', { type: 'button', className: 'yp-save', disabled: !configured || busy === 'browse', onClick: () => { setBrowseQuery(''); browse(false) } }, '全部')),
-      h(MemoryRows, { items: browseItems, disabled: !writable || busy === 'remove', onRemove: removeItem })),
+      h(MemoryRows, { items: browseItems, disabled: !writable || busy === 'remove', onRemove: removeItem }),
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px' } },
+        h('button', {
+          type: 'button', className: 'yp-save', disabled: !writable || busy.length > 0,
+          style: { borderColor: '#b45309', color: '#b45309' },
+          onClick: resetStore,
+        }, busy === 'reset' ? '重置中…' : '重置记忆库'),
+        h('p', { className: 'yp-hint', style: { margin: 0, flex: 1 } }, '清空全部记忆并按当前 embedding 维度重建向量库;换 embedding 模型后必须执行。'))),
 
     h('div', { className: 'yp-footer' },
       h('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },

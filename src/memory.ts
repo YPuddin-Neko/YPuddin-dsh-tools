@@ -143,6 +143,88 @@ function itemsOf(payload: unknown): MemoryItem[] {
 }
 
 // ---------------------------------------------------------------------------
+// Direct probes against an OpenAI-compatible model endpoint (NOT via mem0):
+// the settings page uses these to list models and smoke-test a base_url +
+// key + model BEFORE writing them into mem0's configuration. Bearer auth here
+// (the OpenAI convention) — unlike mem0's own X-API-Key.
+// ---------------------------------------------------------------------------
+
+async function openaiCompatRequest<T>(
+  baseUrl: string,
+  apiKey: string,
+  path: string,
+  body?: unknown,
+  timeoutMs = 20_000,
+): Promise<T> {
+  let parsedUrl: URL
+  try {
+    parsedUrl = new URL(baseUrl)
+  } catch {
+    throw new Error(`base_url ${JSON.stringify(baseUrl)} 不是合法网址`)
+  }
+  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') throw new Error('base_url 必须是 http(s) 地址')
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (apiKey.length > 0) headers.authorization = `Bearer ${apiKey}`
+  let res: Response
+  try {
+    res = await fetch(`${baseUrl.replace(/\/+$/, '')}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  } catch (err) {
+    const reason = err instanceof Error && err.name === 'TimeoutError' ? '超时' : String(err instanceof Error ? err.message : err)
+    throw new Error(`端点无法访问(${reason})`)
+  }
+  const text = await res.text()
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { parsed = undefined }
+  if (!res.ok) {
+    const detail = typeof parsed === 'object' && parsed !== null && 'error' in parsed
+      ? JSON.stringify((parsed as { error: unknown }).error).slice(0, 200)
+      : text.slice(0, 200)
+    throw new Error(`端点返回 ${String(res.status)}:${detail}`)
+  }
+  return parsed as T
+}
+
+/** List the endpoint's models (`GET /models`), tolerant of shape variants. */
+export async function listEndpointModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const payload = await openaiCompatRequest<{ data?: { id?: unknown }[] } | { id?: unknown }[]>(baseUrl, apiKey, '/models')
+  const rows = Array.isArray(payload) ? payload : (payload.data ?? [])
+  return rows
+    .map(row => (typeof row === 'object' && row !== null && typeof (row as { id?: unknown }).id === 'string' ? (row as { id: string }).id : ''))
+    .filter(id => id.length > 0)
+    .sort((a, b) => a.localeCompare(b))
+}
+
+/** One tiny chat completion — proves base_url + key + model actually answer. */
+export async function testLlmEndpoint(baseUrl: string, apiKey: string, model: string): Promise<{ reply: string; ms: number }> {
+  const started = Date.now()
+  const payload = await openaiCompatRequest<{ choices?: { message?: { content?: unknown } }[] }>(
+    baseUrl, apiKey, '/chat/completions',
+    { model, messages: [{ role: 'user', content: '请只回复两个字:可用' }], max_tokens: 16, temperature: 0 },
+    30_000,
+  )
+  const content = payload.choices?.[0]?.message?.content
+  return { reply: (typeof content === 'string' ? content : '').trim().slice(0, 60), ms: Date.now() - started }
+}
+
+/** One embedding call — proves the endpoint works AND reveals the true vector dimension. */
+export async function testEmbEndpoint(baseUrl: string, apiKey: string, model: string): Promise<{ dims: number; ms: number }> {
+  const started = Date.now()
+  const payload = await openaiCompatRequest<{ data?: { embedding?: unknown }[] }>(
+    baseUrl, apiKey, '/embeddings',
+    { model, input: '记忆功能维度探测' },
+    30_000,
+  )
+  const embedding = payload.data?.[0]?.embedding
+  if (!Array.isArray(embedding) || embedding.length === 0) throw new Error('端点没有返回向量(响应缺 data[0].embedding)')
+  return { dims: embedding.length, ms: Date.now() - started }
+}
+
+// ---------------------------------------------------------------------------
 // Operations shared by the route and the agent tool.
 // ---------------------------------------------------------------------------
 
@@ -184,6 +266,9 @@ interface MemoryOpBody {
   content?: unknown
   id?: unknown
   topK?: unknown
+  baseUrl?: unknown
+  apiKey?: unknown
+  model?: unknown
 }
 
 async function handleMemoryRoute(
@@ -266,6 +351,27 @@ async function handleMemoryRoute(
         if (typeof b.id !== 'string' || b.id.length === 0) { respondJson(res, 400, { error: 'id 必填' }); return }
         await mem0Request<unknown>(target, 'DELETE', `/memories/${encodeURIComponent(b.id)}`)
         respondJson(res, 200, { ok: true })
+        return
+      }
+      // The three endpoint probes run from THIS host straight at the model
+      // endpoint (Bearer auth) — mem0 is not involved. They validate a form's
+      // base_url/key/model before it is written into mem0's configuration.
+      case 'models': {
+        if (typeof b.baseUrl !== 'string' || b.baseUrl.length === 0) { respondJson(res, 400, { error: 'baseUrl 必填' }); return }
+        const models = await listEndpointModels(b.baseUrl, typeof b.apiKey === 'string' ? b.apiKey : '')
+        respondJson(res, 200, { models })
+        return
+      }
+      case 'testLlm': {
+        if (typeof b.baseUrl !== 'string' || b.baseUrl.length === 0) { respondJson(res, 400, { error: 'baseUrl 必填' }); return }
+        if (typeof b.model !== 'string' || b.model.length === 0) { respondJson(res, 400, { error: 'model 必填' }); return }
+        respondJson(res, 200, await testLlmEndpoint(b.baseUrl, typeof b.apiKey === 'string' ? b.apiKey : '', b.model))
+        return
+      }
+      case 'testEmb': {
+        if (typeof b.baseUrl !== 'string' || b.baseUrl.length === 0) { respondJson(res, 400, { error: 'baseUrl 必填' }); return }
+        if (typeof b.model !== 'string' || b.model.length === 0) { respondJson(res, 400, { error: 'model 必填' }); return }
+        respondJson(res, 200, await testEmbEndpoint(b.baseUrl, typeof b.apiKey === 'string' ? b.apiKey : '', b.model))
         return
       }
       default:

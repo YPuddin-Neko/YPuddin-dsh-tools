@@ -22,11 +22,15 @@ const POS_KEY = 'yp-pip-pos'
 const IDLE_HIDE_MS = 14_000
 
 const PIP_CSS = `
-.yp-pip { position: fixed; z-index: 2147482000; width: 340px; display: none;
+.yp-pip { position: fixed; z-index: 2147482000; width: 480px;
   background: var(--dsw-alias-bg-layer-1, #1b1b1d); color: var(--dsw-alias-label-secondary, #e6e6e6);
   border: 1px solid var(--dsw-alias-border-l2, #3a3a3d); border-radius: 10px;
-  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45); overflow: hidden; user-select: none; }
-.yp-pip[data-show="1"] { display: block; }
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45); overflow: hidden; user-select: none;
+  opacity: 0; visibility: hidden; transform: translateY(10px) scale(0.97);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s linear 0.18s; }
+.yp-pip[data-show="1"] { opacity: 1; visibility: visible; transform: none;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0s; }
+@media (prefers-reduced-motion: reduce) { .yp-pip { transition: opacity 0.12s ease, visibility 0s linear 0.12s; transform: none; } }
 .yp-pip-bar { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px;
   cursor: move; font-size: 12px; background: var(--dsw-alias-bg-layer-2, #2a2a2c); }
 .yp-pip-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
@@ -263,9 +267,9 @@ class PipWidget {
     if (typeof saved?.width === 'number') {
       this.root.style.width = `${String(Math.min(720, Math.max(220, saved.width)))}px`
     }
-    const w = saved?.width ?? 340
+    const w = saved?.width ?? 480
     const left = saved?.left ?? (window.innerWidth - w - 20)
-    const top = saved?.top ?? (window.innerHeight - 250)
+    const top = saved?.top ?? (window.innerHeight - 340)
     this.root.style.left = `${String(Math.max(0, left))}px`
     this.root.style.top = `${String(Math.max(0, top))}px`
   }

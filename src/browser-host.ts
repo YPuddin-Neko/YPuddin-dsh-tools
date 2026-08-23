@@ -65,6 +65,14 @@ const VIEW_H = 800
 /** Screencast frame-size ceiling (px) — the live viewport varies under it. */
 const MAX_CAST_W = 2560
 const MAX_CAST_H = 4000
+/**
+ * Minimum gap between frames fanned out to subscribers (~11 fps). Chrome
+ * captures on every visual change — an animating page would otherwise flood
+ * the client with large JPEG frames (one big JSON.parse + base64 decode +
+ * image decode each), freezing the main thread. We still ACK every capture so
+ * Chrome keeps sending; we just throttle what we forward, keeping the latest.
+ */
+const MIN_FRAME_MS = 90
 /** One CDP call's ceiling — a hung browser must not wedge the route. */
 const CALL_TIMEOUT_MS = 15_000
 /** Launch ceiling (cold start + profile migration can be slow once). */
@@ -167,6 +175,9 @@ export class HeadlessBrowser {
   private readonly streams = new Map<string, Set<(event: StreamEvent) => void>>()
   /** Global subscribers to agent-driven activity (panel follow + cursor animation). */
   private readonly agentListeners = new Set<(event: AgentActivity) => void>()
+  /** Per-target frame-rate throttle: last fan-out time + the latest held frame's flush timer. */
+  private readonly lastFrameEmit = new Map<string, number>()
+  private readonly pendingFrame = new Map<string, { event: StreamEvent; timer: ReturnType<typeof setTimeout> }>()
   /** Targets whose screencast is on, plus any pending grace-stop timers. */
   private readonly casting = new Set<string>()
   private readonly stopTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -286,7 +297,7 @@ export class HeadlessBrowser {
         void this.call('Page.screencastFrameAck', { sessionId: ackToken }, msg.sessionId).catch(() => undefined)
       }
       if (targetId !== undefined && typeof msg.params?.data === 'string') {
-        this.emit(targetId, {
+        this.emitFrameThrottled(targetId, {
           kind: 'frame',
           data: msg.params.data,
           width: Math.round(msg.params.metadata?.deviceWidth ?? VIEW_W),
@@ -311,6 +322,9 @@ export class HeadlessBrowser {
         this.emit(targetId, { kind: 'gone' })
         this.streams.delete(targetId)
         this.casting.delete(targetId)
+        this.lastFrameEmit.delete(targetId)
+        const pend = this.pendingFrame.get(targetId)
+        if (pend !== undefined) { clearTimeout(pend.timer); this.pendingFrame.delete(targetId) }
         const timer = this.stopTimers.get(targetId)
         if (timer !== undefined) { clearTimeout(timer); this.stopTimers.delete(targetId) }
       }
@@ -333,6 +347,33 @@ export class HeadlessBrowser {
     const listeners = this.streams.get(targetId)
     if (listeners === undefined) return
     for (const listener of [...listeners]) listener(event)
+  }
+
+  /**
+   * Fan out a frame under the {@link MIN_FRAME_MS} rate cap. Emits immediately
+   * when the cap allows, else holds only the newest frame and schedules a
+   * single trailing emit — so a burst collapses to a bounded rate and the
+   * final (settled) frame is never dropped.
+   */
+  private emitFrameThrottled(targetId: string, event: StreamEvent): void {
+    const now = Date.now()
+    const wait = MIN_FRAME_MS - (now - (this.lastFrameEmit.get(targetId) ?? 0))
+    if (wait <= 0) {
+      const pend = this.pendingFrame.get(targetId)
+      if (pend !== undefined) { clearTimeout(pend.timer); this.pendingFrame.delete(targetId) }
+      this.lastFrameEmit.set(targetId, now)
+      this.emit(targetId, event)
+      return
+    }
+    const held = this.pendingFrame.get(targetId)
+    if (held !== undefined) { held.event = event; return }
+    const timer = setTimeout(() => {
+      const p = this.pendingFrame.get(targetId)
+      this.pendingFrame.delete(targetId)
+      this.lastFrameEmit.set(targetId, Date.now())
+      if (p !== undefined) this.emit(targetId, p.event)
+    }, wait)
+    this.pendingFrame.set(targetId, { event, timer })
   }
 
   /** Assemble and emit one nav event (history adds the back/forward bits). */
@@ -747,6 +788,9 @@ export class HeadlessBrowser {
     this.streams.clear()
     for (const [, timer] of this.stopTimers) clearTimeout(timer)
     this.stopTimers.clear()
+    for (const [, p] of this.pendingFrame) clearTimeout(p.timer)
+    this.pendingFrame.clear()
+    this.lastFrameEmit.clear()
     this.casting.clear()
     try { this.ws?.close() } catch { /* already closed */ }
     this.ws = undefined

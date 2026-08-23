@@ -226,17 +226,23 @@ function findComposer(): HTMLElement | undefined {
 }
 
 /**
- * The composer CARD: the nearest rounded ancestor of the textbox. The git card
- * is inserted as its in-flow previous sibling, so it takes real layout space
- * above the composer and pushes the conversation up instead of covering it.
+ * The composer CARD: the nearest rounded OR skinned ancestor of the textbox.
+ * Rounded corners are the stock tell; a theme pack (星露谷) squares the card
+ * and dresses it in a border-image instead, so a set border-image counts as
+ * card evidence too. The git card is inserted as its in-flow previous
+ * sibling, so it takes real layout space above the composer and pushes the
+ * conversation up instead of covering it.
  */
 function findComposerCard(): HTMLElement | undefined {
   const composer = findComposer()
   if (composer === undefined) return undefined
   let node: HTMLElement | null = composer.parentElement
   for (let depth = 0; depth < 8 && node !== null; depth++, node = node.parentElement) {
-    const radius = Number.parseFloat(getComputedStyle(node).borderTopLeftRadius)
-    if (Number.isFinite(radius) && radius >= 10 && node.getBoundingClientRect().width >= composer.getBoundingClientRect().width) {
+    const style = getComputedStyle(node)
+    const radius = Number.parseFloat(style.borderTopLeftRadius)
+    const rounded = Number.isFinite(radius) && radius >= 10
+    const skinned = style.borderImageSource !== '' && style.borderImageSource !== 'none'
+    if ((rounded || skinned) && node.getBoundingClientRect().width >= composer.getBoundingClientRect().width) {
       return node
     }
   }

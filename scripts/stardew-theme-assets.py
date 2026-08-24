@@ -40,9 +40,8 @@ CROPS = [
     ("cursor-default.png", "LooseSprites/Cursors..png", (0, 0, 16, 16), 2),
     ("cursor-wait.png", "LooseSprites/Cursors..png", (16, 0, 16, 16), 2),
     ("cursor-pointer.png", "LooseSprites/Cursors..png", (32, 0, 16, 16), 2),
-    # 点缀图标:金星(junimo 表底排)/ 绿加号(能量 +)
+    # 点缀图标:金星(junimo 表底排)
     ("deco-star.png", "Characters/Junimo..png", (0, 112, 16, 16), 4),
-    ("deco-plus.png", "LooseSprites/Cursors..png", (0, 409, 16, 16), 4),
     # 羊皮纸内芯(去掉撕边,做整框平铺纹理)
     ("parchment-tile.png", "LooseSprites/letterBG..png", (24, 24, 272, 128), 4),
 ]
@@ -80,16 +79,40 @@ def main() -> None:
         tinted.save(out / "deco-junimo.png")
         print("deco-junimo.png: 96x96")
 
-    # 春季草丛三款拼成一条,repeat-x 当地面
+    # 绿加号:精灵实测 bbox = x1–13 / y412–425(往上是相邻精灵的整行,会带出
+    # 一条杂线);再剥掉游戏自带的灰色投影——按钮上不需要
+    cursors_src = content / "LooseSprites/Cursors..png"
+    if cursors_src.exists():
+        plus = Image.open(cursors_src).convert("RGBA").crop((1, 412, 14, 426))
+        pixels = plus.load()
+        for y in range(plus.height):
+            for x in range(plus.width):
+                r, g, b, a = pixels[x, y]
+                # 灰影 = 低饱和;图标本体是绿/蓝,通道差值明显
+                if a > 0 and max(r, g, b) - min(r, g, b) < 24:
+                    pixels[x, y] = (0, 0, 0, 0)
+        plus = plus.crop(plus.getbbox())
+        plus.resize((plus.width * 5, plus.height * 5), Image.NEAREST).save(out / "deco-plus.png")
+        print(f"deco-plus.png: {plus.width * 5}x{plus.height * 5}")
+
+    # 春季草丛:三款轮排、固定步进 12px 重叠成连续草篱(帧宽 22,绿叶居中
+    # 约 14px,12px 步进保证相邻绿叶搭接;尾帧越界部分回卷到左端平铺无缝)
     grass_src = content / "TerrainFeatures/grass..png"
     if grass_src.exists():
         sheet = Image.open(grass_src).convert("RGBA")
-        strip = Image.new("RGBA", (66, 20), (0, 0, 0, 0))
-        for i in range(3):
-            strip.paste(sheet.crop((i * 22, 0, i * 22 + 22, 20)), (i * 22, 0))
-        strip = strip.resize((66 * 6, 120), Image.NEAREST)
+        order = [0, 1, 2, 1]
+        step = 12
+        width = step * len(order)
+        strip = Image.new("RGBA", (width, 20), (0, 0, 0, 0))
+        for slot, i in enumerate(order):
+            tuft = sheet.crop((i * 22, 0, i * 22 + 22, 20))
+            x = slot * step
+            strip.alpha_composite(tuft, (x, 0))
+            if x + 22 > width:
+                strip.alpha_composite(tuft.crop((width - x, 0, 22, 20)), (0, 0))
+        strip = strip.resize((width * 6, 120), Image.NEAREST)
         strip.save(out / "grass-strip.png")
-        print("grass-strip.png: 396x120")
+        print(f"grass-strip.png: {strip.width}x{strip.height}")
     print(f"完成 → {out}")
 
 

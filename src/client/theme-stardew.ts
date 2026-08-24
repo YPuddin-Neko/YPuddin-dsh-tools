@@ -180,8 +180,9 @@ body[${ATTR}] [class*='_userStack'] [class*='_bubble'] {
 /* ---- 输入框 = 游戏 textBox(亮色填底;暗色只描边,底色走 token)。
    composer 卡片不总在 hero 里(空态才是),用「含 textarea 的卡片」锁定 ---- */
 body[${ATTR}] [class*='_card']:has(textarea) {
+  /* 上缘切片按原图上沿(48)取,越界的 64 会把木纹截成一条橙线 */
   border: 10px solid transparent;
-  border-image: url('${ASSET}/textbox.png') 64 64 48 / 10px 10px 8px stretch;
+  border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
   border-radius: 0;
   box-shadow: none;
 }
@@ -214,74 +215,78 @@ body[${ATTR}]:not([data-ds-dark-theme]) [role='dialog'] {
   background: none;
 }
 
-/* ---- 背景:整框羊皮纸纹理(亮色;multiply 让 token 底色透出纹路) ---- */
-body[${ATTR}]:not([data-ds-dark-theme]) [class*='_frame'] {
+/* ---- 背景:羊皮纸纹理垫底(亮色;multiply 让 token 底色透出纹路)。
+   挂 body:布局根的类名在打包后并不稳定,body 永远在 ---- */
+body[${ATTR}]:not([data-ds-dark-theme]) {
   background-image: url('${ASSET}/parchment-tile.png');
   background-size: 560px;
   background-blend-mode: multiply;
 }
 
-/* ---- 空态:最外层 hero 容器 = 木框全景明信片(暗色压成月夜)。
-   空态渲染在布局 overlay 层而非 centerCol 里,所以直接钉在 hero 上 ---- */
-body[${ATTR}] [class*='_hero']:not([class*='_hero'] *):not([class*='_hero'] ~ *) {
-  border: 10px solid transparent;
-  border-image: url('${ASSET}/frame-menu.png') 48 / 10px stretch;
-  border-radius: 0;
-  background-image: linear-gradient(rgba(255, 240, 206, 0.18), rgba(239, 217, 167, 0.34) 58%, rgba(239, 217, 167, 0.72)), url('${ASSET}/panorama.png');
+/* ---- 空态:全景铺满整个内容区。中列自己被它的 overlay 子层完全盖住
+   (实测:给中列上色只能透出来一层雾),所以中列与该子层一起上同一张背景,
+   谁在上面画都是同一个效果;「里面有 hero」= 空态,会话视图自动还原 ---- */
+body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) {
+  background-image: linear-gradient(rgba(252, 235, 197, 0.42), rgba(239, 217, 167, 0.56) 58%, rgba(239, 217, 167, 0.78)), url('${ASSET}/panorama.png');
   background-size: auto, cover;
-  background-position: center, center 38%;
+  background-position: center, center 30%;
   background-repeat: no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}][data-ds-dark-theme] [class*='_hero']:not([class*='_hero'] *):not([class*='_hero'] ~ *) {
-  background-image: linear-gradient(rgba(16, 13, 28, 0.55), rgba(20, 15, 26, 0.82)), url('${ASSET}/panorama.png');
+body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero']) {
+  background-image: linear-gradient(rgba(16, 13, 28, 0.6), rgba(20, 15, 26, 0.84)), url('${ASSET}/panorama.png');
+}
+/* 空态的两层满幅容器(实测子层与孙层都铺满且不透明)让位,深层的
+   composer 卡片等自己的底色不受影响 */
+body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > *,
+body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > * > * {
+  background-color: transparent;
 }
 
 /* ---- 聊天列底部草地 ---- */
 body[${ATTR}] [class*='_centerCol'] { position: relative; }
-body[${ATTR}] [class*='_centerCol']::after {
+body[${ATTR}] [class*='_centerCol']::before {
   content: '';
   position: absolute;
   /* 会话视图里 composer 底座盖住本层,只会在滚动条槽里露缝——右缩让缝消失 */
   inset: auto 16px 0 0;
-  height: 24px;
-  background-image: url('${ASSET}/grass-strip.png'), url('${ASSET}/grass-strip.png');
-  background-position: 0 bottom, 33px bottom;
-  background-size: auto 24px, auto 24px;
-  background-repeat: repeat-x;
+  height: 30px;
+  background: url('${ASSET}/grass-strip.png') repeat-x bottom / auto 30px;
   image-rendering: pixelated;
   pointer-events: none;
-  opacity: 0.85;
+  opacity: 0.92;
 }
-body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::after {
+body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::before {
   filter: brightness(0.45) saturate(0.75);
-  opacity: 0.75;
 }
 
-/* ---- 侧栏底部蹲一只 junimo(composer 祖先链有裁剪,侧栏才是安全锚点) ---- */
-body[${ATTR}] [class*='_sidebarCol'] { position: relative; }
-body[${ATTR}] [class*='_sidebarCol']::after {
+/* ---- 草地上站一只 junimo。必须是 ::after:同层内后画的盖前面的,
+   ::before 时它的下半身会被草埋掉(只露一个头) ---- */
+body[${ATTR}] [class*='_centerCol']::after {
   content: '';
   position: absolute;
-  bottom: 46px;
-  right: 14px;
+  bottom: 14px;
+  right: 64px;
   width: 26px;
   height: 26px;
-  background: url('${ASSET}/deco-junimo.png') center / contain no-repeat;
+  background: url('${ASSET}/deco-junimo.png') center bottom / contain no-repeat;
   image-rendering: pixelated;
   pointer-events: none;
 }
+body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::after {
+  filter: brightness(0.6);
+}
 
-/* ---- 当前会话行:金星标记 ---- */
+/* ---- 当前会话行:金星标记(行内左缘,落在标题缩进的空档里) ---- */
 body[${ATTR}] [class*='_sessionRow'][aria-selected='true'] { position: relative; }
 body[${ATTR}] [class*='_sessionRow'][aria-selected='true']::before {
   content: '';
   position: absolute;
-  left: -3px;
+  left: 8px;
   top: 50%;
   transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   background: url('${ASSET}/deco-star.png') center / contain no-repeat;
   image-rendering: pixelated;
   pointer-events: none;

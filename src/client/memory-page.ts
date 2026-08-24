@@ -514,8 +514,8 @@ export function MemoryPage(props: Props) {
           : null) : null),
 
     // -- 模型配置 --
-    h('h3', { className: 'yp-heading', style: { fontSize: '13px', marginTop: '18px' } }, '模型配置(写入 mem0)'),
-    h('p', { className: 'yp-intro' }, 'OpenAI 兼容接口;「获取模型列表」「测试」直连所填端点,保存后以「全链路测试」为准。'),
+    h('h3', { className: 'yp-heading', style: { fontSize: '13px', marginTop: '18px' } }, '模型配置(mem0 服务器全局)'),
+    h('p', { className: 'yp-intro' }, '对所有共用此 mem0 的 agent 生效(如 AstrBot),embedding 全库必须同一个。OpenAI 兼容接口;「获取模型列表」「测试」直连所填端点,保存后以「全链路测试」为准。'),
     h('div', { className: 'yp-fields' },
       !configured
         ? h('p', { className: 'yp-hint' }, '先保存上方服务器连接。')

@@ -424,10 +424,20 @@ async function handleMemoryRoute(
         respondJson(res, 200, { ok: true })
         return
       }
+      case 'clear': {
+        // Scoped bulk delete: only THIS instance's writes (its user_id +
+        // agent_id). The shared mem0 also serves other agents (AstrBot), whose
+        // memories a DSH-side clear must never touch.
+        const scoped = `user_id=${encodeURIComponent(slice.memoryUserId)}&agent_id=${encodeURIComponent(slice.memoryAgentId)}`
+        await mem0Request<unknown>(target, 'DELETE', `/memories?${scoped}`, undefined, 60_000)
+        respondJson(res, 200, { ok: true })
+        return
+      }
       case 'reset': {
         // Drops the vector collection and recreates it from the CURRENT config
         // — the supported way to change embedding dimensions (a collection is
         // created at the dimension of its first write and cannot be widened).
+        // Wipes EVERY user's and EVERY agent's memories; the page says so.
         await mem0Request<unknown>(target, 'POST', '/reset', {}, 60_000)
         respondJson(res, 200, { ok: true })
         return

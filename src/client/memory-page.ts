@@ -394,9 +394,21 @@ export function MemoryPage(props: Props) {
     })
   }
 
+  const clearOwn = (): void => {
+    const uid = value?.memoryUserId ?? ''
+    const aid = value?.memoryAgentId ?? ''
+    // eslint-disable-next-line no-alert
+    if (!window.confirm(`清空本实例的记忆(user_id=${uid} + agent_id=${aid})?其他 agent 的记忆不受影响,此操作不可恢复。`)) return
+    run('clear', async () => {
+      await memoryOp({ op: 'clear' })
+      setBrowseItems([])
+      setNotice({ kind: 'ok', text: '本实例的记忆已清空。' })
+    })
+  }
+
   const resetStore = (): void => {
     // eslint-disable-next-line no-alert
-    if (!window.confirm('清空全部记忆并按当前 embedding 维度重建向量库?此操作不可恢复。')) return
+    if (!window.confirm('⚠️ 重建整个向量库:所有用户、所有 agent(含 AstrBot 等共用方)的记忆全部删除!仅在更换 embedding 模型/维度时使用。确定?')) return
     run('reset', async () => {
       await memoryOp({ op: 'reset' })
       setBrowseItems([])
@@ -572,9 +584,16 @@ export function MemoryPage(props: Props) {
         h('button', {
           type: 'button', className: 'yp-save', disabled: !writable || busy.length > 0,
           style: { borderColor: '#b45309', color: '#b45309' },
+          onClick: clearOwn,
+        }, busy === 'clear' ? '清空中…' : '清空本 agent 记忆'),
+        h('p', { className: 'yp-hint', style: { margin: 0, flex: 1 } }, '只删本实例(当前 user_id + agent_id)的记忆,不碰共用 mem0 里其他 agent 的。')),
+      h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '8px' } },
+        h('button', {
+          type: 'button', className: 'yp-save', disabled: !writable || busy.length > 0,
+          style: { borderColor: '#dc2626', color: '#dc2626' },
           onClick: resetStore,
-        }, busy === 'reset' ? '重置中…' : '重置记忆库'),
-        h('p', { className: 'yp-hint', style: { margin: 0, flex: 1 } }, '清空全部记忆并按当前 embedding 维度重建向量库;换 embedding 模型后必须执行。'))),
+        }, busy === 'reset' ? '重置中…' : '重置整个记忆库'),
+        h('p', { className: 'yp-hint', style: { margin: 0, flex: 1 } }, '⚠️ 所有用户、所有 agent 的记忆全部删除并按当前维度重建;仅换 embedding 模型/维度时用。'))),
 
     h('div', { className: 'yp-footer' },
       h('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },

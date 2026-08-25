@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 4
+const ASSET_VERSION = 5
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'

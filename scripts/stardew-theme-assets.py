@@ -204,10 +204,27 @@ def main() -> None:
                 else:
                     strip.alpha_composite(tuft, (ox, y))
 
-        for i, x in enumerate(range(-6, width, 9)):     # 后排:上提 4px
-            plant(x, (i * 7) % 3, (i * 3) % 2 == 1, 0)
-        for i, x in enumerate(range(0, width, 11)):     # 前排:压在后排上
-            plant(x + (i * 5) % 4, (i * 2 + 1) % 3, (i * 5) % 2 == 1, 4)
+        # ⚠️ 无缝的硬前提:步距必须整除周期(176=22×8=16×11),株型/镜像/抖动
+        # 表长必须等于株数——否则图案在每个平铺边界相位跳变,页面上每 220px
+        # 一道竖向切缝(v4 初版踩过:步距 9、伪随机模 3 都除不尽)。
+        BACK = [(0, False), (1, True), (2, False), (1, False), (0, True), (2, True),
+                (1, False), (0, False), (2, True), (0, True), (1, False), (2, False),
+                (2, True), (0, False), (1, True), (2, False), (1, True), (0, False),
+                (1, False), (2, True), (0, True), (1, True)]        # 22 株,步距 8
+        FRONT = [(1, False, 0), (2, True, 2), (0, False, 3), (2, False, 1),
+                 (1, True, 2), (0, False, 0), (2, True, 1), (1, False, 3),
+                 (0, True, 0), (1, False, 3), (2, False, 1), (0, True, 2),
+                 (1, True, 3), (0, False, 1), (2, True, 0), (1, False, 2)]  # 16 株,步距 11
+        for i, (variant, flip) in enumerate(BACK):
+            plant(1 + i * 8, variant, flip, 0)
+        for i, (variant, flip, jitter) in enumerate(FRONT):
+            plant(3 + i * 11 + jitter, variant, flip, 4)
+        # 接缝叠压顺序对齐:行首几株补画一遍,让"下一周期开头盖住上一周期
+        # 尾巴"的关系在单张回卷图里也成立
+        for i, (variant, flip) in enumerate(BACK[:3]):
+            plant(1 + i * 8, variant, flip, 0)
+        for i, (variant, flip, jitter) in enumerate(FRONT[:2]):
+            plant(3 + i * 11 + jitter, variant, flip, 4)
 
         strip = strip.resize((width * 6, height * 6), Image.NEAREST)
         strip.save(out / "grass-strip.png")

@@ -30,6 +30,13 @@ export interface StardewThemeService {
 
 /** Host route prefix the skin loads its art and font through (per-theme subdir). */
 const ASSET = '/ypuddin/theme-asset/stardew'
+/**
+ * Asset cache-buster: bump whenever the crop recipe regenerates any png.
+ * Same-name assets otherwise stay pinned in the browser's image cache across
+ * normal reloads — v3 grass under v2 cache made "did you even look at it"
+ * literally true for the user while tests (fresh profiles) looked perfect.
+ */
+const ASSET_VERSION = 3
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -145,6 +152,10 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
  * bubble by its `_userStack` parent.
  */
 function companionCss(): string {
+  return buildCss().replaceAll(".png'", `.png?v=${ASSET_VERSION}'`)
+}
+
+function buildCss(): string {
   return `
 /* ---- 像素字体(仅换 UI 字体变量;代码字体保持等宽可读) ---- */
 body[${ATTR}][${FONT_ATTR}] {

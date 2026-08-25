@@ -169,30 +169,9 @@ def main() -> None:
         mag.save(out / "deco-search.png")
         print(f"deco-search.png: {mag.width}x{mag.height}")
 
-    # 草地终版(v6):不再自己拼草——前五版无论密篱/散布/丛隙/交叠密植,
-    # 程序拼贴都摆脱不了"程序味"。直接用全景图(空态背景同款)自带的手绘
-    # 草甸前景带:逐列从底往上、遇亮色(山体)即向上裁透明,保留画师的
-    # 天际剪影;镜像对拼成 1280px 周期(接缝即对称轴,数学上必无缝),2x 放大。
-    pan_src = content / "LooseSprites/stardewPanorama..png"
-    if pan_src.exists():
-        pan = Image.open(pan_src).convert("RGBA")
-        band = pan.crop((0, pan.height - 20, pan.width, pan.height))
-        bpx = band.load()
-        for x in range(band.width):
-            cut = -1
-            for y in range(band.height - 1, -1, -1):
-                r, g, b, _ = bpx[x, y]
-                if r + g + b > 330:
-                    cut = y
-                    break
-            for y in range(cut + 1):
-                bpx[x, y] = (0, 0, 0, 0)
-        pair = Image.new("RGBA", (band.width * 2, band.height), (0, 0, 0, 0))
-        pair.alpha_composite(band, (0, 0))
-        pair.alpha_composite(band.transpose(Image.FLIP_LEFT_RIGHT), (band.width, 0))
-        strip = pair.resize((pair.width * 2, band.height * 2), Image.NEAREST)
-        strip.save(out / "grass-strip.png")
-        print(f"grass-strip.png: {strip.width}x{strip.height}")
+    # 草地不再是独立素材:空态背景的全景图锚底显示,画面自带的手绘草甸
+    # 前景带就是页面底线(同一张画同一缩放,任何切片重拼都会露馅)。
+    (out / "grass-strip.png").unlink(missing_ok=True)
     print(f"完成 → {out}")
 
 

@@ -237,15 +237,18 @@ body[${ATTR}]:not([data-ds-dark-theme]) {
 /* ---- 空态:全景铺满整个内容区。中列自己被它的 overlay 子层完全盖住
    (实测:给中列上色只能透出来一层雾),所以中列与该子层一起上同一张背景,
    谁在上面画都是同一个效果;「里面有 hero」= 空态,会话视图自动还原 ---- */
+/* 全景按游戏标题屏的原始构图锚底整幅显示——画面自带的草甸前景线就是
+   页面底线,和山景同一缩放同一张画,不做任何切片重拼。羊皮纸雾罩往下
+   渐收(远景朦胧、近地清晰的空气透视),别把地面也洗白 */
 body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) {
-  background-image: linear-gradient(rgba(252, 235, 197, 0.42), rgba(239, 217, 167, 0.56) 58%, rgba(239, 217, 167, 0.78)), url('${ASSET}/panorama.png');
+  background-image: linear-gradient(rgba(252, 235, 197, 0.42), rgba(239, 217, 167, 0.56) 55%, rgba(239, 217, 167, 0.6) 82%, rgba(239, 217, 167, 0.18) 97%), url('${ASSET}/panorama.png');
   background-size: auto, cover;
-  background-position: center, center 30%;
+  background-position: center, center bottom;
   background-repeat: no-repeat;
   image-rendering: pixelated;
 }
 body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero']) {
-  background-image: linear-gradient(rgba(16, 13, 28, 0.6), rgba(20, 15, 26, 0.84)), url('${ASSET}/panorama.png');
+  background-image: linear-gradient(rgba(16, 13, 28, 0.6), rgba(20, 15, 26, 0.84) 72%, rgba(20, 15, 26, 0.58) 97%), url('${ASSET}/panorama.png');
 }
 /* 空态的两层满幅容器(实测子层与孙层都铺满且不透明)让位,深层的
    composer 卡片等自己的底色不受影响 */
@@ -254,28 +257,13 @@ body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > * > * {
   background-color: transparent;
 }
 
-/* ---- 聊天列底部草地 ---- */
+/* junimo 的定位锚(草甸线由上面的全景背景自带,不再有独立草地层) */
 body[${ATTR}] [class*='_centerCol'] { position: relative; }
-body[${ATTR}] [class*='_centerCol']::before {
-  content: '';
-  position: absolute;
-  /* 会话视图里 composer 底座盖住本层,只会在滚动条槽里露缝——右缩让缝消失 */
-  inset: auto 16px 0 0;
-  height: 40px;
-  background: url('${ASSET}/grass-strip.png') repeat-x bottom / auto 40px;
-  image-rendering: pixelated;
-  pointer-events: none;
-  opacity: 0.92;
-}
-body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::before {
-  /* 草甸带本身就深,夜里压太狠会变纯黑剪影 */
-  filter: brightness(0.6) saturate(0.8);
-}
 
-/* ---- 草地上住三只彩色 junimo(绿/金/紫,错落大小与站位,像游戏里成群
-   出没)。一个 ::after 三层背景;必须是 ::after:同层内后画的盖前面的,
-   ::before 时它们的下半身会被草埋掉 ---- */
-body[${ATTR}] [class*='_centerCol']::after {
+/* ---- 草甸上住三只彩色 junimo(绿/金/紫,错落大小与站位,像游戏里成群
+   出没)。一个 ::after 三层背景;只在空态——草甸线是空态全景背景的一部分,
+   会话视图里没有地面可站 ---- */
+body[${ATTR}] [class*='_centerCol']:has([class*='_hero'])::after {
   content: '';
   position: absolute;
   left: 0;
@@ -289,7 +277,7 @@ body[${ATTR}] [class*='_centerCol']::after {
   image-rendering: pixelated;
   pointer-events: none;
 }
-body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::after {
+body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero'])::after {
   filter: brightness(0.6);
 }
 

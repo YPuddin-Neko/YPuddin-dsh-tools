@@ -344,6 +344,27 @@ body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder'] {
   background-image: url('${ASSET}/deco-chest-open.png');
   background-size: auto 15px;
 }
+/* 工作区下拉菜单的菜单项图标是无类名的图标组件(调用方直接塞
+   IconFolderClose16/IconPlusOutline16),类名钩不着——按 svg path 的
+   d 前缀认身份,并圈死在 menuitem 作用域内,不殃及其他菜单的图标 */
+body[${ATTR}] [role='menuitem'] svg:has(path[d^='M5.05582']) {
+  color: transparent;
+  background: url('${ASSET}/deco-chest.png') center / auto 13px no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] [role='menuitem'] svg:has(path[d^='M8.64453']) {
+  color: transparent;
+  background: url('${ASSET}/deco-plus.png') center / auto 13px no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- 预设药丸(标准模式)的小助手图标 → 金星(AgentPresetSeat 的
+   seatIcon 类挂在 svg 上,color:transparent 同款隐形) ---- */
+body[${ATTR}] svg[class*='_seatIcon'] {
+  color: transparent;
+  background: url('${ASSET}/deco-star.png') center / auto 13px no-repeat;
+  image-rendering: pixelated;
+}
 
 /* ---- 设置弹窗左侧导航:图标池按顺序循环(用户点单)。原生壳按 id
    硬编码四个图标、其余页全落默认齿轮(注册项没有 icon 字段),所以

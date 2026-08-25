@@ -133,19 +133,32 @@ def main() -> None:
         mag.save(out / "deco-search.png")
         print(f"deco-search.png: {mag.width}x{mag.height}")
 
-    # 工作区文件夹 → 木箱开/合两态(跟随行的 aria-expanded)。Craftables 130 号
-    # 箱及其后的开盖动画帧都在 y512 行;整箱 16x25 压到行内 13px 糊成细条,
-    # 选 x48 帧(16x14 近方形,木纹锁扣清晰)当闭合、x96 帧(盖立起、箱口
-    # 见暗部)当打开——13px 实测两态一眼可辨
-    chest_src = content / "TileSheets/Craftables..png"
-    if chest_src.exists():
-        sheet = Image.open(chest_src).convert("RGBA")
-        for name, x in (("deco-chest.png", 48), ("deco-chest-open.png", 96)):
-            cell = sheet.crop((x, 512, x + 16, 544))
-            cell = cell.crop(cell.getbbox())
-            cell = cell.resize((cell.width * 5, cell.height * 5), Image.NEAREST)
-            cell.save(out / name)
-            print(f"{name}: {cell.width}x{cell.height}")
+    # 工作区文件夹 → 金色宝箱开/合两态。Craftables 的世界物件箱压到行内
+    # 13px 是一团深褐(它不是按图标尺寸画的);换 Cursors 钓鱼宝箱 HUD
+    # 图标 (126,412,10,11)——游戏自己在小尺寸 UI 里用的。图集里只有闭合
+    # 款(旁边红色那枚是变体不是开盖),开盖在其自身上最小合成:盖子
+    # (顶 5 行)上抬 3px,缝隙填 sprite 自己的最深描边色=箱口阴影
+    if cursors_src.exists():
+        gold = Image.open(cursors_src).convert("RGBA").crop((126, 412, 137, 427))
+        gold = gold.crop(gold.getbbox())
+        w, h = gold.size
+        gold.resize((w * 5, h * 5), Image.NEAREST).save(out / "deco-chest.png")
+        print(f"deco-chest.png: {w * 5}x{h * 5}")
+        LID, LIFT = 5, 3
+        px = gold.load()
+        darkest = min(
+            (px[x, y] for y in range(h) for x in range(w) if px[x, y][3] > 0),
+            key=lambda c: c[0] + c[1] + c[2],
+        )
+        opened = Image.new("RGBA", (w, h + LIFT), (0, 0, 0, 0))
+        opened.alpha_composite(gold.crop((0, 0, w, LID)), (0, 0))
+        opened.alpha_composite(gold.crop((0, LID, w, h)), (0, LID + LIFT))
+        opx = opened.load()
+        for x in range(1, w - 1):
+            for gy in range(LID, LID + LIFT):
+                opx[x, gy] = darkest
+        opened.resize((w * 5, (h + LIFT) * 5), Image.NEAREST).save(out / "deco-chest-open.png")
+        print(f"deco-chest-open.png: {w * 5}x{(h + LIFT) * 5}")
 
     # 设置导航图标池:游戏物品按顺序循环铺满左列(用户点单的玩法)。
     # 8 个色相/形状彼此拉开:星之果实/南瓜/钻石/防风草/红宝石/上古水果/

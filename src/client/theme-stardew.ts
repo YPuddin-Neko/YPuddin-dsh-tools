@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 7
+const ASSET_VERSION = 8
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -329,17 +329,18 @@ body[${ATTR}] button[aria-label='视图选项']::before { background-image: url(
 body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
 body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
 
-/* ---- 工作区行的文件夹:木箱,开/合跟随行的展开态(projectRow 即
-   treeitem,带 aria-expanded;_folder 是含 svg 的定宽 slot span,隐掉
-   svg 后盒子尺寸不变)。上一代单帧木箱丢了开合两态,这次用游戏箱子
-   开盖动画的首尾帧还原两态 ---- */
-body[${ATTR}] [class*='_folder'] svg { display: none; }
+/* ---- 工作区的文件夹 → 金色宝箱,开/合跟随行的展开态(projectRow 即
+   treeitem,带 aria-expanded)。⚠️_folder 有两种 DOM 形态:侧栏行是
+   「span._folder 包 svg」,空态名牌(HeroShell)把 _folder 直接标在
+   svg 上——所以必须用 color:transparent 隐形(svg 走 currentColor,
+   两种形态都熄灭),display:none 只能盖住前者,名牌会原生叠箱子花屏 ---- */
 body[${ATTR}] [class*='_folder'] {
+  color: transparent;
   background: url('${ASSET}/deco-chest.png') center / auto 13px no-repeat;
   image-rendering: pixelated;
 }
 body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder'] {
-  /* 开盖帧原始比例更高:给足高度让盖子"立起来",而不是同高缩窄 */
+  /* 开盖帧更高:让盖子"立起来"而不是同高缩窄 */
   background-image: url('${ASSET}/deco-chest-open.png');
   background-size: auto 15px;
 }

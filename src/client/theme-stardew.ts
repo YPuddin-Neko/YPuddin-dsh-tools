@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 5
+const ASSET_VERSION = 6
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -261,14 +261,15 @@ body[${ATTR}] [class*='_centerCol']::before {
   position: absolute;
   /* 会话视图里 composer 底座盖住本层,只会在滚动条槽里露缝——右缩让缝消失 */
   inset: auto 16px 0 0;
-  height: 30px;
-  background: url('${ASSET}/grass-strip.png') repeat-x bottom / auto 30px;
+  height: 40px;
+  background: url('${ASSET}/grass-strip.png') repeat-x bottom / auto 40px;
   image-rendering: pixelated;
   pointer-events: none;
   opacity: 0.92;
 }
 body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::before {
-  filter: brightness(0.45) saturate(0.75);
+  /* 草甸带本身就深,夜里压太狠会变纯黑剪影 */
+  filter: brightness(0.6) saturate(0.8);
 }
 
 /* ---- 草地上住三只彩色 junimo(绿/金/紫,错落大小与站位,像游戏里成群

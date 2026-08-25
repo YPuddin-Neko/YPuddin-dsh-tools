@@ -169,64 +169,28 @@ def main() -> None:
         mag.save(out / "deco-search.png")
         print(f"deco-search.png: {mag.width}x{mag.height}")
 
-    # 春季草丛:v1 固定步进密篱机械、v2 散布像悬空杂草、v3 丛+隙仍有
-    # 逐株切割感——单株轮廓太完整,怎么摆都是"一串草团"。v4 学游戏本体:
-    # 每格叠画多株、彼此过半交叠——后排上提 4px 造高低差、前排压在上面,
-    # 株距 9/11px、株型与镜像按下标伪随机,连成看不出单株的草浪;
-    # 底部仍是 4px 草皮地座。所有株做双向回卷,平铺无缝。
-    grass_src = content / "TerrainFeatures/grass..png"
-    if grass_src.exists():
-        sheet = Image.open(grass_src).convert("RGBA")
-        width = 176
-        height = 24
-        strip = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        px = strip.load()
-        for x in range(width):
-            px[x, 20] = (39, 90, 44, 255)
-            for y in (21, 22, 23):
-                px[x, y] = (46, 107, 52, 255)
-            if (x * 7) % 11 < 2:
-                px[x, 22] = (78, 158, 82, 255)
-            if (x * 5) % 13 < 2:
-                px[x, 21] = (58, 125, 63, 255)
-
-        def plant(x, variant, flip, y):
-            tuft = sheet.crop((variant * 22, 0, variant * 22 + 22, 20))
-            if flip:
-                tuft = tuft.transpose(Image.FLIP_LEFT_RIGHT)
-            for ox in (x - width, x, x + width):
-                if ox + 22 <= 0 or ox >= width:
-                    continue
-                if ox < 0:
-                    strip.alpha_composite(tuft.crop((-ox, 0, 22, 20)), (0, y))
-                elif ox + 22 > width:
-                    strip.alpha_composite(tuft.crop((0, 0, width - ox, 20)), (ox, y))
-                else:
-                    strip.alpha_composite(tuft, (ox, y))
-
-        # ⚠️ 无缝的硬前提:步距必须整除周期(176=22×8=16×11),株型/镜像/抖动
-        # 表长必须等于株数——否则图案在每个平铺边界相位跳变,页面上每 220px
-        # 一道竖向切缝(v4 初版踩过:步距 9、伪随机模 3 都除不尽)。
-        BACK = [(0, False), (1, True), (2, False), (1, False), (0, True), (2, True),
-                (1, False), (0, False), (2, True), (0, True), (1, False), (2, False),
-                (2, True), (0, False), (1, True), (2, False), (1, True), (0, False),
-                (1, False), (2, True), (0, True), (1, True)]        # 22 株,步距 8
-        FRONT = [(1, False, 0), (2, True, 2), (0, False, 3), (2, False, 1),
-                 (1, True, 2), (0, False, 0), (2, True, 1), (1, False, 3),
-                 (0, True, 0), (1, False, 3), (2, False, 1), (0, True, 2),
-                 (1, True, 3), (0, False, 1), (2, True, 0), (1, False, 2)]  # 16 株,步距 11
-        for i, (variant, flip) in enumerate(BACK):
-            plant(1 + i * 8, variant, flip, 0)
-        for i, (variant, flip, jitter) in enumerate(FRONT):
-            plant(3 + i * 11 + jitter, variant, flip, 4)
-        # 接缝叠压顺序对齐:行首几株补画一遍,让"下一周期开头盖住上一周期
-        # 尾巴"的关系在单张回卷图里也成立
-        for i, (variant, flip) in enumerate(BACK[:3]):
-            plant(1 + i * 8, variant, flip, 0)
-        for i, (variant, flip, jitter) in enumerate(FRONT[:2]):
-            plant(3 + i * 11 + jitter, variant, flip, 4)
-
-        strip = strip.resize((width * 6, height * 6), Image.NEAREST)
+    # 草地终版(v6):不再自己拼草——前五版无论密篱/散布/丛隙/交叠密植,
+    # 程序拼贴都摆脱不了"程序味"。直接用全景图(空态背景同款)自带的手绘
+    # 草甸前景带:逐列从底往上、遇亮色(山体)即向上裁透明,保留画师的
+    # 天际剪影;镜像对拼成 1280px 周期(接缝即对称轴,数学上必无缝),2x 放大。
+    pan_src = content / "LooseSprites/stardewPanorama..png"
+    if pan_src.exists():
+        pan = Image.open(pan_src).convert("RGBA")
+        band = pan.crop((0, pan.height - 20, pan.width, pan.height))
+        bpx = band.load()
+        for x in range(band.width):
+            cut = -1
+            for y in range(band.height - 1, -1, -1):
+                r, g, b, _ = bpx[x, y]
+                if r + g + b > 330:
+                    cut = y
+                    break
+            for y in range(cut + 1):
+                bpx[x, y] = (0, 0, 0, 0)
+        pair = Image.new("RGBA", (band.width * 2, band.height), (0, 0, 0, 0))
+        pair.alpha_composite(band, (0, 0))
+        pair.alpha_composite(band.transpose(Image.FLIP_LEFT_RIGHT), (band.width, 0))
+        strip = pair.resize((pair.width * 2, band.height * 2), Image.NEAREST)
         strip.save(out / "grass-strip.png")
         print(f"grass-strip.png: {strip.width}x{strip.height}")
     print(f"完成 → {out}")

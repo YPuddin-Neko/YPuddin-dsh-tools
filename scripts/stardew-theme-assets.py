@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 try:
-    from PIL import Image, ImageChops
+    from PIL import Image
 except ImportError:
     sys.exit("需要 Pillow:python3 -m pip install Pillow")
 
@@ -69,33 +69,9 @@ def main() -> None:
         img.save(out / name)
         print(f"{name}: {img.width}x{img.height}")
 
-    # junimo 是白模(游戏内靠染色),乘法染色再放大;三只不同颜色沿草地散布
-    junimo_src = content / "Characters/Junimo..png"
-    if junimo_src.exists():
-        frame = Image.open(junimo_src).convert("RGBA").crop((0, 0, 16, 16))
-        for name, tint in (
-            ("deco-junimo.png", (90, 190, 100)),
-            ("deco-junimo-gold.png", (235, 195, 90)),
-            ("deco-junimo-purple.png", (190, 130, 225)),
-        ):
-            tinted = ImageChops.multiply(frame, Image.new("RGBA", frame.size, (*tint, 255)))
-            tinted.putalpha(frame.getchannel("A"))
-            tinted.resize((96, 96), Image.NEAREST).save(out / name)
-            print(f"{name}: 96x96")
-
-    # 工作区行的文件夹 → 木箱。整只箱(16x32)缩到行内 12px 会糊成深色一坨,
-    # 只取「去盖的箱体下半截」(16x16):木板纹+铁箍+锁扣在小尺寸下仍清晰
-    chest_src = content / "TileSheets/Craftables..png"
-    if chest_src.exists():
-        chest = Image.open(chest_src).convert("RGBA").crop((32, 528, 48, 544))
-        chest = chest.crop(chest.getbbox())
-        chest = chest.resize((chest.width * 5, chest.height * 5), Image.NEAREST)
-        chest.save(out / "deco-chest.png")
-        print(f"deco-chest.png: {chest.width}x{chest.height}")
-
     # 手绘像素图标(游戏调色盘:描边 #44121C / 木深 #5B2B2A / 橙 #E08914 / 高光 #FFC96E)
-    # ——齿轮(设置)、三滑杆(视图选项)、面板(收起侧边栏);游戏图集里没有
-    # 透明底的现成款,页签里的都烙死在不透明底上抠不出来
+    # ——三滑杆(视图选项)、面板(收起侧边栏);游戏图集里没有透明底的
+    # 现成款,页签里的都烙死在不透明底上抠不出来
     OUTLINE, WOOD, ORANGE, LIGHT = (68, 18, 28, 255), (91, 43, 42, 255), (224, 137, 20, 255), (255, 201, 110, 255)
 
     def draw_icon(name, painter):
@@ -108,17 +84,6 @@ def main() -> None:
         for yy in range(y0, y1 + 1):
             for xx in range(x0, x1 + 1):
                 px[xx, yy] = c
-
-    def gear(px):
-        # 4 正向齿 + 圆盘 + 深色轮毂
-        rect(px, 6, 0, 9, 2, OUTLINE); rect(px, 7, 1, 8, 2, ORANGE)
-        rect(px, 6, 13, 9, 15, OUTLINE); rect(px, 7, 13, 8, 14, ORANGE)
-        rect(px, 0, 6, 2, 9, OUTLINE); rect(px, 1, 7, 2, 8, ORANGE)
-        rect(px, 13, 6, 15, 9, OUTLINE); rect(px, 13, 7, 14, 8, ORANGE)
-        rect(px, 3, 3, 12, 12, OUTLINE)
-        rect(px, 4, 4, 11, 11, ORANGE)
-        rect(px, 4, 4, 11, 4, LIGHT); rect(px, 4, 5, 4, 10, LIGHT)
-        rect(px, 6, 6, 9, 9, OUTLINE); rect(px, 7, 7, 8, 8, WOOD)
 
     def sliders(px):
         for y, kx in ((1, 4), (6, 10), (11, 6)):
@@ -133,7 +98,6 @@ def main() -> None:
         rect(px, 2, 3, 6, 12, ORANGE)
         rect(px, 7, 3, 7, 12, OUTLINE)
 
-    draw_icon("deco-gear.png", gear)
     draw_icon("deco-sliders.png", sliders)
     draw_icon("deco-panel.png", panel)
 
@@ -169,9 +133,12 @@ def main() -> None:
         mag.save(out / "deco-search.png")
         print(f"deco-search.png: {mag.width}x{mag.height}")
 
-    # 草地不再是独立素材:空态背景的全景图锚底显示,画面自带的手绘草甸
-    # 前景带就是页面底线(同一张画同一缩放,任何切片重拼都会露馅)。
-    (out / "grass-strip.png").unlink(missing_ok=True)
+    # 已废素材清理:草地七版皆废(空态底部不放地面装饰,用户定案);
+    # junimo 三色/木箱/齿轮随 0.51.8 一起退役(箱子丢文件夹开合两态、
+    # 齿轮把设置导航的每页图标一刀切,均还原 DSH 原生)
+    for dead in ("grass-strip.png", "deco-junimo.png", "deco-junimo-gold.png",
+                 "deco-junimo-purple.png", "deco-chest.png", "deco-gear.png"):
+        (out / dead).unlink(missing_ok=True)
     print(f"完成 → {out}")
 
 

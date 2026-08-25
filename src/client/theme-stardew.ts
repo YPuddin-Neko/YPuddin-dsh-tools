@@ -237,13 +237,12 @@ body[${ATTR}]:not([data-ds-dark-theme]) {
 /* ---- 空态:全景铺满整个内容区。中列自己被它的 overlay 子层完全盖住
    (实测:给中列上色只能透出来一层雾),所以中列与该子层一起上同一张背景,
    谁在上面画都是同一个效果;「里面有 hero」= 空态,会话视图自动还原 ---- */
-/* 全景按游戏标题屏的原始构图锚底整幅显示——画面自带的草甸前景线就是
-   页面底线,和山景同一缩放同一张画,不做任何切片重拼。羊皮纸雾罩往下
-   渐收(远景朦胧、近地清晰的空气透视),别把地面也洗白 */
+/* 全景取中上段山景视野,底部不再放任何地面装饰(草地/草甸七版皆废,
+   用户定案:去掉)。羊皮纸雾罩往下渐收,远景朦胧近景清晰 */
 body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) {
   background-image: linear-gradient(rgba(252, 235, 197, 0.42), rgba(239, 217, 167, 0.56) 55%, rgba(239, 217, 167, 0.6) 82%, rgba(239, 217, 167, 0.18) 97%), url('${ASSET}/panorama.png');
   background-size: auto, cover;
-  background-position: center, center bottom;
+  background-position: center, center 30%;
   background-repeat: no-repeat;
   image-rendering: pixelated;
 }
@@ -257,31 +256,6 @@ body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero']) {
 body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > *,
 body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > * > * {
   background-color: transparent;
-}
-
-/* junimo 的定位锚(草甸线由上面的全景背景自带,不再有独立草地层) */
-body[${ATTR}] [class*='_centerCol'] { position: relative; }
-
-/* ---- 草甸上住三只彩色 junimo(绿/金/紫,错落大小与站位,像游戏里成群
-   出没)。一个 ::after 三层背景;只在空态——草甸线是空态全景背景的一部分,
-   会话视图里没有地面可站 ---- */
-body[${ATTR}] [class*='_centerCol']:has([class*='_hero'])::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 16px;
-  bottom: 12px;
-  height: 32px;
-  background-image: url('${ASSET}/deco-junimo.png'), url('${ASSET}/deco-junimo-gold.png'), url('${ASSET}/deco-junimo-purple.png');
-  background-position: 14% bottom, 52% bottom, 83% bottom;
-  background-size: auto 26px, auto 21px, auto 24px;
-  background-repeat: no-repeat;
-  image-rendering: pixelated;
-  pointer-events: none;
-}
-body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero'])::after {
-  /* junimo 是发光的小精灵,夜里只略压——沉进夜色就找不到了 */
-  filter: brightness(0.82);
 }
 
 /* ---- 当前会话行:金星标记(行内左缘,落在标题缩进的空档里) ---- */
@@ -355,24 +329,8 @@ body[${ATTR}] button[aria-label='视图选项']::before { background-image: url(
 body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
 body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
 
-/* ---- 设置钮:齿轮(_settingsArea 里唯一带 svg 的按钮) ---- */
-body[${ATTR}] [class*='_settingsArea'] button:has(svg) svg { display: none; }
-body[${ATTR}] [class*='_settingsArea'] button:has(svg)::before {
-  content: '';
-  width: 16px;
-  height: 16px;
-  flex: 0 0 auto;
-  background: url('${ASSET}/deco-gear.png') center / contain no-repeat;
-  image-rendering: pixelated;
-}
-
-/* ---- 工作区行的文件夹:木箱(currentColor 置透明隐掉原 svg 形状,
-   背景画箱子;子串同时命中 _folderActive) ---- */
-body[${ATTR}] [class*='_folder'] {
-  color: transparent;
-  background: url('${ASSET}/deco-chest.png') center / contain no-repeat;
-  image-rendering: pixelated;
-}
+/* 设置区和工作区文件夹保留 DSH 原生图标:齿轮一刀切会把设置导航里
+   每页不同的图标全抹成同一个;木箱替换文件夹则丢掉展开/收起两态 */
 
 /* ---- 自家设置卡片:迷你木框 ---- */
 body[${ATTR}] .yp-card {

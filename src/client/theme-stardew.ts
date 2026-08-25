@@ -352,16 +352,22 @@ body[${ATTR}] [role='menuitem'] svg:has(path[d^='M5.05582']) {
   background: url('${ASSET}/deco-chest.png') center / auto 13px no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] [role='menuitem'] svg:has(path[d^='M8.64453']) {
+/* 加号指纹不限作用域:菜单项、设置页的「添加提供方」等一切"添加"按钮
+   统一换绿像素加号(侧栏那排 aria-label 钮的 svg 是 display:none,
+   背景画不上去,不会双图标) */
+body[${ATTR}] svg:has(path[d^='M8.64453']) {
   color: transparent;
   background: url('${ASSET}/deco-plus.png') center / auto 13px no-repeat;
   image-rendering: pixelated;
 }
 
-/* ---- 侧栏左下角设置钮:手绘像素齿轮(_settingsArea 只存在于 sidebar 包,
-   经 bundle 全量 grep 验证,此选择器只圈这一颗按钮,碰不到设置弹窗) ---- */
-body[${ATTR}] [class*='_settingsArea'] button:has(svg) svg { display: none; }
-body[${ATTR}] [class*='_settingsArea'] button:has(svg)::before {
+/* ---- 侧栏左下角设置钮:手绘像素齿轮。⚠️设置弹窗不是 portal——它和
+   触发钮是兄弟节点,整个长在 _settingsArea 里,所以绝不能用裸的
+   button:has(svg)(会把弹窗里所有带 svg 的按钮全染成齿轮,0.51.14
+   实锤翻车)。锁死三重条件:_trigger 类 + aria-haspopup='dialog'
+   (弹窗内的下拉钮都是 haspopup='menu') ---- */
+body[${ATTR}] [class*='_settingsArea'] button[class*='_trigger'][aria-haspopup='dialog'] svg { display: none; }
+body[${ATTR}] [class*='_settingsArea'] button[class*='_trigger'][aria-haspopup='dialog']::before {
   content: '';
   width: 16px;
   height: 16px;

@@ -133,11 +133,41 @@ def main() -> None:
         mag.save(out / "deco-search.png")
         print(f"deco-search.png: {mag.width}x{mag.height}")
 
+    # 工作区文件夹 → 木箱开/合两态(跟随行的 aria-expanded)。Craftables 130 号
+    # 箱及其后的开盖动画帧都在 y512 行;整箱 16x25 压到行内 13px 糊成细条,
+    # 选 x48 帧(16x14 近方形,木纹锁扣清晰)当闭合、x96 帧(盖立起、箱口
+    # 见暗部)当打开——13px 实测两态一眼可辨
+    chest_src = content / "TileSheets/Craftables..png"
+    if chest_src.exists():
+        sheet = Image.open(chest_src).convert("RGBA")
+        for name, x in (("deco-chest.png", 48), ("deco-chest-open.png", 96)):
+            cell = sheet.crop((x, 512, x + 16, 544))
+            cell = cell.crop(cell.getbbox())
+            cell = cell.resize((cell.width * 5, cell.height * 5), Image.NEAREST)
+            cell.save(out / name)
+            print(f"{name}: {cell.width}x{cell.height}")
+
+    # 设置导航图标池:游戏物品按顺序循环铺满左列(用户点单的玩法)。
+    # 8 个色相/形状彼此拉开:星之果实/南瓜/钻石/防风草/红宝石/上古水果/
+    # 五彩碎片 + 礼盒(Cursors);springobjects 索引 i → (16*(i%24), 16*(i//24))
+    so_src = content / "Maps/springobjects..png"
+    if so_src.exists():
+        so = Image.open(so_src).convert("RGBA")
+        so_cols = so.width // 16
+        for slot, idx in ((1, 434), (2, 276), (3, 72), (4, 24), (5, 64), (6, 454), (7, 74)):
+            x, y = 16 * (idx % so_cols), 16 * (idx // so_cols)
+            spr = so.crop((x, y, x + 16, y + 16)).resize((80, 80), Image.NEAREST)
+            spr.save(out / f"deco-nav-{slot}.png")
+        print("deco-nav-1..7.png: 80x80")
+    if cursors_src.exists():
+        gift = Image.open(cursors_src).convert("RGBA").crop((48, 0, 64, 16))
+        gift.resize((80, 80), Image.NEAREST).save(out / "deco-nav-8.png")
+        print("deco-nav-8.png: 80x80")
+
     # 已废素材清理:草地七版皆废(空态底部不放地面装饰,用户定案);
-    # junimo 三色/木箱/齿轮随 0.51.8 一起退役(箱子丢文件夹开合两态、
-    # 齿轮把设置导航的每页图标一刀切,均还原 DSH 原生)
+    # junimo 三色随 0.51.8 退役;齿轮被导航图标池取代(0.51.9)
     for dead in ("grass-strip.png", "deco-junimo.png", "deco-junimo-gold.png",
-                 "deco-junimo-purple.png", "deco-chest.png", "deco-gear.png"):
+                 "deco-junimo-purple.png", "deco-gear.png"):
         (out / dead).unlink(missing_ok=True)
     print(f"完成 → {out}")
 

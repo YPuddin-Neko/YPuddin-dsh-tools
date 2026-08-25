@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 6
+const ASSET_VERSION = 7
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -329,8 +329,42 @@ body[${ATTR}] button[aria-label='视图选项']::before { background-image: url(
 body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
 body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
 
-/* 设置区和工作区文件夹保留 DSH 原生图标:齿轮一刀切会把设置导航里
-   每页不同的图标全抹成同一个;木箱替换文件夹则丢掉展开/收起两态 */
+/* ---- 工作区行的文件夹:木箱,开/合跟随行的展开态(projectRow 即
+   treeitem,带 aria-expanded;_folder 是含 svg 的定宽 slot span,隐掉
+   svg 后盒子尺寸不变)。上一代单帧木箱丢了开合两态,这次用游戏箱子
+   开盖动画的首尾帧还原两态 ---- */
+body[${ATTR}] [class*='_folder'] svg { display: none; }
+body[${ATTR}] [class*='_folder'] {
+  background: url('${ASSET}/deco-chest.png') center / auto 13px no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder'] {
+  /* 开盖帧原始比例更高:给足高度让盖子"立起来",而不是同高缩窄 */
+  background-image: url('${ASSET}/deco-chest-open.png');
+  background-size: auto 15px;
+}
+
+/* ---- 设置弹窗左侧导航:图标池按顺序循环(用户点单)。原生壳按 id
+   硬编码四个图标、其余页全落默认齿轮(注册项没有 icon 字段),所以
+   插件的十几页看着"全一样"——这里整列接管,8 个游戏物品图标 nth-child
+   轮转,列表多长都不会连续撞款 ---- */
+body[${ATTR}] [class*='_navList'] > [class*='_navCell'] [class*='_navIcon'] { display: none; }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+1)::before { background-image: url('${ASSET}/deco-nav-1.png'); }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+2)::before { background-image: url('${ASSET}/deco-nav-2.png'); }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+3)::before { background-image: url('${ASSET}/deco-nav-3.png'); }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+4)::before { background-image: url('${ASSET}/deco-nav-4.png'); }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+5)::before { background-image: url('${ASSET}/deco-nav-5.png'); }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+6)::before { background-image: url('${ASSET}/deco-nav-6.png'); }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+7)::before { background-image: url('${ASSET}/deco-nav-7.png'); }
+body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+8)::before { background-image: url('${ASSET}/deco-nav-8.png'); }
 
 /* ---- 自家设置卡片:迷你木框 ---- */
 body[${ATTR}] .yp-card {

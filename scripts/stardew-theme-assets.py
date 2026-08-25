@@ -211,20 +211,17 @@ def main() -> None:
 
     # 设置导航图标池:游戏物品按顺序循环铺满左列(用户点单的玩法)。
     # 8 个色相/形状彼此拉开:星之果实/南瓜/钻石/防风草/红宝石/上古水果/
-    # 五彩碎片 + 礼盒(Cursors);springobjects 索引 i → (16*(i%24), 16*(i//24))
+    # 五彩碎片/祖母绿(8 号位原是礼盒,16px 下红白条纹读不出"礼物"被否,
+    # 换绿宝石补齐色环);springobjects 索引 i → (16*(i%24), 16*(i//24))
     so_src = content / "Maps/springobjects..png"
     if so_src.exists():
         so = Image.open(so_src).convert("RGBA")
         so_cols = so.width // 16
-        for slot, idx in ((1, 434), (2, 276), (3, 72), (4, 24), (5, 64), (6, 454), (7, 74)):
+        for slot, idx in ((1, 434), (2, 276), (3, 72), (4, 24), (5, 64), (6, 454), (7, 74), (8, 60)):
             x, y = 16 * (idx % so_cols), 16 * (idx // so_cols)
             spr = so.crop((x, y, x + 16, y + 16)).resize((80, 80), Image.NEAREST)
             spr.save(out / f"deco-nav-{slot}.png")
-        print("deco-nav-1..7.png: 80x80")
-    if cursors_src.exists():
-        gift = Image.open(cursors_src).convert("RGBA").crop((48, 0, 64, 16))
-        gift.resize((80, 80), Image.NEAREST).save(out / "deco-nav-8.png")
-        print("deco-nav-8.png: 80x80")
+        print("deco-nav-1..8.png: 80x80")
 
     # 已废素材清理:草地七版皆废(空态底部不放地面装饰,用户定案);
     # 金/紫 junimo 随 0.51.8 退役(绿的在 0.51.13 当预设图标复活,

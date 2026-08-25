@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 9
+const ASSET_VERSION = 10
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -358,11 +358,13 @@ body[${ATTR}] [role='menuitem'] svg:has(path[d^='M8.64453']) {
   image-rendering: pixelated;
 }
 
-/* ---- 预设药丸(标准模式)的小助手图标 → 金星(AgentPresetSeat 的
-   seatIcon 类挂在 svg 上,color:transparent 同款隐形) ---- */
-body[${ATTR}] svg[class*='_seatIcon'] {
+/* ---- Agent 预设图标 → 绿 junimo(游戏里的小帮手精灵,语义就是 agent;
+   金星已是"当前会话"标记,不撞款)。该图标的 svg 带
+   mask id "mask0_agent_preset_16",按 mask 属性指纹认——hero 药丸、
+   composer 药丸、菜单项里同一枚图标一网打尽,不依赖类名 ---- */
+body[${ATTR}] svg:has(path[mask*='agent_preset']) {
   color: transparent;
-  background: url('${ASSET}/deco-star.png') center / auto 13px no-repeat;
+  background: url('${ASSET}/deco-junimo.png') center / auto 14px no-repeat;
   image-rendering: pixelated;
 }
 
@@ -388,24 +390,37 @@ body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+6)::before 
 body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+7)::before { background-image: url('${ASSET}/deco-nav-7.png'); }
 body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+8)::before { background-image: url('${ASSET}/deco-nav-8.png'); }
 
-/* ---- 开关 → 游戏选项菜单的复选框:空框=关、绿叉=开(游戏原对,
-   语义靠亮绿说话)。盖掉自家 .yp-switch 的橙药丸+滑块 ---- */
+/* ---- 开关 → 游戏选项菜单的音量滑块:轨道凹槽 + 橙把手,开=把手滑到
+   右端,关=把手在左端且去饱和(游戏禁用滑块就是灰的,正好当关闭态) ---- */
 body[${ATTR}] .yp-switch {
-  width: 22px;
-  height: 22px;
+  width: 44px;
+  height: 14px;
   border: none;
-  border-radius: 3px;
+  border-radius: 0;
   padding: 0;
-  background: url('${ASSET}/deco-check-off.png') center / contain no-repeat;
-  /* 游戏里复选框永远躺在羊皮纸菜单上——垫奶油底,深色面板上框才浮得出来
-     (亮色面板本就同色,无感知);必须写在 background 简写之后 */
-  background-color: rgba(247, 224, 170, 0.95);
+  position: relative;
+  background: url('${ASSET}/deco-toggle-track.png') center / 44px 12px no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] .yp-switch[aria-checked='true'] {
-  background-image: url('${ASSET}/deco-check-on.png');
+body[${ATTR}] .yp-switch .yp-knob {
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 20px;
+  height: 12px;
+  border-radius: 0;
+  background: url('${ASSET}/deco-toggle-knob.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  filter: saturate(0.2) brightness(0.95);
+  transform: none;
+  transition: transform 0.16s, filter 0.16s;
 }
-body[${ATTR}] .yp-switch .yp-knob { display: none; }
+body[${ATTR}] .yp-switch[aria-checked='true'] .yp-knob {
+  /* 基础样式的勾选态会重设 background 和 translateX(16px),这里全量盖回 */
+  background: url('${ASSET}/deco-toggle-knob.png') center / contain no-repeat;
+  transform: translateX(24px);
+  filter: none;
+}
 body[${ATTR}] .yp-switch:focus-visible { outline-offset: 2px; }
 
 /* ---- 自家设置卡片:迷你木框 ---- */

@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageChops
 except ImportError:
     sys.exit("需要 Pillow:python3 -m pip install Pillow")
 
@@ -160,13 +160,42 @@ def main() -> None:
         opened.resize((w * 5, (h + LIFT) * 5), Image.NEAREST).save(out / "deco-chest-open.png")
         print(f"deco-chest-open.png: {w * 5}x{(h + LIFT) * 5}")
 
-    # 开关 → 游戏选项菜单的复选框(OptionsCheckbox 原对):(227,425)
-    # 空框=关、(236,425) 绿叉=开,9x9 HUD 级素材,开关语义靠亮绿色说话
+    # 开关 → 游戏选项菜单的音量滑块(OptionsSlider):轨道九宫贴图
+    # (403,383,6,6) 按游戏 drawTextureBox 的九宫逻辑拉成 22x6 连续凹槽
+    # (直接平铺会出分段竖缝),把手 (420,441,10,6);各 2x。开=把手右、
+    # 关=把手左+CSS 去饱和(游戏禁用滑块就是灰的)
     if cursors_src.exists():
         sheet = Image.open(cursors_src).convert("RGBA")
-        for name, x in (("deco-check-off.png", 227), ("deco-check-on.png", 236)):
-            sheet.crop((x, 425, x + 9, 434)).resize((45, 45), Image.NEAREST).save(out / name)
-        print("deco-check-off/on.png: 45x45")
+
+        def nine_slice(src, w, h, c=2):
+            o = Image.new("RGBA", (w, h))
+            sw, sh = src.size
+            o.paste(src.crop((0, 0, c, c)), (0, 0))
+            o.paste(src.crop((sw - c, 0, sw, c)), (w - c, 0))
+            o.paste(src.crop((0, sh - c, c, sh)), (0, h - c))
+            o.paste(src.crop((sw - c, sh - c, sw, sh)), (w - c, h - c))
+            o.paste(src.crop((c, 0, sw - c, c)).resize((w - 2 * c, c), Image.NEAREST), (c, 0))
+            o.paste(src.crop((c, sh - c, sw - c, sh)).resize((w - 2 * c, c), Image.NEAREST), (c, h - c))
+            o.paste(src.crop((0, c, c, sh - c)).resize((c, h - 2 * c), Image.NEAREST), (0, c))
+            o.paste(src.crop((sw - c, c, sw, sh - c)).resize((c, h - 2 * c), Image.NEAREST), (w - c, c))
+            o.paste(src.crop((c, c, sw - c, sh - c)).resize((w - 2 * c, h - 2 * c), Image.NEAREST), (c, c))
+            return o
+
+        track = nine_slice(sheet.crop((403, 383, 409, 389)), 22, 6)
+        track.resize((44, 12), Image.NEAREST).save(out / "deco-toggle-track.png")
+        knob = sheet.crop((420, 441, 430, 447))
+        knob.resize((20, 12), Image.NEAREST).save(out / "deco-toggle-knob.png")
+        print("deco-toggle-track.png: 44x12, deco-toggle-knob.png: 20x12")
+
+    # 预设图标 → 绿 junimo(游戏里的小帮手精灵,语义就是 agent):
+    # 白模乘法染色,盖住 hero 药丸/composer 药丸/菜单里的同一枚图标
+    junimo_src = content / "Characters/Junimo..png"
+    if junimo_src.exists():
+        frame = Image.open(junimo_src).convert("RGBA").crop((0, 0, 16, 16))
+        tinted = ImageChops.multiply(frame, Image.new("RGBA", frame.size, (90, 190, 100, 255)))
+        tinted.putalpha(frame.getchannel("A"))
+        tinted.resize((80, 80), Image.NEAREST).save(out / "deco-junimo.png")
+        print("deco-junimo.png: 80x80")
 
     # 设置导航图标池:游戏物品按顺序循环铺满左列(用户点单的玩法)。
     # 8 个色相/形状彼此拉开:星之果实/南瓜/钻石/防风草/红宝石/上古水果/
@@ -186,9 +215,10 @@ def main() -> None:
         print("deco-nav-8.png: 80x80")
 
     # 已废素材清理:草地七版皆废(空态底部不放地面装饰,用户定案);
-    # junimo 三色随 0.51.8 退役;齿轮被导航图标池取代(0.51.9)
-    for dead in ("grass-strip.png", "deco-junimo.png", "deco-junimo-gold.png",
-                 "deco-junimo-purple.png", "deco-gear.png"):
+    # 金/紫 junimo 随 0.51.8 退役(绿的在 0.51.13 当预设图标复活);
+    # 齿轮被导航图标池取代;复选框开关被滑块开关取代
+    for dead in ("grass-strip.png", "deco-junimo-gold.png", "deco-junimo-purple.png",
+                 "deco-gear.png", "deco-check-off.png", "deco-check-on.png"):
         (out / dead).unlink(missing_ok=True)
     print(f"完成 → {out}")
 

@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 8
+const ASSET_VERSION = 9
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -387,6 +387,26 @@ body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+5)::before 
 body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+6)::before { background-image: url('${ASSET}/deco-nav-6.png'); }
 body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+7)::before { background-image: url('${ASSET}/deco-nav-7.png'); }
 body[${ATTR}] [class*='_navList'] > [class*='_navCell']:nth-child(8n+8)::before { background-image: url('${ASSET}/deco-nav-8.png'); }
+
+/* ---- 开关 → 游戏选项菜单的复选框:空框=关、绿叉=开(游戏原对,
+   语义靠亮绿说话)。盖掉自家 .yp-switch 的橙药丸+滑块 ---- */
+body[${ATTR}] .yp-switch {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 3px;
+  padding: 0;
+  background: url('${ASSET}/deco-check-off.png') center / contain no-repeat;
+  /* 游戏里复选框永远躺在羊皮纸菜单上——垫奶油底,深色面板上框才浮得出来
+     (亮色面板本就同色,无感知);必须写在 background 简写之后 */
+  background-color: rgba(247, 224, 170, 0.95);
+  image-rendering: pixelated;
+}
+body[${ATTR}] .yp-switch[aria-checked='true'] {
+  background-image: url('${ASSET}/deco-check-on.png');
+}
+body[${ATTR}] .yp-switch .yp-knob { display: none; }
+body[${ATTR}] .yp-switch:focus-visible { outline-offset: 2px; }
 
 /* ---- 自家设置卡片:迷你木框 ---- */
 body[${ATTR}] .yp-card {

@@ -160,6 +160,14 @@ def main() -> None:
         opened.resize((w * 5, (h + LIFT) * 5), Image.NEAREST).save(out / "deco-chest-open.png")
         print(f"deco-chest-open.png: {w * 5}x{(h + LIFT) * 5}")
 
+    # 开关 → 游戏选项菜单的复选框(OptionsCheckbox 原对):(227,425)
+    # 空框=关、(236,425) 绿叉=开,9x9 HUD 级素材,开关语义靠亮绿色说话
+    if cursors_src.exists():
+        sheet = Image.open(cursors_src).convert("RGBA")
+        for name, x in (("deco-check-off.png", 227), ("deco-check-on.png", 236)):
+            sheet.crop((x, 425, x + 9, 434)).resize((45, 45), Image.NEAREST).save(out / name)
+        print("deco-check-off/on.png: 45x45")
+
     # 设置导航图标池:游戏物品按顺序循环铺满左列(用户点单的玩法)。
     # 8 个色相/形状彼此拉开:星之果实/南瓜/钻石/防风草/红宝石/上古水果/
     # 五彩碎片 + 礼盒(Cursors);springobjects 索引 i → (16*(i%24), 16*(i//24))

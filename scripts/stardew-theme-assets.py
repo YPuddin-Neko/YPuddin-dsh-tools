@@ -85,6 +85,17 @@ def main() -> None:
             for xx in range(x0, x1 + 1):
                 px[xx, yy] = c
 
+    def gear(px):
+        # 4 正向齿 + 圆盘 + 深色轮毂(侧栏左下角设置钮专用,单点不撞款)
+        rect(px, 6, 0, 9, 2, OUTLINE); rect(px, 7, 1, 8, 2, ORANGE)
+        rect(px, 6, 13, 9, 15, OUTLINE); rect(px, 7, 13, 8, 14, ORANGE)
+        rect(px, 0, 6, 2, 9, OUTLINE); rect(px, 1, 7, 2, 8, ORANGE)
+        rect(px, 13, 6, 15, 9, OUTLINE); rect(px, 13, 7, 14, 8, ORANGE)
+        rect(px, 3, 3, 12, 12, OUTLINE)
+        rect(px, 4, 4, 11, 11, ORANGE)
+        rect(px, 4, 4, 11, 4, LIGHT); rect(px, 4, 5, 4, 10, LIGHT)
+        rect(px, 6, 6, 9, 9, OUTLINE); rect(px, 7, 7, 8, 8, WOOD)
+
     def sliders(px):
         for y, kx in ((1, 4), (6, 10), (11, 6)):
             rect(px, 0, y + 1, 15, y + 2, WOOD)
@@ -98,6 +109,7 @@ def main() -> None:
         rect(px, 2, 3, 6, 12, ORANGE)
         rect(px, 7, 3, 7, 12, OUTLINE)
 
+    draw_icon("deco-gear.png", gear)
     draw_icon("deco-sliders.png", sliders)
     draw_icon("deco-panel.png", panel)
 
@@ -215,10 +227,10 @@ def main() -> None:
         print("deco-nav-8.png: 80x80")
 
     # 已废素材清理:草地七版皆废(空态底部不放地面装饰,用户定案);
-    # 金/紫 junimo 随 0.51.8 退役(绿的在 0.51.13 当预设图标复活);
-    # 齿轮被导航图标池取代;复选框开关被滑块开关取代
+    # 金/紫 junimo 随 0.51.8 退役(绿的在 0.51.13 当预设图标复活,
+    # 齿轮在 0.51.14 回归侧栏设置钮);复选框开关被滑块开关取代
     for dead in ("grass-strip.png", "deco-junimo-gold.png", "deco-junimo-purple.png",
-                 "deco-gear.png", "deco-check-off.png", "deco-check-on.png"):
+                 "deco-check-off.png", "deco-check-on.png"):
         (out / dead).unlink(missing_ok=True)
     print(f"完成 → {out}")
 

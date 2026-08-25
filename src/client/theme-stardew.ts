@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 10
+const ASSET_VERSION = 11
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -355,6 +355,18 @@ body[${ATTR}] [role='menuitem'] svg:has(path[d^='M5.05582']) {
 body[${ATTR}] [role='menuitem'] svg:has(path[d^='M8.64453']) {
   color: transparent;
   background: url('${ASSET}/deco-plus.png') center / auto 13px no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- 侧栏左下角设置钮:手绘像素齿轮(_settingsArea 只存在于 sidebar 包,
+   经 bundle 全量 grep 验证,此选择器只圈这一颗按钮,碰不到设置弹窗) ---- */
+body[${ATTR}] [class*='_settingsArea'] button:has(svg) svg { display: none; }
+body[${ATTR}] [class*='_settingsArea'] button:has(svg)::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  background: url('${ASSET}/deco-gear.png') center / contain no-repeat;
   image-rendering: pixelated;
 }
 

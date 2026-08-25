@@ -169,39 +169,47 @@ def main() -> None:
         mag.save(out / "deco-search.png")
         print(f"deco-search.png: {mag.width}x{mag.height}")
 
-    # 春季草丛:v1 固定步进密篱太机械,v2 纯散布又像悬空杂草——v3 =
-    # 底部先铺一条 4px「草皮地座」(深绿带 + 确定性亮斑),草丛种在地座上,
-    # 密度回调成「丛+小隙」;周期 176px,尾株回卷平铺无缝。
+    # 春季草丛:v1 固定步进密篱机械、v2 散布像悬空杂草、v3 丛+隙仍有
+    # 逐株切割感——单株轮廓太完整,怎么摆都是"一串草团"。v4 学游戏本体:
+    # 每格叠画多株、彼此过半交叠——后排上提 4px 造高低差、前排压在上面,
+    # 株距 9/11px、株型与镜像按下标伪随机,连成看不出单株的草浪;
+    # 底部仍是 4px 草皮地座。所有株做双向回卷,平铺无缝。
     grass_src = content / "TerrainFeatures/grass..png"
     if grass_src.exists():
         sheet = Image.open(grass_src).convert("RGBA")
         width = 176
-        strip = Image.new("RGBA", (width, 20), (0, 0, 0, 0))
+        height = 24
+        strip = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         px = strip.load()
         for x in range(width):
-            px[x, 16] = (39, 90, 44, 255)
-            for y in (17, 18, 19):
+            px[x, 20] = (39, 90, 44, 255)
+            for y in (21, 22, 23):
                 px[x, y] = (46, 107, 52, 255)
             if (x * 7) % 11 < 2:
-                px[x, 18] = (78, 158, 82, 255)
+                px[x, 22] = (78, 158, 82, 255)
             if (x * 5) % 13 < 2:
-                px[x, 17] = (58, 125, 63, 255)
-        # (x, 株型 0-2, 是否镜像) —— 三丛 + 两独株,间隙 8–12px
-        placements = [
-            (0, 0, False), (11, 1, True), (23, 2, False), (34, 1, False),
-            (56, 2, True), (67, 0, False),
-            (88, 1, True), (99, 2, False), (110, 0, True),
-            (132, 1, False),
-            (152, 2, False), (163, 0, True),
-        ]
-        for x, i, flip in placements:
-            tuft = sheet.crop((i * 22, 0, i * 22 + 22, 20))
+                px[x, 21] = (58, 125, 63, 255)
+
+        def plant(x, variant, flip, y):
+            tuft = sheet.crop((variant * 22, 0, variant * 22 + 22, 20))
             if flip:
                 tuft = tuft.transpose(Image.FLIP_LEFT_RIGHT)
-            strip.alpha_composite(tuft, (x, 0))
-            if x + 22 > width:
-                strip.alpha_composite(tuft.crop((width - x, 0, 22, 20)), (0, 0))
-        strip = strip.resize((width * 6, 120), Image.NEAREST)
+            for ox in (x - width, x, x + width):
+                if ox + 22 <= 0 or ox >= width:
+                    continue
+                if ox < 0:
+                    strip.alpha_composite(tuft.crop((-ox, 0, 22, 20)), (0, y))
+                elif ox + 22 > width:
+                    strip.alpha_composite(tuft.crop((0, 0, width - ox, 20)), (ox, y))
+                else:
+                    strip.alpha_composite(tuft, (ox, y))
+
+        for i, x in enumerate(range(-6, width, 9)):     # 后排:上提 4px
+            plant(x, (i * 7) % 3, (i * 3) % 2 == 1, 0)
+        for i, x in enumerate(range(0, width, 11)):     # 前排:压在后排上
+            plant(x + (i * 5) % 4, (i * 2 + 1) % 3, (i * 5) % 2 == 1, 4)
+
+        strip = strip.resize((width * 6, height * 6), Image.NEAREST)
         strip.save(out / "grass-strip.png")
         print(f"grass-strip.png: {strip.width}x{strip.height}")
     print(f"完成 → {out}")

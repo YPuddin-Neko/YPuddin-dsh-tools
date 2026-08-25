@@ -260,17 +260,20 @@ body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::before {
   filter: brightness(0.45) saturate(0.75);
 }
 
-/* ---- 草地上站一只 junimo。必须是 ::after:同层内后画的盖前面的,
-   ::before 时它的下半身会被草埋掉(只露一个头)。放左下:右下角是
-   桌宠的地盘,凑一起显得突兀 ---- */
+/* ---- 草地上住三只彩色 junimo(绿/金/紫,错落大小与站位,像游戏里成群
+   出没)。一个 ::after 三层背景;必须是 ::after:同层内后画的盖前面的,
+   ::before 时它们的下半身会被草埋掉 ---- */
 body[${ATTR}] [class*='_centerCol']::after {
   content: '';
   position: absolute;
-  bottom: 14px;
-  left: 40px;
-  width: 26px;
-  height: 26px;
-  background: url('${ASSET}/deco-junimo.png') center bottom / contain no-repeat;
+  left: 0;
+  right: 16px;
+  bottom: 12px;
+  height: 32px;
+  background-image: url('${ASSET}/deco-junimo.png'), url('${ASSET}/deco-junimo-gold.png'), url('${ASSET}/deco-junimo-purple.png');
+  background-position: 14% bottom, 52% bottom, 83% bottom;
+  background-size: auto 26px, auto 21px, auto 24px;
+  background-repeat: no-repeat;
   image-rendering: pixelated;
   pointer-events: none;
 }
@@ -332,6 +335,39 @@ body[${ATTR}] button[class*='_searchButton']::before {
   width: 16px;
   height: 16px;
   background: url('${ASSET}/deco-search.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- 侧栏图标补全(要换就整排换):视图选项=三滑杆、添加工作区=绿加号、
+   收起/展开侧栏=面板图标(aria-label 挂点,跟随中文语言包)---- */
+body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='添加工作区'], button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏']) svg { display: none; }
+body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='添加工作区'], button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] button[aria-label='视图选项']::before { background-image: url('${ASSET}/deco-sliders.png'); }
+body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
+body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
+
+/* ---- 设置钮:齿轮(_settingsArea 里唯一带 svg 的按钮) ---- */
+body[${ATTR}] [class*='_settingsArea'] button:has(svg) svg { display: none; }
+body[${ATTR}] [class*='_settingsArea'] button:has(svg)::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  background: url('${ASSET}/deco-gear.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- 工作区行的文件夹:木箱(currentColor 置透明隐掉原 svg 形状,
+   背景画箱子;子串同时命中 _folderActive) ---- */
+body[${ATTR}] [class*='_folder'] {
+  color: transparent;
+  background: url('${ASSET}/deco-chest.png') center / contain no-repeat;
   image-rendering: pixelated;
 }
 

@@ -69,15 +69,73 @@ def main() -> None:
         img.save(out / name)
         print(f"{name}: {img.width}x{img.height}")
 
-    # junimo 是白模(游戏内靠染色),乘法染成游戏绿再放大
+    # junimo 是白模(游戏内靠染色),乘法染色再放大;三只不同颜色沿草地散布
     junimo_src = content / "Characters/Junimo..png"
     if junimo_src.exists():
         frame = Image.open(junimo_src).convert("RGBA").crop((0, 0, 16, 16))
-        tinted = ImageChops.multiply(frame, Image.new("RGBA", frame.size, (90, 190, 100, 255)))
-        tinted.putalpha(frame.getchannel("A"))
-        tinted = tinted.resize((96, 96), Image.NEAREST)
-        tinted.save(out / "deco-junimo.png")
-        print("deco-junimo.png: 96x96")
+        for name, tint in (
+            ("deco-junimo.png", (90, 190, 100)),
+            ("deco-junimo-gold.png", (235, 195, 90)),
+            ("deco-junimo-purple.png", (190, 130, 225)),
+        ):
+            tinted = ImageChops.multiply(frame, Image.new("RGBA", frame.size, (*tint, 255)))
+            tinted.putalpha(frame.getchannel("A"))
+            tinted.resize((96, 96), Image.NEAREST).save(out / name)
+            print(f"{name}: 96x96")
+
+    # 工作区行的文件夹 → 木箱。整只箱(16x32)缩到行内 12px 会糊成深色一坨,
+    # 只取「去盖的箱体下半截」(16x16):木板纹+铁箍+锁扣在小尺寸下仍清晰
+    chest_src = content / "TileSheets/Craftables..png"
+    if chest_src.exists():
+        chest = Image.open(chest_src).convert("RGBA").crop((32, 528, 48, 544))
+        chest = chest.crop(chest.getbbox())
+        chest = chest.resize((chest.width * 5, chest.height * 5), Image.NEAREST)
+        chest.save(out / "deco-chest.png")
+        print(f"deco-chest.png: {chest.width}x{chest.height}")
+
+    # 手绘像素图标(游戏调色盘:描边 #44121C / 木深 #5B2B2A / 橙 #E08914 / 高光 #FFC96E)
+    # ——齿轮(设置)、三滑杆(视图选项)、面板(收起侧边栏);游戏图集里没有
+    # 透明底的现成款,页签里的都烙死在不透明底上抠不出来
+    OUTLINE, WOOD, ORANGE, LIGHT = (68, 18, 28, 255), (91, 43, 42, 255), (224, 137, 20, 255), (255, 201, 110, 255)
+
+    def draw_icon(name, painter):
+        img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        painter(img.load())
+        img.resize((80, 80), Image.NEAREST).save(out / name)
+        print(f"{name}: 80x80")
+
+    def rect(px, x0, y0, x1, y1, c):
+        for yy in range(y0, y1 + 1):
+            for xx in range(x0, x1 + 1):
+                px[xx, yy] = c
+
+    def gear(px):
+        # 4 正向齿 + 圆盘 + 深色轮毂
+        rect(px, 6, 0, 9, 2, OUTLINE); rect(px, 7, 1, 8, 2, ORANGE)
+        rect(px, 6, 13, 9, 15, OUTLINE); rect(px, 7, 13, 8, 14, ORANGE)
+        rect(px, 0, 6, 2, 9, OUTLINE); rect(px, 1, 7, 2, 8, ORANGE)
+        rect(px, 13, 6, 15, 9, OUTLINE); rect(px, 13, 7, 14, 8, ORANGE)
+        rect(px, 3, 3, 12, 12, OUTLINE)
+        rect(px, 4, 4, 11, 11, ORANGE)
+        rect(px, 4, 4, 11, 4, LIGHT); rect(px, 4, 5, 4, 10, LIGHT)
+        rect(px, 6, 6, 9, 9, OUTLINE); rect(px, 7, 7, 8, 8, WOOD)
+
+    def sliders(px):
+        for y, kx in ((1, 4), (6, 10), (11, 6)):
+            rect(px, 0, y + 1, 15, y + 2, WOOD)
+            rect(px, kx, y, kx + 3, y + 3, OUTLINE)
+            rect(px, kx + 1, y + 1, kx + 2, y + 2, ORANGE)
+            px[kx + 1, y + 1] = LIGHT
+
+    def panel(px):
+        rect(px, 1, 2, 14, 13, OUTLINE)
+        rect(px, 2, 3, 13, 12, (255, 210, 132, 255))
+        rect(px, 2, 3, 6, 12, ORANGE)
+        rect(px, 7, 3, 7, 12, OUTLINE)
+
+    draw_icon("deco-gear.png", gear)
+    draw_icon("deco-sliders.png", sliders)
+    draw_icon("deco-panel.png", panel)
 
     # 绿加号:有色像素实测 bbox = x2–14 / y412–424(旧配方 x1–13 把右缘描边
     # 切掉了一列,加号不对称);再剥掉游戏自带的灰色投影——按钮上不需要
@@ -111,21 +169,31 @@ def main() -> None:
         mag.save(out / "deco-search.png")
         print(f"deco-search.png: {mag.width}x{mag.height}")
 
-    # 春季草丛:旧版固定 12px 步进的密篱看着太机械——改成「丛+空隙」的
-    # 手调散布:三款株型混用、部分镜像,周期拉长到 176px 再平铺,肉眼不见循环。
-    # 尾株越界部分回卷到左端,平铺无缝。
+    # 春季草丛:v1 固定步进密篱太机械,v2 纯散布又像悬空杂草——v3 =
+    # 底部先铺一条 4px「草皮地座」(深绿带 + 确定性亮斑),草丛种在地座上,
+    # 密度回调成「丛+小隙」;周期 176px,尾株回卷平铺无缝。
     grass_src = content / "TerrainFeatures/grass..png"
     if grass_src.exists():
         sheet = Image.open(grass_src).convert("RGBA")
         width = 176
-        # (x, 株型 0-2, 是否镜像) —— 三丛两独株,间隙 12–14px
-        placements = [
-            (0, 0, False), (11, 1, True), (23, 2, False),
-            (58, 1, False),
-            (92, 2, True), (103, 0, False), (114, 1, True),
-            (150, 2, False), (161, 0, True),
-        ]
         strip = Image.new("RGBA", (width, 20), (0, 0, 0, 0))
+        px = strip.load()
+        for x in range(width):
+            px[x, 16] = (39, 90, 44, 255)
+            for y in (17, 18, 19):
+                px[x, y] = (46, 107, 52, 255)
+            if (x * 7) % 11 < 2:
+                px[x, 18] = (78, 158, 82, 255)
+            if (x * 5) % 13 < 2:
+                px[x, 17] = (58, 125, 63, 255)
+        # (x, 株型 0-2, 是否镜像) —— 三丛 + 两独株,间隙 8–12px
+        placements = [
+            (0, 0, False), (11, 1, True), (23, 2, False), (34, 1, False),
+            (56, 2, True), (67, 0, False),
+            (88, 1, True), (99, 2, False), (110, 0, True),
+            (132, 1, False),
+            (152, 2, False), (163, 0, True),
+        ]
         for x, i, flip in placements:
             tuft = sheet.crop((i * 22, 0, i * 22 + 22, 20))
             if flip:

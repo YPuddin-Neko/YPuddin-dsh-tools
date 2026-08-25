@@ -247,8 +247,10 @@ body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) {
   background-repeat: no-repeat;
   image-rendering: pixelated;
 }
+/* 夜=游戏式的蓝月色,不是黑蒙版——近黑的蒙版把白天的画压成一滩泥,
+   蓝紫罩才让山谷读成"夜里的山谷"(太阳透出来正好像月亮) */
 body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero']) {
-  background-image: linear-gradient(rgba(16, 13, 28, 0.6), rgba(20, 15, 26, 0.84) 72%, rgba(20, 15, 26, 0.58) 97%), url('${ASSET}/panorama.png');
+  background-image: linear-gradient(rgba(21, 25, 56, 0.7), rgba(20, 24, 52, 0.8) 65%, rgba(26, 34, 86, 0.52) 97%), url('${ASSET}/panorama.png');
 }
 /* 空态的两层满幅容器(实测子层与孙层都铺满且不透明)让位,深层的
    composer 卡片等自己的底色不受影响 */
@@ -278,7 +280,8 @@ body[${ATTR}] [class*='_centerCol']:has([class*='_hero'])::after {
   pointer-events: none;
 }
 body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero'])::after {
-  filter: brightness(0.6);
+  /* junimo 是发光的小精灵,夜里只略压——沉进夜色就找不到了 */
+  filter: brightness(0.82);
 }
 
 /* ---- 当前会话行:金星标记(行内左缘,落在标题缩进的空档里) ---- */

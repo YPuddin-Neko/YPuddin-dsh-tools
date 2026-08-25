@@ -79,11 +79,11 @@ def main() -> None:
         tinted.save(out / "deco-junimo.png")
         print("deco-junimo.png: 96x96")
 
-    # 绿加号:精灵实测 bbox = x1–13 / y412–425(往上是相邻精灵的整行,会带出
-    # 一条杂线);再剥掉游戏自带的灰色投影——按钮上不需要
+    # 绿加号:有色像素实测 bbox = x2–14 / y412–424(旧配方 x1–13 把右缘描边
+    # 切掉了一列,加号不对称);再剥掉游戏自带的灰色投影——按钮上不需要
     cursors_src = content / "LooseSprites/Cursors..png"
     if cursors_src.exists():
-        plus = Image.open(cursors_src).convert("RGBA").crop((1, 412, 14, 426))
+        plus = Image.open(cursors_src).convert("RGBA").crop((2, 412, 15, 425))
         pixels = plus.load()
         for y in range(plus.height):
             for x in range(plus.width):
@@ -95,18 +95,41 @@ def main() -> None:
         plus.resize((plus.width * 5, plus.height * 5), Image.NEAREST).save(out / "deco-plus.png")
         print(f"deco-plus.png: {plus.width * 5}x{plus.height * 5}")
 
-    # 春季草丛:三款轮排、固定步进 12px 重叠成连续草篱(帧宽 22,绿叶居中
-    # 约 14px,12px 步进保证相邻绿叶搭接;尾帧越界部分回卷到左端平铺无缝)
+    # 发送箭头:巨型右向木箭头(内容区 x12–55 / y204–243)逆时针转 90° 变向上
+    if cursors_src.exists():
+        arrow = Image.open(cursors_src).convert("RGBA").crop((12, 204, 56, 244))
+        arrow = arrow.transpose(Image.ROTATE_90)
+        arrow = arrow.resize((arrow.width * 4, arrow.height * 4), Image.NEAREST)
+        arrow.save(out / "deco-send.png")
+        print(f"deco-send.png: {arrow.width}x{arrow.height}")
+
+    # 搜索放大镜:光标行 (80,0) 的蓝镜片放大镜,按 alpha bbox 收紧
+    if cursors_src.exists():
+        mag = Image.open(cursors_src).convert("RGBA").crop((80, 0, 96, 16))
+        mag = mag.crop(mag.getbbox())
+        mag = mag.resize((mag.width * 5, mag.height * 5), Image.NEAREST)
+        mag.save(out / "deco-search.png")
+        print(f"deco-search.png: {mag.width}x{mag.height}")
+
+    # 春季草丛:旧版固定 12px 步进的密篱看着太机械——改成「丛+空隙」的
+    # 手调散布:三款株型混用、部分镜像,周期拉长到 176px 再平铺,肉眼不见循环。
+    # 尾株越界部分回卷到左端,平铺无缝。
     grass_src = content / "TerrainFeatures/grass..png"
     if grass_src.exists():
         sheet = Image.open(grass_src).convert("RGBA")
-        order = [0, 1, 2, 1]
-        step = 12
-        width = step * len(order)
+        width = 176
+        # (x, 株型 0-2, 是否镜像) —— 三丛两独株,间隙 12–14px
+        placements = [
+            (0, 0, False), (11, 1, True), (23, 2, False),
+            (58, 1, False),
+            (92, 2, True), (103, 0, False), (114, 1, True),
+            (150, 2, False), (161, 0, True),
+        ]
         strip = Image.new("RGBA", (width, 20), (0, 0, 0, 0))
-        for slot, i in enumerate(order):
+        for x, i, flip in placements:
             tuft = sheet.crop((i * 22, 0, i * 22 + 22, 20))
-            x = slot * step
+            if flip:
+                tuft = tuft.transpose(Image.FLIP_LEFT_RIGHT)
             strip.alpha_composite(tuft, (x, 0))
             if x + 22 > width:
                 strip.alpha_composite(tuft.crop((width - x, 0, 22, 20)), (0, 0))

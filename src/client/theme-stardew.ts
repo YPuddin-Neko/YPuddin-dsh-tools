@@ -261,12 +261,13 @@ body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']::before {
 }
 
 /* ---- 草地上站一只 junimo。必须是 ::after:同层内后画的盖前面的,
-   ::before 时它的下半身会被草埋掉(只露一个头) ---- */
+   ::before 时它的下半身会被草埋掉(只露一个头)。放左下:右下角是
+   桌宠的地盘,凑一起显得突兀 ---- */
 body[${ATTR}] [class*='_centerCol']::after {
   content: '';
   position: absolute;
   bottom: 14px;
-  right: 64px;
+  left: 40px;
   width: 26px;
   height: 26px;
   background: url('${ASSET}/deco-junimo.png') center bottom / contain no-repeat;
@@ -300,6 +301,37 @@ body[${ATTR}] button[class*='_newSession']::before {
   height: 16px;
   flex: 0 0 auto;
   background: url('${ASSET}/deco-plus.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- composer 发送键:巨型木箭头(转正向上);_primary 是 composer 的
+   主操作钮,限定在含 textarea 的卡片里避免误伤别处 ---- */
+body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary'] svg { display: none; }
+body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary']::before {
+  content: '';
+  width: 17px;
+  height: 19px;
+  background: url('${ASSET}/deco-send.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- composer 附件加号:同一颗游戏绿加号 ---- */
+body[${ATTR}] [class*='_card']:has(textarea) button[class*='_add'] svg { display: none; }
+body[${ATTR}] [class*='_card']:has(textarea) button[class*='_add']::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  background: url('${ASSET}/deco-plus.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
+/* ---- 工作区搜索钮:蓝镜片放大镜 ---- */
+body[${ATTR}] button[class*='_searchButton'] svg { display: none; }
+body[${ATTR}] button[class*='_searchButton']::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: url('${ASSET}/deco-search.png') center / contain no-repeat;
   image-rendering: pixelated;
 }
 

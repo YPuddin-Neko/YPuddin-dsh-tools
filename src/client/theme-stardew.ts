@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 12
+const ASSET_VERSION = 13
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -293,6 +293,14 @@ body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary']::before {
   height: 19px;
   background: url('${ASSET}/deco-send.png') center / contain no-repeat;
   image-rendering: pixelated;
+}
+/* agent 运行时这颗钮切换成停止态(aria-label 发送消息→「停止生成」,
+   原生图标换圆角方块)——箭头跟着换成游戏的红 X,不然状态变化被主题
+   盖没;用前缀匹配容忍文案微调 */
+body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary'][aria-label^='停止']::before {
+  background-image: url('${ASSET}/deco-stop.png');
+  width: 15px;
+  height: 15px;
 }
 
 /* ---- composer 附件加号:同一颗游戏绿加号 ---- */

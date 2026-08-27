@@ -137,6 +137,13 @@ def main() -> None:
         arrow.save(out / "deco-send.png")
         print(f"deco-send.png: {arrow.width}x{arrow.height}")
 
+    # 停止键红 X:游戏取消/中断通用图标 (269,471,14,14)——发送键在 agent
+    # 运行时会切换成停止态(aria-label 发送消息→停止),箭头换成它
+    if cursors_src.exists():
+        stop = Image.open(cursors_src).convert("RGBA").crop((269, 471, 283, 485))
+        stop.resize((70, 70), Image.NEAREST).save(out / "deco-stop.png")
+        print("deco-stop.png: 70x70")
+
     # 搜索放大镜:光标行 (80,0) 的蓝镜片放大镜,按 alpha bbox 收紧
     if cursors_src.exists():
         mag = Image.open(cursors_src).convert("RGBA").crop((80, 0, 96, 16))

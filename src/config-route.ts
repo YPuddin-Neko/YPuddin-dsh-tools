@@ -110,6 +110,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'optStatsLive' && typeof value === 'boolean') patch.optStatsLive = value
     else if (key === 'optNoAutoOpen' && typeof value === 'boolean') patch.optNoAutoOpen = value
     else if (key === 'imageMaxMb' && typeof value === 'number') patch.imageMaxMb = value
+    else if (key === 'llmIdleTimeoutSec' && typeof value === 'number') patch.llmIdleTimeoutSec = value
     else if (key === 'pluginsEnabled' && typeof value === 'boolean') patch.pluginsEnabled = value
     else if (key === 'mcpEnabled' && typeof value === 'boolean') patch.mcpEnabled = value
     else if (key === 'skillsEnabled' && typeof value === 'boolean') patch.skillsEnabled = value

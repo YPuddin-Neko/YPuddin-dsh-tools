@@ -19,7 +19,9 @@
 
 import { writeFile } from 'node:fs/promises'
 import { isSeq, isMap, isScalar } from 'yaml'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { Context } from '@deepseek-ai/cordis'
+import { settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type { SettingsPathOp, SettingsScope } from '@deepseek-ai/dsh-settings'
 import type { ToolsSettings } from './settings.ts'
 import { patchPath, readPatch } from './manage-shared.ts'
 
@@ -207,10 +209,52 @@ async function applyImageLimit(mb: number): Promise<void> {
  * @param scope - the toolbox settings scope.
  * @returns the watcher disposer.
  */
-export function installNativeOptimize(scope: SettingsScope<ToolsSettings>): () => void {
+/** 两个 LLM 适配器各自的 settings 命名空间(installSettingsSection 热应用)。 */
+const NS_DEEPSEEK = settingsNamespace('llm-deepseek')
+const NS_PIAI = settingsNamespace('llm-pi-ai')
+
+/** llm-pi-ai 命名空间的解析后形状(只关心我们要碰的字段)。 */
+interface PiAiSection { providers?: Record<string, { streamIdleTimeoutMs?: number }> }
+
+/**
+ * 把全局模型流空闲超时写进两个 LLM 适配器的 settings:llm-deepseek 是顶层
+ * 字段,llm-pi-ai 是每个 provider 一份。0 = 撤销(unset 回各自默认 300s)。
+ * 走 settings.mutate 路径编辑——受适配器 schema 校验、installSettingsSection
+ * 热应用,请求级即时生效,不碰用户 section 里其他任何字段。
+ * @param ctx - 插件上下文(settings 服务)。
+ * @param seconds - 超时秒数;0 表示不干预。
+ */
+async function applyLlmIdleTimeout(ctx: Context, seconds: number): Promise<void> {
+  const ms = seconds > 0 ? seconds * 1000 : undefined
+  if (ctx.settings.get(NS_DEEPSEEK) !== undefined) {
+    await ctx.settings.mutate(NS_DEEPSEEK, [
+      ms === undefined
+        ? { op: 'unset', path: ['streamIdleTimeoutMs'] }
+        : { op: 'set', path: ['streamIdleTimeoutMs'], value: ms },
+    ])
+  }
+  const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
+  const keys = Object.keys(pi?.providers ?? {})
+  if (keys.length > 0) {
+    const ops: SettingsPathOp[] = keys.map((key) => ms === undefined
+      ? { op: 'unset', path: ['providers', key, 'streamIdleTimeoutMs'] }
+      : { op: 'set', path: ['providers', key, 'streamIdleTimeoutMs'], value: ms })
+    await ctx.settings.mutate(NS_PIAI, ops)
+  }
+}
+
+/** 覆盖生效中且某 provider 还没盖到章(新添加的),需要补写。 */
+function piAiNeedsStamp(ctx: Context, seconds: number): boolean {
+  if (seconds <= 0) return false
+  const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
+  return Object.values(pi?.providers ?? {}).some((p) => p.streamIdleTimeoutMs !== seconds * 1000)
+}
+
+export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
   let lastPicker: boolean | undefined
   let lastImageMb: number | undefined
   let lastNoOpen: boolean | undefined
+  let lastTimeoutSec: number | undefined
   let chain: Promise<void> = Promise.resolve()
   const enqueue = (op: () => Promise<void>, label: string): void => {
     chain = chain.then(op).catch((error: unknown) => { console.warn(`[ypuddin-dsh-tools] ${label}失败:`, error) })
@@ -236,8 +280,21 @@ export function installNativeOptimize(scope: SettingsScope<ToolsSettings>): () =
       lastNoOpen = noOpen
       enqueue(() => applyAutoOpenSwap(noOpen), '启动自动开浏览器切换')
     }
+    // 模型流空闲超时同为子项:关总开关或填 0 都撤销覆盖(unset 回默认)。
+    const timeoutSec = picker && typeof value.llmIdleTimeoutSec === 'number' ? value.llmIdleTimeoutSec : 0
+    if (timeoutSec !== lastTimeoutSec) {
+      lastTimeoutSec = timeoutSec
+      enqueue(() => applyLlmIdleTimeout(ctx, timeoutSec), '模型超时覆盖')
+    }
   }
   const unwatch = scope.watch(() => { sync() })
+  // 覆盖生效期间用户新添加的 provider 没有章:监听 llm-pi-ai 命名空间提交,
+  // 缺章才补写(全部一致时不动笔,天然断掉自触发回环)。
+  const unlisten = ctx.on('settings/updated', (ns: unknown) => {
+    if (ns !== NS_PIAI || lastTimeoutSec === undefined || !piAiNeedsStamp(ctx, lastTimeoutSec)) return
+    const sec = lastTimeoutSec
+    enqueue(() => applyLlmIdleTimeout(ctx, sec), '新 provider 超时补章')
+  })
   sync()
-  return () => { unwatch() }
+  return () => { unwatch(); unlisten() }
 }

@@ -52,12 +52,16 @@ export function UiOptimizePage(props: Props) {
   const snapshot = useStore(props.store)
   const writable = snapshot.writable && snapshot.status === 'ready'
   const saved = snapshot.value?.imageMaxMb ?? 0
+  const savedTimeout = snapshot.value?.llmIdleTimeoutSec ?? 0
   const [draft, setDraft] = useState(String(saved))
   const [dirty, setDirty] = useState(false)
+  const [timeoutDraft, setTimeoutDraft] = useState(String(savedTimeout))
+  const [timeoutDirty, setTimeoutDirty] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | undefined>(undefined)
   // Follow the stored value until the user starts editing (another surface may
   // change it); once dirty, leave their in-progress text alone.
   useEffect(() => { if (!dirty) setDraft(String(saved)) }, [saved, dirty])
+  useEffect(() => { if (!timeoutDirty) setTimeoutDraft(String(savedTimeout)) }, [savedTimeout, timeoutDirty])
 
   const save = async (): Promise<void> => {
     const mb = Number(draft)
@@ -65,13 +69,19 @@ export function UiOptimizePage(props: Props) {
       setNotice({ kind: 'error', text: '请输入 0–200 之间的整数(MB);0 表示恢复 DSH 默认上限。' })
       return
     }
-    const failure = await props.store.save({ imageMaxMb: mb })
+    const sec = Number(timeoutDraft)
+    if (!Number.isInteger(sec) || sec < 0 || sec > 86400) {
+      setNotice({ kind: 'error', text: '超时请输入 0–86400 之间的整数(秒);0 表示恢复 DSH 默认 300 秒。' })
+      return
+    }
+    const failure = await props.store.save({ imageMaxMb: mb, llmIdleTimeoutSec: sec })
     if (failure !== undefined) {
       setNotice({ kind: 'error', text: failure })
       return
     }
     setDirty(false)
-    setNotice({ kind: 'ok', text: mb === 0 ? '已恢复 DSH 默认上限,重启 DSH 后生效。' : `已保存(单张上限 ${String(mb)}MB),重启 DSH 后生效。` })
+    setTimeoutDirty(false)
+    setNotice({ kind: 'ok', text: '已保存;超时即时生效,图片上限重启 DSH 后生效。' })
   }
 
   if (snapshot.status === 'loading') {
@@ -116,6 +126,16 @@ export function UiOptimizePage(props: Props) {
         }),
         h('p', { className: 'yp-hint' },
           'DSH 默认单张 20MB 且入库压缩;填 MB 值解锁并保留原图,填 0 恢复默认(≤200MB)。')),
+      h('label', { className: 'yp-field' },
+        h('span', { className: 'yp-label' }, '模型流空闲超时(秒)'),
+        h('input', {
+          className: 'yp-input', type: 'number', min: 0, max: 86400, step: 1,
+          style: { maxWidth: '160px' }, value: timeoutDraft, disabled: !writable,
+          placeholder: '0',
+          onChange: (event: { currentTarget: { value: string } }) => { setTimeoutDirty(true); setTimeoutDraft(event.currentTarget.value) },
+        }),
+        h('p', { className: 'yp-hint' },
+          '多久没有新输出才判超时重试;本地慢模型调大。0 恢复 DSH 默认 300 秒;官方与全部自定义提供方统一生效,保存即生效。')),
     ),
     h('div', { className: 'yp-footer' },
       h('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },

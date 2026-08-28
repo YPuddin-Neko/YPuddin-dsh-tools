@@ -92,7 +92,7 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
     callback => scope.watch(() => { callback() }),
   ), 'ypuddin-dsh-tools: sandbox-escalation-fix')
   ctx.effect(() => installVisionFeature(ctx, scope), 'ypuddin-dsh-tools: vision')
-  ctx.effect(() => installNativeOptimize(scope), 'ypuddin-dsh-tools: native-optimize')
+  ctx.effect(() => installNativeOptimize(ctx, scope), 'ypuddin-dsh-tools: native-optimize')
   ctx.effect(() => installPlugins(ctx, scope), 'ypuddin-dsh-tools: plugins')
   ctx.effect(() => installMcp(ctx, scope), 'ypuddin-dsh-tools: mcp')
   ctx.effect(() => installSkills(ctx, scope), 'ypuddin-dsh-tools: skills')

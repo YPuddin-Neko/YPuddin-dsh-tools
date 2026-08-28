@@ -29,6 +29,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optNoAutoOpen: boolean
   /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH defaults: 3.5MB ≤ rc.8, 20MiB + 2048px/4MiB normalization ≥ 0.1.1). Patches attachment-local incl. normalization caps; needs a restart. */
   imageMaxMb: number
+  /** 模型流空闲超时(秒):写进 llm-deepseek 顶层与 llm-pi-ai 每个 provider 的 streamIdleTimeoutMs;0=不干预(各回默认 300s)。随总开关生效,settings 热应用即时生效。 */
+  llmIdleTimeoutSec: number
   /** 插件管理: enable/disable profile plugins + install/remove packages via the plugins route; off by default. */
   pluginsEnabled: boolean
   /** MCP 管理: add/remove MCP servers by editing the hot-reloaded patch layer; off by default. */
@@ -113,6 +115,7 @@ export const Config: z<ToolsSettings> = z.object({
   optStatsLive: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),
   imageMaxMb: z.natural().min(0).max(200).default(0),
+  llmIdleTimeoutSec: z.natural().min(0).max(86400).default(0),
   pluginsEnabled: z.boolean().default(false),
   mcpEnabled: z.boolean().default(false),
   skillsEnabled: z.boolean().default(false),

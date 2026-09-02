@@ -58,6 +58,12 @@ const RAIL_ANIM_TAG_ID = 'ypuddin-rail-anim-style'
  * No resting tick ever shrinks: ±1 (20px) matches the active width, and the
  * ±2 step (15px, above the stock resting 12px) excludes `markActive` outright
  * so the current-turn tick never dips below its own 20px.
+ * Unloaded turns keep stock behavior EXCEPT their resting look: stock renders
+ * them 8px at 60% — a long session reads as two mismatched rails until every
+ * turn is visited. Normalized to the loaded width with a whisper of dimming
+ * (.82) so "not loaded yet" stays legible without the two-tier jolt. Same
+ * specificity as the preview rule, so source order (this rule FIRST) lets the
+ * hover swell win.
  * DSH never stamps `markPreview` on the ACTIVE mark (else-if in
  * TurnNavigator) — hovering it would leave a dead spot in the sweep. But the
  * hover tooltip still mounts as the nav's direct child, so "tooltip up + no
@@ -69,6 +75,10 @@ const RAIL_ANIM_TAG_ID = 'ypuddin-rail-anim-style'
 const RAIL_ANIM_CSS = `
 [class*='_marks'] button[class*='_mark']::before {
   transition: width .18s cubic-bezier(.2,.8,.3,1), background-color .18s ease;
+}
+[class*='_marks'] button[class*='_markUnloaded']::before {
+  width: 12px;
+  opacity: .82;
 }
 [class*='_marks'] button[class*='_markPreview']::before {
   width: 32px;
@@ -106,11 +116,21 @@ const RAIL_TIME_TAG_ID = 'ypuddin-rail-time-style'
  * Date line appended into DSH's own turn-rail hover card (`optRailTime`) —
  * same look as the plugin chat-nav's tip-time. `:empty` hides the row while
  * the turn's time is unknown (fetch in flight / timeless stored event).
+ * The stock card budgets `--turn-preview-height: 100px` with overflow:hidden,
+ * which the stock content fills EXACTLY (1 prompt line + 3 response lines) —
+ * without the wider budget the date line is born clipped, or worse, pushes the
+ * response's last line halfway off the card edge. The card's top-clamp math
+ * reads the same variable, so overriding it on the tooltip keeps centering
+ * consistent (stock itself uses the fixed budget for variable-height cards).
  */
 const RAIL_TIME_CSS = `
+nav:has([class*='_marks']) > [role='tooltip'] {
+  --turn-preview-height: 124px;
+}
 .yp-rail-tip-time {
   margin-top: 7px;
   font-size: 11px;
+  line-height: 15px;
   color: var(--dsw-alias-label-dimmed, rgba(128,128,128,.6));
 }
 .yp-rail-tip-time:empty { display: none; }
@@ -456,6 +476,11 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     if (line === null) {
       line = document.createElement('div')
       line.className = 'yp-rail-tip-time'
+      tooltip.appendChild(line)
+    } else if (line.nextSibling !== null) {
+      // React appends its own late children (a response preview mounting after
+      // this line landed on a response-less card) — pin the date back to the
+      // bottom or it ends up wedged mid-card.
       tooltip.appendChild(line)
     }
     const time = turn === undefined ? undefined : lookupTurnTime(turn)

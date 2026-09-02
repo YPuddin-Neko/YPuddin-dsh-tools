@@ -51,8 +51,10 @@ export function apply(ctx: Context): void {
   void store.load()
   // The `sessions` client service carries the current conversation id; its
   // list store fires on session switches, so the git bar and workbench follow
-  // the user. Read via ctx.get (optional service — absent on builds without it).
-  const sessions = ctx.get('sessions') as {
+  // the user. Read LAZILY via ctx.get on every use: since 0.1.2 the service is
+  // provided after plugin clients apply (Remote controller boot), so a value
+  // captured here would stay undefined forever.
+  type SessionsService = {
     list?: {
       getSnapshot(): { current?: string; byId?: Record<string, { running?: boolean }> }
       subscribe(cb: () => void): () => void
@@ -60,29 +62,57 @@ export function apply(ctx: Context): void {
     manager?: { select?(id: string): void }
     /** Full list re-pull from the host (DSH `sessions.refresh()`). */
     refresh?: () => void | Promise<void>
-  } | undefined
+  }
+  const sessionsOf = (): SessionsService | undefined => ctx.get('sessions') as SessionsService | undefined
   // Fallback for archive-page deletes the host could not announce live (the
   // session was not in memory, so no `host/session-removed` frame fired): a
   // one-off list re-pull keeps this client's summary store from serving the
   // dead session until reconnect. See archived-page.ts for the full story.
-  if (typeof sessions?.refresh === 'function') {
-    setArchivedSessionsRefresh(() => { void sessions.refresh?.() })
+  setArchivedSessionsRefresh(() => { void sessionsOf()?.refresh?.() })
+  /**
+   * Subscribe to the session list, surviving the 0.1.2 boot order: when the
+   * service is not up yet at install time, poll until it appears (bounded),
+   * then subscribe for real and fire one catch-up callback.
+   */
+  const lazySubscribe = (callback: () => void): (() => void) => {
+    const list = sessionsOf()?.list
+    if (list !== undefined) return list.subscribe(callback)
+    let disposed = false
+    let unsubscribe: (() => void) | undefined
+    let tries = 0
+    const timer = setInterval(() => {
+      const late = sessionsOf()?.list
+      tries += 1
+      if (late === undefined) {
+        if (tries > 240) clearInterval(timer)
+        return
+      }
+      clearInterval(timer)
+      if (disposed) return
+      unsubscribe = late.subscribe(callback)
+      callback()
+    }, 500)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+      unsubscribe?.()
+    }
   }
   // The 状态栏动态化 tweak ticks while the CURRENT session runs; running bits
   // arrive as live status pushes on the same list store. The id lets it fetch
   // that session's settled projections as the live figures' exact baseline.
   const runningSource = {
     running: (): boolean => {
-      const snap = sessions?.list?.getSnapshot()
+      const snap = sessionsOf()?.list?.getSnapshot()
       return snap?.current !== undefined && snap.byId?.[snap.current]?.running === true
     },
-    currentId: (): string | undefined => sessions?.list?.getSnapshot().current,
-    subscribe: (callback: () => void) => sessions?.list?.subscribe(callback) ?? (() => undefined),
+    currentId: (): string | undefined => sessionsOf()?.list?.getSnapshot().current,
+    subscribe: lazySubscribe,
   }
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
   const sessionSource: GitSessionSource = {
-    get: () => sessions?.list?.getSnapshot().current,
-    subscribe: (callback) => sessions?.list?.subscribe(callback) ?? (() => undefined),
+    get: () => sessionsOf()?.list?.getSnapshot().current,
+    subscribe: lazySubscribe,
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
   // The workbench follows the same current-session handle as the git bar.
@@ -94,19 +124,20 @@ export function apply(ctx: Context): void {
   // so its close signal is "is ANY session still running", not just current.
   const anyRunningSource = {
     running: (): boolean => {
-      const byId = sessions?.list?.getSnapshot().byId
+      const byId = sessionsOf()?.list?.getSnapshot().byId
       if (byId === undefined) return false
       for (const s of Object.values(byId)) if (s?.running === true) return true
       return false
     },
-    subscribe: (callback: () => void) => sessions?.list?.subscribe(callback) ?? ((): void => undefined),
+    subscribe: lazySubscribe,
   }
   ctx.effect(() => installAgentPip(store, anyRunningSource), 'ypuddin-dsh-tools: agent-pip')
   // The pet reads the same sessions service (plus the connection handle) with
-  // its own structural face — richer fields, all optional.
+  // its own structural face — richer fields, all optional. Getters keep the
+  // reads lazy (the pet's own tick loop re-reads them every beat).
   const petSources: PetSources = {
-    sessions: ctx.get('sessions') as PetSources['sessions'],
-    connection: ctx.get('connection') as PetSources['connection'],
+    get sessions() { return sessionsOf() as PetSources['sessions'] },
+    get connection() { return ctx.get('connection') as PetSources['connection'] },
   }
   ctx.effect(() => installPet(store, petSources), 'ypuddin-dsh-tools: pet')
   // The theme manager mounts whichever registered pack themeActive names.

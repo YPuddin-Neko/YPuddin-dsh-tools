@@ -25,6 +25,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optChatNav: boolean
   /** 原生功能优化子项:官方轮次导航栏动画增强(dock 涟漪:悬停刻度放大、相邻刻度按距离跟随、回弹曲线);随总开关生效。 */
   optRailAnim: boolean
+  /** 原生功能优化子项:官方轮次导航栏预览时间(悬停卡片底部补该轮的日期时间;宿主从 turn/start 事件供时,未加载轮次也有);随总开关生效。 */
+  optRailTime: boolean
   /** 原生功能优化子项:状态栏动态化(智能体运行时在统计行实时显示运行状态与已用秒数);随总开关生效。 */
   optStatsLive: boolean
   /** 原生功能优化子项:禁用启动自动打开浏览器(等效常驻 --no-open,写补丁层覆盖 web-runtime 行);随总开关生效,下次启动生效。 */
@@ -116,6 +118,7 @@ export const Config: z<ToolsSettings> = z.object({
   // 0.53.0 起客户端按 `=== true` 判定(让位官方轮次导航栏),default 同步对齐为 false。
   optChatNav: z.boolean().default(false),
   optRailAnim: z.boolean().default(true),
+  optRailTime: z.boolean().default(true),
   optStatsLive: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),
   imageMaxMb: z.natural().min(0).max(200).default(0),

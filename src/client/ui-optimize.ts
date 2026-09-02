@@ -99,6 +99,23 @@ nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_m
 }
 `
 
+/** Style tag id for the turn-rail hover-card time line. */
+const RAIL_TIME_TAG_ID = 'ypuddin-rail-time-style'
+
+/**
+ * Date line appended into DSH's own turn-rail hover card (`optRailTime`) —
+ * same look as the plugin chat-nav's tip-time. `:empty` hides the row while
+ * the turn's time is unknown (fetch in flight / timeless stored event).
+ */
+const RAIL_TIME_CSS = `
+.yp-rail-tip-time {
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-dimmed, rgba(128,128,128,.6));
+}
+.yp-rail-tip-time:empty { display: none; }
+`
+
 /** The stats line always leads with the turn/step count: "N 轮 · N 步" (zh) or "N turns · N steps" (en). */
 const STATS_LEAD = /\d+\s*(?:轮|turns?)\s*·\s*\d+\s*(?:步|steps?)/i
 
@@ -133,6 +150,27 @@ function formatTokens(n: number): string {
   if (n < 1_000) return String(n)
   if (n < 1_000_000) return `${scaled(n / 1_000)}K`
   return `${scaled(n / 1_000_000)}M`
+}
+
+/** Rail hover-card date line, DSH message-row style: 今天/昨天 HH:mm, else M月D日 (+年 across years). */
+function formatTurnTime(ms: number): string {
+  const date = new Date(ms)
+  const now = new Date()
+  const sameDay = (a: Date, b: Date): boolean =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  const hm = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  if (sameDay(date, now)) return `今天 ${hm}`
+  if (sameDay(date, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return `昨天 ${hm}`
+  const monthDay = `${String(date.getMonth() + 1)}月${String(date.getDate())}日 ${hm}`
+  return date.getFullYear() === now.getFullYear() ? monthDay : `${String(date.getFullYear())}年${monthDay}`
+}
+
+/** Per-session turn→start-time cache behind the rail hover-card date line. */
+interface TurnTimeCache {
+  sid: string | undefined
+  times: Map<number, number | null>
+  fetchedAt: number
+  inflight: boolean
 }
 
 /**
@@ -212,6 +250,9 @@ async function fetchBaseline(sessionId: string): Promise<RunBaseline | undefined
 export function installUiOptimize(store: RemoteAccessStore, running?: RunningSource): () => void {
   let widenStyle: HTMLStyleElement | undefined
   let railAnimStyle: HTMLStyleElement | undefined
+  let railTimeStyle: HTMLStyleElement | undefined
+  let railTimeObserver: MutationObserver | undefined
+  const timeCache: TurnTimeCache = { sid: undefined, times: new Map(), fetchedAt: 0, inflight: false }
   let observer: MutationObserver | undefined
   let chatNavDispose: (() => void) | undefined
   let scheduled = false
@@ -354,6 +395,103 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     }
   }
 
+  /**
+   * Look up one turn's start time in the per-session cache; a miss (first view
+   * of the session, or a turn started after the last fetch) kicks a throttled
+   * refetch whose completion re-renders the visible tooltip.
+   */
+  const lookupTurnTime = (turn: number): number | null | undefined => {
+    const sid = running?.currentId()
+    if (sid === undefined) return undefined
+    if (timeCache.sid !== sid) {
+      timeCache.sid = sid
+      timeCache.times = new Map()
+      timeCache.fetchedAt = 0
+    }
+    const hit = timeCache.times.get(turn)
+    if (hit !== undefined) return hit
+    if (!timeCache.inflight && Date.now() - timeCache.fetchedAt > 4_000) {
+      timeCache.inflight = true
+      const requestSid = sid
+      void fetch(`/ypuddin/turn-times?session=${encodeURIComponent(sid)}`)
+        .then(async res => res.ok ? await res.json() as { turns?: { turn: number; time: number | null }[] } : undefined)
+        .then((body) => {
+          timeCache.inflight = false
+          timeCache.fetchedAt = Date.now()
+          if (timeCache.sid !== requestSid || body?.turns === undefined) return
+          for (const entry of body.turns) timeCache.times.set(entry.turn, entry.time)
+          updateRailTip()
+        })
+        .catch(() => {
+          timeCache.inflight = false
+          timeCache.fetchedAt = Date.now()
+        })
+    }
+    return undefined
+  }
+
+  /**
+   * Maintain the date line inside DSH's own rail hover card. The tooltip and
+   * its mark row carry the same inline `--turn-natural-position`, which pins
+   * the previewed row even when the hovered mark is the active one (DSH stamps
+   * no preview class there); the turn number is read from the row button's
+   * aria-label ("跳转到第 N 轮" / "Jump to turn N"). The appended node is
+   * React-invisible (trailing extra child) and dies with the tooltip.
+   */
+  const updateRailTip = (): void => {
+    const nav = document.querySelector("[class*='_marks']")?.closest('nav')
+    const tooltip = nav?.querySelector<HTMLElement>(":scope > [role='tooltip']")
+    if (nav === undefined || nav === null || tooltip === undefined || tooltip === null) return
+    const key = tooltip.style.getPropertyValue('--turn-natural-position')
+    let turn: number | undefined
+    if (key !== '') {
+      for (const row of nav.querySelectorAll<HTMLElement>("[class*='_markPosition']")) {
+        if (row.style.getPropertyValue('--turn-natural-position') !== key) continue
+        const match = /\d+/.exec(row.querySelector('button')?.getAttribute('aria-label') ?? '')
+        if (match !== null) turn = Number(match[0])
+        break
+      }
+    }
+    let line = tooltip.querySelector<HTMLElement>('.yp-rail-tip-time')
+    if (line === null) {
+      line = document.createElement('div')
+      line.className = 'yp-rail-tip-time'
+      tooltip.appendChild(line)
+    }
+    const time = turn === undefined ? undefined : lookupTurnTime(turn)
+    const next = typeof time === 'number' ? formatTurnTime(time) : ''
+    // Only write on change: our own mutation re-triggers the observer, and an
+    // unconditional write would ping-pong at rAF rate forever.
+    if (line.textContent !== next) line.textContent = next
+  }
+
+  /** The hover-card date line: style tag + a tooltip-watching observer, both toggle-scoped. */
+  const syncRailTime = (on: boolean): void => {
+    if (on && railTimeStyle === undefined) {
+      railTimeStyle = document.createElement('style')
+      railTimeStyle.id = RAIL_TIME_TAG_ID
+      railTimeStyle.textContent = RAIL_TIME_CSS
+      document.head.appendChild(railTimeStyle)
+      if (typeof MutationObserver !== 'undefined') {
+        // The tooltip mounts/moves via childList + inline-style mutations. The
+        // update runs SYNCHRONOUSLY in the callback: observer batches are per
+        // microtask already, the no-tooltip early-out costs two lookups, the
+        // change-guarded write cannot ping-pong — while timers/rAF (the usual
+        // coalescers) are throttled to a crawl in occluded tabs, which would
+        // hold the date line off the very tooltip the user is hovering.
+        railTimeObserver = new MutationObserver(() => { updateRailTip() })
+        railTimeObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
+      }
+      updateRailTip()
+    } else if (!on && railTimeStyle !== undefined) {
+      railTimeObserver?.disconnect()
+      railTimeObserver = undefined
+      railTimeStyle.remove()
+      railTimeStyle = undefined
+      for (const el of document.querySelectorAll('.yp-rail-tip-time')) el.remove()
+    }
+  }
+
   /** The turn-rail ripple is pure CSS riding DSH's own hover class — tag in, tag out. */
   const syncRailAnim = (on: boolean): void => {
     if (on && railAnimStyle === undefined) {
@@ -409,6 +547,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const live = master && value?.optStatsLive !== false
     syncStyleTag(widen)
     syncRailAnim(master && value?.optRailAnim !== false)
+    syncRailTime(master && value?.optRailTime !== false)
     if (widen || live) enableScanner()
     else disableScanner()
     syncTicker(live)
@@ -433,6 +572,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     disableScanner()
     syncStyleTag(false)
     syncRailAnim(false)
+    syncRailTime(false)
     chatNavDispose?.()
     chatNavDispose = undefined
   }

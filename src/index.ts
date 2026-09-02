@@ -42,6 +42,7 @@ import { installTerminal } from './terminal.ts'
 import { installPetAssets } from './pet-assets.ts'
 import { installThemeAssets } from './theme-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
+import { installTurnTimes } from './turn-times.ts'
 import { installMemory } from './memory.ts'
 import { installMemoryTool } from './memory-tool.ts'
 import { installMemoryAuto } from './memory-auto.ts'
@@ -64,6 +65,7 @@ export { encodeSessionSegment, ARCHIVED_ROUTE_PATH } from './archived.ts'
 export { resolveRelPath, isWithinRoot, WORKBENCH_ROUTE_PATH } from './workbench.ts'
 export { validateMemorySettings, MEMORY_ROUTE_PATH } from './memory.ts'
 export { validThemeRel, THEME_ASSET_ROUTE_PATH } from './theme-assets.ts'
+export { TURN_TIMES_ROUTE_PATH } from './turn-times.ts'
 export type { MemorySettingsSlice, MemoryItem } from './memory.ts'
 
 export const name = 'ypuddin-dsh-tools'
@@ -93,6 +95,7 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ), 'ypuddin-dsh-tools: sandbox-escalation-fix')
   ctx.effect(() => installVisionFeature(ctx, scope), 'ypuddin-dsh-tools: vision')
   ctx.effect(() => installNativeOptimize(ctx, scope), 'ypuddin-dsh-tools: native-optimize')
+  ctx.effect(() => installTurnTimes(ctx, scope), 'ypuddin-dsh-tools: turn-times')
   ctx.effect(() => installPlugins(ctx, scope), 'ypuddin-dsh-tools: plugins')
   ctx.effect(() => installMcp(ctx, scope), 'ypuddin-dsh-tools: mcp')
   ctx.effect(() => installSkills(ctx, scope), 'ypuddin-dsh-tools: skills')

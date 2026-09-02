@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optChatNav' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen'
+  field: 'optStatsWide' | 'optChatNav' | 'optRailAnim' | 'optRailTime' | 'optStatsLive' | 'optNoAutoOpen'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -104,6 +104,11 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optRailAnim', label: '官方导航栏动画增强',
         hint: '给 DSH 内置的轮次导航栏(对话区右缘)加上插件版的 dock 涟漪:悬停刻度放大变色、相邻刻度按距离跟随、回弹曲线;关闭即恢复官方原生观感。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optRailTime', label: '官方导航栏预览时间',
+        hint: '悬停预览卡片底部补一行该轮的日期时间(插件版导航栏同款),未加载的轮次也有;关闭恢复官方卡片。',
         onError: setErr,
       }),
       h(SwitchRow, {

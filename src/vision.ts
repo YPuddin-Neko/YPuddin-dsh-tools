@@ -30,7 +30,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, Message, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
+import { settingsNamespace } from './constants.ts'
 import type { SettingsScope } from '@deepseek-ai/dsh-settings'
 
 const PI_AI_NAMESPACE = settingsNamespace('llm-pi-ai')

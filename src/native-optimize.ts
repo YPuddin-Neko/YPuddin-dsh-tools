@@ -20,8 +20,8 @@
 import { writeFile } from 'node:fs/promises'
 import { isSeq, isMap, isScalar } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
 import type { SettingsPathOp, SettingsScope } from '@deepseek-ai/dsh-settings'
+import { settingsNamespace } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
 import { patchPath, readPatch } from './manage-shared.ts'
 
@@ -188,12 +188,17 @@ async function applyImageLimit(mb: number): Promise<void> {
         maxImageDimension: 60_000,
         maxImagePixels: 500_000_000,
         maxMessageImageBytes: Math.max(100 * 1024 * 1024, bytes * 4),
-        // dsh ≥ 0.1.1 normalizes admitted images down to 2048px/4MiB before
-        // storage; lift those caps too so the raised limit reaches the model
-        // instead of being re-compressed. rc.8 schemastery passes unknown
-        // config keys through untouched, so this row stays valid there.
+        // dsh normalizes admitted images before storage; lift every cap or the
+        // raised byte limit gets re-compressed on the way in. 0.1.1 caps by
+        // dimension (default 2048) + bytes (4MiB); 0.1.2 adds a TOTAL-PIXEL
+        // budget (normalizedImageMaxPixels, default 2048² ≈ 4.19MP) as the main
+        // gate and raises the dimension default to 8192 — without the pixel key
+        // a big photo is still squashed to ~2048² even past the other caps.
+        // Unknown config keys pass through untouched on older builds, so all
+        // three stay valid across versions.
         normalizedImageMaxDimension: 60_000,
         normalizedImageMaxBytes: bytes,
+        normalizedImageMaxPixels: 500_000_000,
       },
     }))
     changed = true

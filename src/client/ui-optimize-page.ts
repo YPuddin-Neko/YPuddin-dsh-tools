@@ -102,8 +102,8 @@ export function UiOptimizePage(props: Props) {
         onError: setErr,
       }),
       h(SwitchRow, {
-        store: props.store, field: 'optChatNav', label: '对话导航栏',
-        hint: '页面左缘的细导航条:每条用户消息一个刻度,悬浮看内容,点击跳转到该轮。',
+        store: props.store, field: 'optChatNav', label: '对话导航栏(插件版)', defaultOff: true,
+        hint: 'DSH 已内置官方轮次导航栏(在对话区右缘)。本项在左缘额外显示插件版:每条用户消息一个刻度,悬浮看内容,点击跳转。默认关闭、用官方那条;想对比或偏好插件版就打开(两条一左一右不冲突)。',
         onError: setErr,
       }),
       h(SwitchRow, {

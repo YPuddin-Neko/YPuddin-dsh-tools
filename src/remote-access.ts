@@ -138,6 +138,15 @@ export function buildAllowMatcher(entries: readonly string[]): (remoteAddress: s
 const CONNECTION_PLUGIN_ID = '@deepseek-ai/dsh-client-connection'
 
 /**
+ * DSH 0.1.2+ browser-session authentication (client-connection/browser-auth.ts):
+ * the launch token rides `/?token=…`, and a valid one mints an authority-bound
+ * signed cookie whose name starts with this prefix. Constants only; the token
+ * value is read at runtime from the `connection` service.
+ */
+const TOKEN_QUERY = 'token'
+const AUTH_COOKIE_PREFIX = 'dsh-auth-'
+
+/**
  * `crypto.randomUUID` on insecure origins (LAN http), backed by
  * getRandomValues. The RPC client mints request ids with `randomUUID`, absent
  * in a non-secure context, which otherwise throws on every `/api` call.
@@ -178,7 +187,11 @@ const ISLOOPBACK_OVERRIDE = `(function(){`
   // Put an accessor on the loader's `load` property so BOTH the boot-facade
   // queue loader AND the live loader the module system installs over it
   // (client-modules system.ts sets `target.load = …` at boot) stay wrapped.
-  + `function wrap(v){try{if(!v||v.__ypW)return;v.__ypW=true;var cur=install(v.load);`
+  // dsh ≥0.1.2 ships a new boot facade (`create`/`pendingQueue`) whose startup
+  // drain breaks under this accessor (blank app), AND its cookie-auth makes a
+  // remote browser first-class — the isLoopback force is obsolete there. The
+  // shape check makes the shim a no-op on the new loader and keeps 0.1.1 as-is.
+  + `function wrap(v){try{if(!v||v.__ypW)return;if(typeof v.create==="function"||v.pendingQueue!==undefined){v.__ypW=true;return;}v.__ypW=true;var cur=install(v.load);`
   + `Object.defineProperty(v,"load",{configurable:true,enumerable:true,get:function(){return cur;},set:function(nv){cur=install(nv);}});}catch(e){}}`
   + `try{var real=window.__ModuleLoader__;if(real)wrap(real);`
   + `Object.defineProperty(window,"__ModuleLoader__",{configurable:true,enumerable:true,`
@@ -207,6 +220,15 @@ class RemoteAccessProxy {
   private ownHostnames: ReadonlySet<string> = new Set()
   private server: Server | undefined
   private listeningPort: number | undefined
+  /**
+   * The DSH browser-session cookie (`name=value`) the proxy injects into
+   * forwarded requests so an allowlisted remote client clears the 0.1.2+ native
+   * auth fence without ever seeing the launch token. undefined = not obtained,
+   * or a pre-0.1.2 DSH with no native auth (nothing to inject — old behavior).
+   */
+  private authCookie: string | undefined
+  /** Startup-order retry: connection/auth may not be live when the proxy opens. */
+  private mintTimer: ReturnType<typeof setTimeout> | undefined
   private warnedEmptyAllowlist = false
   private readonly sockets = new Set<Duplex>()
   /** Serializes listener open/close so rapid settings changes cannot interleave. */
@@ -263,6 +285,10 @@ class RemoteAccessProxy {
       return
     }
     this.ownHostnames = sampleOwnHostnames()
+    // Obtain the native browser-session cookie BEFORE accepting connections, so
+    // the very first forwarded request already carries injected auth (no 401
+    // window). No-op on a pre-0.1.2 DSH without native auth.
+    await this.refreshAuthCookie(port, targetPort)
     const server = createServer((req, res) => { this.handleRequest(req, res, targetPort) })
     server.on('connection', (socket) => {
       if (!this.allow(socket.remoteAddress)) socket.destroy()
@@ -286,18 +312,93 @@ class RemoteAccessProxy {
     this.server = server
     this.listeningPort = port
     this.ctx.logger.info(`remote access: proxying 0.0.0.0:${String(port)} -> 127.0.0.1:${String(targetPort)} (allowlisted clients only)`)
+    // At DSH startup the proxy can open before the connection service (and its
+    // auth) is live, so the first mint attempt may find nothing to exchange
+    // with. Keep retrying in the background until the cookie lands — before it
+    // does, forwarded requests reach upstream unauthenticated and get its 401.
+    if (this.authCookie === undefined) this.scheduleMintRetry(port, targetPort, 1)
+  }
+
+  private scheduleMintRetry(listenPort: number, targetPort: number, attempt: number): void {
+    if (this.server === undefined) return
+    if (attempt > 30) {
+      this.ctx.logger.warn('remote access: could not mint a native auth cookie after 60s; remote clients will see 401 on a dsh build that requires cookie auth')
+      return
+    }
+    if (this.mintTimer !== undefined) clearTimeout(this.mintTimer)
+    this.mintTimer = setTimeout(() => {
+      this.mintTimer = undefined
+      void this.refreshAuthCookie(listenPort, targetPort).then(() => {
+        if (this.authCookie === undefined) this.scheduleMintRetry(listenPort, targetPort, attempt + 1)
+      })
+    }, 2000)
   }
 
   private async close(): Promise<void> {
     const server = this.server
     this.server = undefined
     this.listeningPort = undefined
+    this.authCookie = undefined
+    if (this.mintTimer !== undefined) { clearTimeout(this.mintTimer); this.mintTimer = undefined }
     if (server === undefined) return
     const closed = new Promise<void>((resolve) => { server.close(() => { resolve() }) })
     server.closeAllConnections()
     for (const socket of [...this.sockets]) socket.destroy()
     await closed
     this.ctx.logger.info('remote access: listener closed')
+  }
+
+  /**
+   * Exchange this process's launch token for a browser-session cookie bound to
+   * the proxy's own authority and cache it for injection. DSH 0.1.2 gates the
+   * index and every `/api` call behind an authority-bound signed cookie minted
+   * from a per-process launch token a remote browser never sees. The proxy
+   * rewrites every this-machine Host to `127.0.0.1:<proxyPort>`, so one cookie
+   * bound to that authority clears the fence for every allowlisted remote — the
+   * IP allowlist stays the only gate, and the remote browser needs no token. A
+   * build without native auth (the `connection` service lacks `authenticatedUrl`)
+   * leaves the cookie undefined and nothing is injected, preserving pre-0.1.2
+   * behavior. Read live via ctx.get so an old composition simply no-ops.
+   * @param listenPort - the proxy's own listen port (the authority's port after Host rewrite).
+   * @param targetPort - the loopback DSH web port to exchange against.
+   */
+  private async refreshAuthCookie(listenPort: number, targetPort: number): Promise<void> {
+    this.authCookie = undefined
+    const connection = this.ctx.get('connection') as { authenticatedUrl?: (base: string) => string } | undefined
+    if (typeof connection?.authenticatedUrl !== 'function') return
+    const authority = `${LOOPBACK_HOST}:${String(listenPort)}`
+    let token: string | undefined
+    try {
+      token = new URL(connection.authenticatedUrl(`http://${authority}`)).searchParams.get(TOKEN_QUERY) ?? undefined
+    } catch {
+      token = undefined
+    }
+    if (token === undefined || token.length === 0) return
+    const bearer = token
+    this.authCookie = await new Promise<string | undefined>((resolve) => {
+      const upstream = request(
+        {
+          host: LOOPBACK_HOST, port: targetPort, method: 'GET',
+          path: `/?${TOKEN_QUERY}=${encodeURIComponent(bearer)}`,
+          headers: { host: authority }, agent: false,
+        },
+        (res) => {
+          res.resume()
+          for (const entry of res.headers['set-cookie'] ?? []) {
+            const pair = entry.split(';', 1)[0]
+            if (pair.startsWith(AUTH_COOKIE_PREFIX)) { resolve(pair.trim()); return }
+          }
+          resolve(undefined)
+        },
+      )
+      upstream.on('error', () => { resolve(undefined) })
+      upstream.end()
+    })
+    // Silent on failure: at startup the auth surface may simply not be live
+    // yet, and scheduleMintRetry owns both the retry cadence and the final warn.
+    if (this.authCookie !== undefined) {
+      this.ctx.logger.info('remote access: minted native browser-session cookie for injected auth')
+    }
   }
 
   /**
@@ -309,6 +410,17 @@ class RemoteAccessProxy {
     const target = loopbackTargetFor(headers.host, this.ownHostnames)
     if (target === undefined) return headers
     const next: IncomingHttpHeaders = { ...headers, host: target }
+    // Inject the native browser-session cookie (0.1.2+) when the client didn't
+    // bring one. The cookie is bound to the rewritten authority
+    // (`127.0.0.1:<proxyPort>`, matching loopbackTargetFor), so upstream accepts
+    // it for an allowlisted remote exactly as for a local browser. A client that
+    // already carries the cookie keeps its own untouched.
+    if (this.authCookie !== undefined) {
+      const cookieName = this.authCookie.slice(0, this.authCookie.indexOf('='))
+      const existing = typeof headers.cookie === 'string' ? headers.cookie : ''
+      const alreadyPresent = existing.split(';').some(seg => seg.trim().startsWith(`${cookieName}=`))
+      if (!alreadyPresent) next.cookie = existing.length > 0 ? `${existing}; ${this.authCookie}` : this.authCookie
+    }
     if (typeof headers.origin === 'string') {
       try {
         const origin = new URL(headers.origin)

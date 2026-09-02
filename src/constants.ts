@@ -7,8 +7,25 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/constants
  */
 
-import { settingsNamespace } from '@deepseek-ai/dsh-settings'
+import type { SettingsNamespace } from '@deepseek-ai/dsh-settings'
 import pkg from '../package.json' with { type: 'json' }
+
+/**
+ * Brand a settings-namespace string. DSH 0.1.2 removed the exported
+ * `settingsNamespace()` helper (f4e49ccf8f moved shared values behind service
+ * APIs; DSH itself now just uses string literals). It was only a format check
+ * plus a type cast, so we inline the exact same contract here and stop
+ * importing it — one owner for every namespace the plugin brands.
+ * @param value - the namespace id (lowercase, digits, dashes).
+ * @returns the branded namespace.
+ */
+const NAMESPACE_PATTERN = /^[a-z][a-z0-9-]*$/
+export function settingsNamespace(value: string): SettingsNamespace {
+  if (!NAMESPACE_PATTERN.test(value)) {
+    throw new TypeError(`settings namespace "${value}" must match ${String(NAMESPACE_PATTERN)}`)
+  }
+  return value as SettingsNamespace
+}
 
 /**
  * Build-stamped plugin version, echoed by the config route. The browser half

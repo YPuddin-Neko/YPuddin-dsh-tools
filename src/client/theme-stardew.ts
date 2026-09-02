@@ -189,18 +189,19 @@ body[${ATTR}] [class*='_userStack'] [class*='_bubble'] {
 }
 
 /* ---- 输入框 = 游戏 textBox(亮色填底;暗色只描边,底色走 token)。
-   composer 卡片不总在 hero 里(空态才是),用「含 textarea 的卡片」锁定 ---- */
-body[${ATTR}] [class*='_card']:has(textarea) {
+   composer 0.1.2 起把 textarea 换成 Lexical contenteditable,DSH 在卡片上
+   标了 data-composer-card 语义属性,直接锁它(比旧的 :has(textarea) 更稳) ---- */
+body[${ATTR}] [data-composer-card] {
   /* 上缘切片按原图上沿(48)取,越界的 64 会把木纹截成一条橙线 */
   border: 10px solid transparent;
   border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
   border-radius: 0;
   box-shadow: none;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) [class*='_card']:has(textarea) {
+body[${ATTR}]:not([data-ds-dark-theme]) [data-composer-card] {
   background: #FFEFC6;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) [class*='_card']:has(textarea) textarea::placeholder {
+body[${ATTR}]:not([data-ds-dark-theme]) [data-composer-card] [class*='_placeholder'] {
   color: #A97E4F;
 }
 
@@ -285,9 +286,9 @@ body[${ATTR}] button[class*='_newSession']::before {
 }
 
 /* ---- composer 发送键:巨型木箭头(转正向上);_primary 是 composer 的
-   主操作钮,限定在含 textarea 的卡片里避免误伤别处 ---- */
-body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary'] svg { display: none; }
-body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary']::before {
+   主操作钮,限定在 data-composer-card 卡片里避免误伤别处 ---- */
+body[${ATTR}] [data-composer-card] button[class*='_primary'] svg { display: none; }
+body[${ATTR}] [data-composer-card] button[class*='_primary']::before {
   content: '';
   width: 17px;
   height: 19px;
@@ -297,15 +298,15 @@ body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary']::before {
 /* agent 运行时这颗钮切换成停止态(aria-label 发送消息→「停止生成」,
    原生图标换圆角方块)——箭头跟着换成游戏的红 X,不然状态变化被主题
    盖没;用前缀匹配容忍文案微调 */
-body[${ATTR}] [class*='_card']:has(textarea) button[class*='_primary'][aria-label^='停止']::before {
+body[${ATTR}] [data-composer-card] button[class*='_primary'][aria-label^='停止']::before {
   background-image: url('${ASSET}/deco-stop.png');
   width: 15px;
   height: 15px;
 }
 
 /* ---- composer 附件加号:同一颗游戏绿加号 ---- */
-body[${ATTR}] [class*='_card']:has(textarea) button[class*='_add'] svg { display: none; }
-body[${ATTR}] [class*='_card']:has(textarea) button[class*='_add']::before {
+body[${ATTR}] [data-composer-card] button[class*='_add'] svg { display: none; }
+body[${ATTR}] [data-composer-card] button[class*='_add']::before {
   content: '';
   width: 15px;
   height: 15px;

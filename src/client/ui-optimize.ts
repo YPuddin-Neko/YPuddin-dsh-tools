@@ -341,7 +341,11 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     if (widen || live) enableScanner()
     else disableScanner()
     syncTicker(live)
-    if (master && value?.optChatNav !== false) {
+    // Default OFF since 0.1.2: DSH now ships its own turn navigation rail on the
+    // scrollport's RIGHT edge. This plugin rail hugs the LEFT edge, so the two
+    // don't overlap — a user who prefers it (or wants to compare) opts in, and
+    // by default the native one owns the job.
+    if (master && value?.optChatNav === true) {
       if (chatNavDispose === undefined) chatNavDispose = installChatNav()
     } else {
       chatNavDispose?.()

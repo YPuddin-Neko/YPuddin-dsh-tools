@@ -708,11 +708,15 @@ async function listDeliverables(ctx: Context, sessionId: string, root: string): 
     agentPreset = attached?.header?.agentPreset
   } catch { /* unknown ids may throw in some stores */ }
   if (!Array.isArray(events)) {
-    const persistence = ctx.get('sessionPersistence') as { inspect(id: string): Promise<{ events?: unknown; meta?: { agentPreset?: unknown } } | undefined> } | undefined
+    // Cold (not in memory) session: read the persisted log via sessionQuery.
+    // (sessionPersistence.inspect() was removed in the 0.1.2 handle-based
+    // persistence refactor; readSession returns the same raw events plus the
+    // session header, and it exists on 0.1.1 too — safe across both.)
+    const query = ctx.get('sessionQuery') as { readSession(id: string): Promise<{ events?: unknown; session?: { agentPreset?: unknown } }> } | undefined
     try {
-      const inspected = await persistence?.inspect(sessionId)
-      events = inspected?.events
-      agentPreset = inspected?.meta?.agentPreset
+      const snapshot = await query?.readSession(sessionId)
+      events = snapshot?.events
+      agentPreset = snapshot?.session?.agentPreset
     } catch { /* purged/foreign session: no deliverables */ }
   }
   if (!Array.isArray(events)) return { items: [] }

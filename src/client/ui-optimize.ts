@@ -43,6 +43,62 @@ const WIDEN_CSS = `
 }
 `
 
+/** Style tag id for the official turn-rail animation enhancement. */
+const RAIL_ANIM_TAG_ID = 'ypuddin-rail-anim-style'
+
+/**
+ * Dock-ripple animation for DSH's OWN turn navigation rail (`optRailAnim`).
+ * The rail's marks are `pointer-events: none` — hover is computed by DSH's JS,
+ * which stamps `markPreview` on the hovered mark. That class is the anchor:
+ * the hovered tick swells and takes the brand color, and sibling `markPosition`
+ * rows (±1/±2) follow with distance falloff via `:has()` — the same ripple the
+ * plugin's own chat-nav uses, with its bouncy curve replacing the stock
+ * `140ms ease`. Everything scopes under the rail's `_marks` container (which
+ * never substring-matches `_markdown`), so no other `_mark*` button is touched.
+ * No resting tick ever shrinks: ±1 (20px) matches the active width, and the
+ * ±2 step (15px, above the stock resting 12px) excludes `markActive` outright
+ * so the current-turn tick never dips below its own 20px.
+ * DSH never stamps `markPreview` on the ACTIVE mark (else-if in
+ * TurnNavigator) — hovering it would leave a dead spot in the sweep. But the
+ * hover tooltip still mounts as the nav's direct child, so "tooltip up + no
+ * markPreview anywhere in the nav" can only mean the pointer (or focus) sits
+ * on the active tick: that guard drives the same swell + neighbor falloff
+ * keyed off `markActive` instead.
+ * `prefers-reduced-motion` restores the stock no-transition rule.
+ */
+const RAIL_ANIM_CSS = `
+[class*='_marks'] button[class*='_mark']::before {
+  transition: width .18s cubic-bezier(.2,.8,.3,1), background-color .18s ease;
+}
+[class*='_marks'] button[class*='_markPreview']::before {
+  width: 32px;
+  background: var(--dsw-alias-brand-primary);
+}
+[class*='_marks'] [class*='_markPosition']:has(button[class*='_markPreview']) + [class*='_markPosition'] button::before,
+[class*='_marks'] [class*='_markPosition']:has(+ [class*='_markPosition'] button[class*='_markPreview']) button::before {
+  width: 20px;
+}
+[class*='_marks'] [class*='_markPosition']:has(button[class*='_markPreview']) + [class*='_markPosition'] + [class*='_markPosition'] button:not([class*='_markActive'])::before,
+[class*='_marks'] [class*='_markPosition']:has(+ [class*='_markPosition'] + [class*='_markPosition'] button[class*='_markPreview']) button:not([class*='_markActive'])::before {
+  width: 15px;
+}
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] button[class*='_markActive']::before {
+  width: 32px;
+  background: var(--dsw-alias-brand-primary);
+}
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] [class*='_markPosition']:has(button[class*='_markActive']) + [class*='_markPosition'] button::before,
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] [class*='_markPosition']:has(+ [class*='_markPosition'] button[class*='_markActive']) button::before {
+  width: 20px;
+}
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] [class*='_markPosition']:has(button[class*='_markActive']) + [class*='_markPosition'] + [class*='_markPosition'] button::before,
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] [class*='_markPosition']:has(+ [class*='_markPosition'] + [class*='_markPosition'] button[class*='_markActive']) button::before {
+  width: 15px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*='_marks'] button[class*='_mark']::before { transition: none; }
+}
+`
+
 /** The stats line always leads with the turn/step count: "N 轮 · N 步" (zh) or "N turns · N steps" (en). */
 const STATS_LEAD = /\d+\s*(?:轮|turns?)\s*·\s*\d+\s*(?:步|steps?)/i
 
@@ -155,6 +211,7 @@ async function fetchBaseline(sessionId: string): Promise<RunBaseline | undefined
  */
 export function installUiOptimize(store: RemoteAccessStore, running?: RunningSource): () => void {
   let widenStyle: HTMLStyleElement | undefined
+  let railAnimStyle: HTMLStyleElement | undefined
   let observer: MutationObserver | undefined
   let chatNavDispose: (() => void) | undefined
   let scheduled = false
@@ -297,6 +354,19 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     }
   }
 
+  /** The turn-rail ripple is pure CSS riding DSH's own hover class — tag in, tag out. */
+  const syncRailAnim = (on: boolean): void => {
+    if (on && railAnimStyle === undefined) {
+      railAnimStyle = document.createElement('style')
+      railAnimStyle.id = RAIL_ANIM_TAG_ID
+      railAnimStyle.textContent = RAIL_ANIM_CSS
+      document.head.appendChild(railAnimStyle)
+    } else if (!on && railAnimStyle !== undefined) {
+      railAnimStyle.remove()
+      railAnimStyle = undefined
+    }
+  }
+
   const stopTicker = (): void => {
     if (liveTimer !== undefined) clearInterval(liveTimer)
     liveTimer = undefined
@@ -338,6 +408,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const widen = master && value?.optStatsWide !== false
     const live = master && value?.optStatsLive !== false
     syncStyleTag(widen)
+    syncRailAnim(master && value?.optRailAnim !== false)
     if (widen || live) enableScanner()
     else disableScanner()
     syncTicker(live)
@@ -361,6 +432,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     stopTicker()
     disableScanner()
     syncStyleTag(false)
+    syncRailAnim(false)
     chatNavDispose?.()
     chatNavDispose = undefined
   }

@@ -21,8 +21,10 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   uiOptimize: boolean
   /** 原生功能优化子项:composer 状态行加宽(去掉窄列宽截断);随总开关生效。 */
   optStatsWide: boolean
-  /** 原生功能优化子项:左缘对话导航栏(每条用户消息一个刻度,悬浮预览/点击跳转);随总开关生效。 */
+  /** 原生功能优化子项:左缘对话导航栏插件版(每条用户消息一个刻度,悬浮预览/点击跳转);0.1.2 起默认关、让位 DSH 官方轮次导航栏。 */
   optChatNav: boolean
+  /** 原生功能优化子项:官方轮次导航栏动画增强(dock 涟漪:悬停刻度放大、相邻刻度按距离跟随、回弹曲线);随总开关生效。 */
+  optRailAnim: boolean
   /** 原生功能优化子项:状态栏动态化(智能体运行时在统计行实时显示运行状态与已用秒数);随总开关生效。 */
   optStatsLive: boolean
   /** 原生功能优化子项:禁用启动自动打开浏览器(等效常驻 --no-open,写补丁层覆盖 web-runtime 行);随总开关生效,下次启动生效。 */
@@ -111,7 +113,9 @@ export const Config: z<ToolsSettings> = z.object({
   visionManaged: z.dict(z.union([z.array(z.string()), z.const(null)])).default({}),
   uiOptimize: z.boolean().default(false),
   optStatsWide: z.boolean().default(true),
-  optChatNav: z.boolean().default(true),
+  // 0.53.0 起客户端按 `=== true` 判定(让位官方轮次导航栏),default 同步对齐为 false。
+  optChatNav: z.boolean().default(false),
+  optRailAnim: z.boolean().default(true),
   optStatsLive: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),
   imageMaxMb: z.natural().min(0).max(200).default(0),

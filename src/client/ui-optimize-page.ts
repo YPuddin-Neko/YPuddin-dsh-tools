@@ -1,10 +1,10 @@
 /**
  * 原生功能优化 settings page: per-item switches for the tweaks bundled under
- * the `uiOptimize` feature — 状态行加宽 / 对话导航栏 (browser-side, apply
- * live) — plus the single-image send cap (`imageMaxMb`, a cordis patch-layer
- * edit that needs a DSH restart). The directory-picker swap has no row here:
- * it simply rides the feature's master switch. Registered only while the
- * feature is on (the card chip is the way in).
+ * the `uiOptimize` feature — 状态行加宽 / 官方导航栏优化 / 状态栏动态化
+ * (browser-side, apply live) — plus the single-image send cap (`imageMaxMb`,
+ * a cordis patch-layer edit that needs a DSH restart). The directory-picker
+ * swap has no row here: it simply rides the feature's master switch.
+ * Registered only while the feature is on (the card chip is the way in).
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/ui-optimize-page
  */
@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optChatNav' | 'optRailAnim' | 'optRailTime' | 'optStatsLive' | 'optNoAutoOpen'
+  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -102,18 +102,8 @@ export function UiOptimizePage(props: Props) {
         onError: setErr,
       }),
       h(SwitchRow, {
-        store: props.store, field: 'optRailAnim', label: '官方导航栏动画增强',
-        hint: '给 DSH 内置的轮次导航栏(对话区右缘)加上插件版的 dock 涟漪:悬停刻度放大变色、相邻刻度按距离跟随、回弹曲线;关闭即恢复官方原生观感。',
-        onError: setErr,
-      }),
-      h(SwitchRow, {
-        store: props.store, field: 'optRailTime', label: '官方导航栏预览时间',
-        hint: '悬停预览卡片底部补一行该轮的日期时间(插件版导航栏同款),未加载的轮次也有;关闭恢复官方卡片。',
-        onError: setErr,
-      }),
-      h(SwitchRow, {
-        store: props.store, field: 'optChatNav', label: '对话导航栏(插件版)', defaultOff: true,
-        hint: 'DSH 已内置官方轮次导航栏(在对话区右缘)。本项在左缘额外显示插件版:每条用户消息一个刻度,悬浮看内容,点击跳转。默认关闭、用官方那条;想对比或偏好插件版就打开(两条一左一右不冲突)。',
+        store: props.store, field: 'optRailAnim', label: '官方导航栏优化',
+        hint: '给 DSH 内置的轮次导航栏(对话区右缘)加上插件版增强:悬停 dock 涟漪(刻度放大变色、相邻按距离跟随、回弹曲线)、未加载刻度观感拉平、预览卡片底部补该轮日期时间;关闭恢复官方原生观感。',
         onError: setErr,
       }),
       h(SwitchRow, {

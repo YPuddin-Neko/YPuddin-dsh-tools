@@ -5,9 +5,11 @@
  * 1. Stats-line widen (`optStatsWide`): the session stats line under the
  *    composer is capped to the narrow message-column width, so a long line
  *    truncates; this drops the cap.
- * 2. Chat navigation rail (`optChatNav`): a thin vertical bar on the left edge
- *    showing one marker per user turn, with hover previews and click-to-scroll
- *    navigation.
+ * 2. Official turn-rail polish (`optRailAnim`, 官方导航栏优化): the dock
+ *    ripple, the unloaded-tick normalization, and the hover-card date line —
+ *    see the RAIL_ANIM_CSS / RAIL_TIME_CSS docs below. (The plugin's own
+ *    left-edge chat-nav rail retired in 0.56.0 — DSH's native rail plus this
+ *    polish covers it.)
  * 3. Stats-line live figures (`optStatsLive`): DSH republishes the line only
  *    at step boundaries (token usage is settled per request), so during one
  *    long streaming request nothing moves. While the current session runs
@@ -22,7 +24,6 @@
  */
 
 import type { RemoteAccessStore } from './store.ts'
-import { installChatNav } from './chat-nav.ts'
 
 const STYLE_TAG_ID = 'ypuddin-ui-optimize-style'
 
@@ -51,8 +52,8 @@ const RAIL_ANIM_TAG_ID = 'ypuddin-rail-anim-style'
  * The rail's marks are `pointer-events: none` — hover is computed by DSH's JS,
  * which stamps `markPreview` on the hovered mark. That class is the anchor:
  * the hovered tick swells and takes the brand color, and sibling `markPosition`
- * rows (±1/±2) follow with distance falloff via `:has()` — the same ripple the
- * plugin's own chat-nav uses, with its bouncy curve replacing the stock
+ * rows (±1/±2) follow with distance falloff via `:has()` — the ripple the
+ * retired plugin chat-nav had, its bouncy curve replacing the stock
  * `140ms ease`. Everything scopes under the rail's `_marks` container (which
  * never substring-matches `_markdown`), so no other `_mark*` button is touched.
  * No resting tick ever shrinks: ±1 (20px) matches the active width, and the
@@ -113,9 +114,10 @@ nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_m
 const RAIL_TIME_TAG_ID = 'ypuddin-rail-time-style'
 
 /**
- * Date line appended into DSH's own turn-rail hover card (`optRailTime`) —
- * same look as the plugin chat-nav's tip-time. `:empty` hides the row while
- * the turn's time is unknown (fetch in flight / timeless stored event).
+ * Date line appended into DSH's own turn-rail hover card (part of the
+ * `optRailAnim` 官方导航栏优化 bundle) — the look the retired chat-nav's
+ * tip-time had. `:empty` hides the row while the turn's time is unknown
+ * (fetch in flight / timeless stored event).
  * The stock card budgets `--turn-preview-height: 100px` with overflow:hidden,
  * which the stock content fills EXACTLY (1 prompt line + 3 response lines) —
  * without the wider budget the date line is born clipped, or worse, pushes the
@@ -274,7 +276,6 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   let railTimeObserver: MutationObserver | undefined
   const timeCache: TurnTimeCache = { sid: undefined, times: new Map(), fetchedAt: 0, inflight: false }
   let observer: MutationObserver | undefined
-  let chatNavDispose: (() => void) | undefined
   let scheduled = false
 
   // --- live-run state ---
@@ -571,21 +572,13 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const widen = master && value?.optStatsWide !== false
     const live = master && value?.optStatsLive !== false
     syncStyleTag(widen)
-    syncRailAnim(master && value?.optRailAnim !== false)
-    syncRailTime(master && value?.optRailTime !== false)
+    // 官方导航栏优化: one switch drives the ripple AND the hover-card date line.
+    const rail = master && value?.optRailAnim !== false
+    syncRailAnim(rail)
+    syncRailTime(rail)
     if (widen || live) enableScanner()
     else disableScanner()
     syncTicker(live)
-    // Default OFF since 0.1.2: DSH now ships its own turn navigation rail on the
-    // scrollport's RIGHT edge. This plugin rail hugs the LEFT edge, so the two
-    // don't overlap — a user who prefers it (or wants to compare) opts in, and
-    // by default the native one owns the job.
-    if (master && value?.optChatNav === true) {
-      if (chatNavDispose === undefined) chatNavDispose = installChatNav()
-    } else {
-      chatNavDispose?.()
-      chatNavDispose = undefined
-    }
   }
   const unsubscribeStore = store.subscribe(sync)
   const unsubscribeRunning = running?.subscribe(sync) ?? ((): void => undefined)
@@ -598,7 +591,5 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     syncStyleTag(false)
     syncRailAnim(false)
     syncRailTime(false)
-    chatNavDispose?.()
-    chatNavDispose = undefined
   }
 }

@@ -322,6 +322,14 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     setPane('root')
   }
   const centerOf = (index: number): string => `calc(var(--yp-r) + ${String(last <= 0 ? 0 : index / last)} * (100% - 2 * var(--yp-r)))`
+  const onStops = stops.filter(stop => stop.effort !== undefined && stop.effort !== 'off')
+  const tierOf = (index: number): string => {
+    const stop = stops[index]
+    if (stop === undefined || stop.effort === undefined || stop.effort === 'off') return 'off'
+    const rank = onStops.indexOf(stop)
+    if (rank === onStops.length - 1) return '3'
+    return rank === 0 && onStops.length > 2 ? '1' : '2'
+  }
   const disabled = props.locked === true || !available || directory === undefined
 
   const slider = stops.length > 1
@@ -335,10 +343,13 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
             h('div', { className: 'yp-seat-fill' }),
             h(FxCanvas, { fx: { position, dragging: drag !== null, top: atTop } })),
           // 圆点与 knob 用 SVG circle:形状由几何决定,任何主题的圆角/尺寸规则都改不了。
+          // data-tier 给皮肤用:off=关闭档,1/2/3=非关闭档里的最低/中间/最高(星露谷皮
+          // 据此挑银/金/紫铱品质星当刻度);默认皮忽略。
           ...stops.map((stop, index) => h('svg', {
             key: `dot:${stop.effort ?? 'default'}`,
             className: `yp-seat-dot${index <= shownIndex ? ' is-passed' : ''}${index === shownIndex ? ' is-under' : ''}`,
             style: { left: centerOf(index) },
+            'data-tier': tierOf(index),
             width: 8,
             height: 8,
             viewBox: '0 0 8 8',
@@ -346,6 +357,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           }, h('circle', { cx: 4, cy: 4, r: 3 }))),
           h('svg', { className: 'yp-seat-knob', width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
             h('circle', { cx: 12, cy: 12, r: 11 })),
+          // 骑手位:默认皮 display:none;星露谷皮在这放一只蹦跳的祝尼魔。
+          h('span', { className: 'yp-seat-rider', 'aria-hidden': true }),
           h('input', {
             type: 'range',
             className: 'yp-seat-input',

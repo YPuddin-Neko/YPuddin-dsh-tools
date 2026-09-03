@@ -84,6 +84,7 @@ select.yp-input{cursor:pointer}
 .yp-seat-dot.is-under{opacity:0}
 .yp-seat-knob{position:absolute;z-index:4;top:50%;left:calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));width:24px!important;height:24px!important;transform:translate(-50%,-50%);overflow:visible;filter:drop-shadow(0 0 2px rgba(var(--yp-glow),.35)) drop-shadow(0 0 9px rgba(var(--yp-glow),.5)) drop-shadow(0 2px 3px rgba(0,0,0,.28));transition:left .22s cubic-bezier(.22,1,.36,1),transform .16s ease,filter .18s ease;pointer-events:none}
 .yp-seat-knob circle{fill:#fff;stroke:rgba(255,255,255,.95);stroke-width:1}
+.yp-seat-rider{display:none}
 .yp-seat-slider[data-top] .yp-seat-knob{filter:drop-shadow(0 0 3px rgba(var(--yp-glow),.45)) drop-shadow(0 0 14px rgba(var(--yp-glow),.75)) drop-shadow(0 0 22px rgba(var(--yp-glow),.35)) drop-shadow(0 2px 3px rgba(0,0,0,.28))}
 .yp-seat-slider.is-dragging .yp-seat-fill,.yp-seat-slider.is-dragging .yp-seat-knob{transition:none}
 .yp-seat-slider.is-dragging .yp-seat-knob{transform:translate(-50%,-50%) scale(1.08);filter:drop-shadow(0 0 3px rgba(var(--yp-glow),.5)) drop-shadow(0 0 14px rgba(var(--yp-glow),.85)) drop-shadow(0 0 22px rgba(var(--yp-glow),.4)) drop-shadow(0 3px 4px rgba(0,0,0,.3))}

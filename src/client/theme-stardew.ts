@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 13
+const ASSET_VERSION = 14
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -455,6 +455,112 @@ body[${ATTR}] .yp-card {
   border: 7px solid transparent;
   border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
   border-radius: 0;
+}
+
+/* ---- 思考强度滑块 → 选项菜单滑块本尊(凹槽 + 橙把手),能量条式填充
+   (绿→金→橙红随档位揭开),火苗随强度旺起来,刻度用品质星(银/金/紫铱),
+   祝尼魔骑在把手上蹦,拉满时头顶转金星。素材由 scripts/stardew-theme-assets.py
+   从游戏 Cursors/Junimo 表裁出,都是整数倍最近邻放大的像素图 ---- */
+body[${ATTR}] .yp-seat { --yp-r: 20px; --yp-glow: 224, 137, 20; }
+body[${ATTR}] .yp-seat-trigger {
+  height: 32px;
+  border: 6px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  border-radius: 0;
+  background: none;
+}
+body[${ATTR}] .yp-seat-pop {
+  border: 12px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+body[${ATTR}] .yp-seat-pane { padding: 50px 10px 6px; }
+body[${ATTR}] .yp-seat-pane:has(.yp-seat-back) { padding-top: 14px; }
+body[${ATTR}] .yp-seat-slider { height: 24px; border-radius: 0; overflow: visible; }
+body[${ATTR}] .yp-seat-track {
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border: 4px solid transparent;
+  border-image: url('${ASSET}/slider-groove.png') 8 fill / 4px stretch;
+  image-rendering: pixelated;
+}
+body[${ATTR}] .yp-seat-fill {
+  inset: 0 -4px;
+  border-radius: 0;
+  background: linear-gradient(90deg, #5fb75a 0%, #9ecb3a 30%, #f2c13a 55%, #e08914 78%, #c9401c 100%);
+  clip-path: inset(0 calc((1 - var(--yp-p)) * (100% - 2 * var(--yp-r))) 0 0);
+  transition: clip-path .16s steps(6);
+}
+body[${ATTR}] .yp-seat-fill::after {
+  inset: 0;
+  background: url('${ASSET}/flame-strip.png') 0 100% / 112px 16px repeat-x;
+  image-rendering: pixelated;
+  opacity: clamp(0, calc(var(--yp-p) * 1.4 - .25), 1);
+  animation: yp-sv-flames .75s steps(7) infinite;
+}
+body[${ATTR}] .yp-seat-slider[data-top] .yp-seat-fill::after { animation-duration: .45s; }
+body[${ATTR}] .yp-seat-fx { display: none; }
+body[${ATTR}] .yp-seat-dot { width: 16px !important; height: 16px !important; image-rendering: pixelated; background: center / 16px 16px no-repeat; }
+body[${ATTR}] .yp-seat-dot circle { display: none; }
+body[${ATTR}] .yp-seat-dot[data-tier='off'] { width: 6px !important; height: 6px !important; background: #5a1e26; }
+body[${ATTR}] .yp-seat-dot[data-tier='1'] { background-image: url('${ASSET}/star-silver.png'); }
+body[${ATTR}] .yp-seat-dot[data-tier='2'] { background-image: url('${ASSET}/star-gold.png'); }
+body[${ATTR}] .yp-seat-dot[data-tier='3'] { background-image: url('${ASSET}/star-iridium.png'); }
+body[${ATTR}] .yp-seat-dot:not(.is-passed) { filter: grayscale(.7) opacity(.55); }
+body[${ATTR}] .yp-seat-knob {
+  width: 40px !important;
+  height: 24px !important;
+  background: url('${ASSET}/slider-handle.png') center / 40px 24px no-repeat;
+  image-rendering: pixelated;
+  filter: none;
+  transition: left .16s steps(6);
+}
+body[${ATTR}] .yp-seat-knob circle { display: none; }
+body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob { transform: translate(-50%, -50%); filter: brightness(1.12); }
+body[${ATTR}] .yp-seat-rider {
+  display: block;
+  position: absolute;
+  z-index: 5;
+  top: 50%;
+  left: calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));
+  width: 32px;
+  height: 32px;
+  transform: translate(-50%, calc(-50% - 24px));
+  background: url('${ASSET}/junimo-strip.png') 0 0 / 256px 32px no-repeat;
+  image-rendering: pixelated;
+  animation: yp-sv-hop32 1.2s steps(8) infinite;
+  transition: left .16s steps(6);
+  pointer-events: none;
+}
+body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-rider { animation-duration: .5s; transition: none; }
+body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob { transition: none; }
+body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-fill { transition: none; }
+body[${ATTR}] .yp-seat-rider::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -18px;
+  width: 16px;
+  height: 16px;
+  transform: translateX(-50%);
+  background: url('${ASSET}/star-spin-strip.png') 0 0 / 128px 16px no-repeat;
+  image-rendering: pixelated;
+  opacity: 0;
+  transition: opacity .2s;
+}
+body[${ATTR}] .yp-seat-slider[data-top] .yp-seat-rider::after { opacity: 1; animation: yp-sv-hop16 .9s steps(8) infinite; }
+body[${ATTR}] .yp-seat-stops { margin-top: 10px; }
+body[${ATTR}] .yp-seat-stop.is-active { color: #E08914; }
+body[${ATTR}] .yp-seat-model, body[${ATTR}] .yp-seat-back, body[${ATTR}] .yp-seat-option { border-radius: 0; }
+body[${ATTR}] .yp-seat-check { color: #E08914; }
+@keyframes yp-sv-flames { to { background-position-x: -112px; } }
+@keyframes yp-sv-hop32 { to { background-position-x: -256px; } }
+@keyframes yp-sv-hop16 { to { background-position-x: -128px; } }
+@media (prefers-reduced-motion: reduce) {
+  body[${ATTR}] .yp-seat-fill::after, body[${ATTR}] .yp-seat-rider, body[${ATTR}] .yp-seat-rider::after { animation: none; }
 }
 
 /* ---- 点睛 ---- */

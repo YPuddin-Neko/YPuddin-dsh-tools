@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 17
+const ASSET_VERSION = 18
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -273,6 +273,32 @@ body[${ATTR}] [class*='_sessionRow'][aria-selected='true']::before {
   image-rendering: pixelated;
   pointer-events: none;
 }
+
+/* 金星让位于有信息量的状态点:运行中(像素追逐)、等待审批、出错时不盖;
+   追逐动画本身就是复古像素风,只把它的颜色变量换成主题橙 */
+body[${ATTR}] [class*='_sessionRow'][aria-selected='true']:has([data-state='ongoing'], [data-state='warning'], [data-state='error'])::before { display: none; }
+body[${ATTR}] [class*='_matrix'][data-state='ongoing'] { --dsh-state-ongoing: #E08914; }
+
+/* ---- 权限预设图标(composer 权限菜单与触发钮):内联 SVG 无 data 钩子,按
+   path 的 d 开头指纹认——只看=盾+勾 M12.1654、工作区内修改 M8.08887、
+   完全权限=盾+叹号 M9.10094;换游戏页签的地图/锤子与火焰警示三角 ---- */
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M12.1654']) > svg,
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M8.08887']) > svg,
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M9.10094']) > svg { display: none; }
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M12.1654'])::before,
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M8.08887'])::before,
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M9.10094'])::before {
+  content: '';
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M12.1654'])::before { background-image: url('${ASSET}/perm-view.png'); }
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M8.08887'])::before { background-image: url('${ASSET}/perm-write.png'); }
+body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M9.10094'])::before { background-image: url('${ASSET}/perm-full.png'); }
 
 /* ---- 新会话按钮:游戏绿加号 ---- */
 body[${ATTR}] button[class*='_newSession'] svg { display: none; }

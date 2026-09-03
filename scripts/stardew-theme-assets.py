@@ -268,6 +268,15 @@ def main() -> None:
         prism.resize((192, 32), Image.NEAREST).save(out / "star-prismatic-strip.png")
         print("slider-groove.png, star-silver/gold/iridium/copper/radioactive.png, star-prismatic-strip.png")
 
+    # 权限预设三图标(composer 权限菜单 + 触发钮):游戏菜单页签的地图(查看)、
+    # 锤子(修改),选项簇里的火焰警示三角(完全权限);4x 最近邻
+    if cursors_src.exists():
+        sheet = Image.open(cursors_src).convert("RGBA")
+        for name, box, size in (("perm-view.png", (48, 368, 64, 384), 64),
+                                ("perm-write.png", (64, 368, 80, 384), 64),
+                                ("perm-full.png", (348, 372, 365, 389), 68)):
+            sheet.crop(box).resize((size, size), Image.NEAREST).save(out / name)
+        print("perm-view/write/full.png")
     # 小闪光 2 帧(8x8:四芒大/小)→ 4x 后 64x32;拉满时绕着紫铱星眨
     sp = Image.new("RGBA", (16, 8))
     for cx, cy, arm in ((3, 3, 3), (11, 3, 1)):

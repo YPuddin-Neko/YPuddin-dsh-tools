@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 15
+const ASSET_VERSION = 16
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -512,8 +512,28 @@ body[${ATTR}] .yp-seat-knob {
 }
 body[${ATTR}] .yp-seat-knob circle { display: none; }
 body[${ATTR}] .yp-seat-knob[data-tier='off'] { filter: saturate(0) brightness(.62) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
-body[${ATTR}] .yp-seat-knob[data-tier='2'] { background-image: url('${ASSET}/star-gold.png'); }
-body[${ATTR}] .yp-seat-knob[data-tier='3'] { background-image: url('${ASSET}/star-iridium.png'); filter: drop-shadow(0 0 6px rgba(170, 110, 255, .55)) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
+body[${ATTR}] .yp-seat-knob[data-tier='copper'] { background-image: url('${ASSET}/star-copper.png'); }
+body[${ATTR}] .yp-seat-knob[data-tier='gold'] { background-image: url('${ASSET}/star-gold.png'); }
+body[${ATTR}] .yp-seat-knob[data-tier='iridium'] { background-image: url('${ASSET}/star-iridium.png'); filter: drop-shadow(0 0 6px rgba(170, 110, 255, .55)) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
+body[${ATTR}] .yp-seat-knob[data-tier='radioactive'] { background-image: url('${ASSET}/star-radioactive.png'); filter: drop-shadow(0 0 7px rgba(120, 240, 80, .65)) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
+body[${ATTR}] .yp-seat-knob[data-tier='prismatic'] { background: url('${ASSET}/star-prismatic-strip.png') 0 0 / 192px 32px no-repeat; animation: yp-sv-prism 1.2s steps(6) infinite; filter: drop-shadow(0 0 7px rgba(255, 220, 140, .6)) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
+/* 触发钮:档位文字前带一枚 12px 当前等级星 */
+body[${ATTR}] .yp-seat-trigger[data-tier] .yp-seat-trigger-effort::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -2px;
+  background: url('${ASSET}/star-silver.png') center / 12px 12px no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] .yp-seat-trigger[data-tier='off'] .yp-seat-trigger-effort::before { filter: saturate(0) brightness(.62); }
+body[${ATTR}] .yp-seat-trigger[data-tier='copper'] .yp-seat-trigger-effort::before { background-image: url('${ASSET}/star-copper.png'); }
+body[${ATTR}] .yp-seat-trigger[data-tier='gold'] .yp-seat-trigger-effort::before { background-image: url('${ASSET}/star-gold.png'); }
+body[${ATTR}] .yp-seat-trigger[data-tier='iridium'] .yp-seat-trigger-effort::before { background-image: url('${ASSET}/star-iridium.png'); }
+body[${ATTR}] .yp-seat-trigger[data-tier='radioactive'] .yp-seat-trigger-effort::before { background-image: url('${ASSET}/star-radioactive.png'); }
+body[${ATTR}] .yp-seat-trigger[data-tier='prismatic'] .yp-seat-trigger-effort::before { background: url('${ASSET}/star-prismatic-strip.png') 0 0 / 72px 12px no-repeat; animation: yp-sv-prism-12 1.2s steps(6) infinite; }
 body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob { transform: translate(-50%, -50%); transition: none; filter: brightness(1.15) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
 body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-fill { transition: none; }
 body[${ATTR}] .yp-seat-rider {
@@ -546,6 +566,8 @@ body[${ATTR}] .yp-seat-stop.is-active { color: #E08914; }
 body[${ATTR}] .yp-seat-model, body[${ATTR}] .yp-seat-back, body[${ATTR}] .yp-seat-option { border-radius: 0; }
 body[${ATTR}] .yp-seat-check { color: #E08914; }
 @keyframes yp-sv-sky { to { background-position: -128px 0, 0 0; } }
+@keyframes yp-sv-prism { to { background-position-x: -192px; } }
+@keyframes yp-sv-prism-12 { to { background-position-x: -72px; } }
 @keyframes yp-sv-sparkle { to { background-position-x: -32px; } }
 @media (prefers-reduced-motion: reduce) {
   body[${ATTR}] .yp-seat-fill, body[${ATTR}] .yp-seat-rider::before, body[${ATTR}] .yp-seat-rider::after { animation: none; }

@@ -240,7 +240,33 @@ def main() -> None:
                           ("star-gold.png", (346, 400, 354, 408)),
                           ("star-iridium.png", (346, 392, 354, 400))):
             sheet.crop(box).resize((64, 64), Image.NEAREST).save(out / name)
-        print("slider-groove.png, star-silver/gold/iridium.png")
+        # 档位等级链要 6 级(minimal/low/medium/high/xhigh/max),游戏只有三色星:
+        # 拿金星(3 色:描边/主体/阴影)重着色补齐——铜(铜锭配色)、放射性(1.5 版
+        # 放射性锭的亮绿)、棱彩(棱彩碎片式 6 帧轮转色相)。铜→银→金→铱→放射→棱彩
+        # 正是游戏自己的材料等级顺序
+        gold = sheet.crop((346, 400, 354, 408))
+        GOLD = {(114, 36, 12, 255): "edge", (255, 255, 24, 255): "main", (239, 201, 11, 255): "shade"}
+
+        def recolor(pal):
+            o = Image.new("RGBA", gold.size)
+            for y in range(8):
+                for x in range(8):
+                    px = gold.getpixel((x, y))
+                    role = GOLD.get(px)
+                    o.putpixel((x, y), (*pal[role], 255) if role else px)
+            return o
+
+        recolor({"edge": (67, 22, 0), "main": (216, 115, 4), "shade": (170, 78, 0)}) \
+            .resize((64, 64), Image.NEAREST).save(out / "star-copper.png")
+        recolor({"edge": (24, 66, 20), "main": (128, 232, 72), "shade": (62, 158, 44)}) \
+            .resize((64, 64), Image.NEAREST).save(out / "star-radioactive.png")
+        prism = Image.new("RGBA", (48, 8))
+        for i, (main, shade) in enumerate((((255, 72, 72), (196, 32, 40)), ((255, 160, 48), (206, 104, 16)),
+                                           ((255, 232, 104), (222, 178, 32)), ((104, 226, 104), (44, 160, 60)),
+                                           ((80, 164, 255), (28, 104, 208)), ((204, 104, 255), (140, 40, 214)))):
+            prism.paste(recolor({"edge": (43, 14, 58), "main": main, "shade": shade}), (8 * i, 0))
+        prism.resize((192, 32), Image.NEAREST).save(out / "star-prismatic-strip.png")
+        print("slider-groove.png, star-silver/gold/iridium/copper/radioactive.png, star-prismatic-strip.png")
 
     # 夜空闪烁条(原创像素画,游戏里没有现成的横条):16x8 一格透明底撒 5 颗星,
     # 4 帧亮度轮转 → 横排 64x8 → 4x 后 256x32;CSS 以 32x16 一格 repeat-x 铺满填充段,

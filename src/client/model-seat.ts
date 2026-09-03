@@ -57,6 +57,10 @@ const LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const LEVEL_LABEL: Record<string, string> = {
   off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '拉满',
 }
+/** 已知档位 → 星露谷材料等级(皮肤用)。 */
+const LEVEL_TIER: Record<string, string> = {
+  minimal: 'copper', low: 'silver', medium: 'gold', high: 'iridium', xhigh: 'radioactive', max: 'prismatic',
+}
 
 /** 一个滑轨停靠点;`effort` 为 undefined 表示"交还 provider 默认"。 */
 type Stop = { effort: string | undefined; label: string }
@@ -322,13 +326,18 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     setPane('root')
   }
   const centerOf = (index: number): string => `calc(var(--yp-r) + ${String(last <= 0 ? 0 : index / last)} * (100% - 2 * var(--yp-r)))`
+  // 档位 → 皮肤等级(星露谷皮的品质星):pi-ai 六个已知档位按名固定对到游戏材料
+  // 等级链 铜→银→金→铱→放射→棱彩,跨模型一致(xhigh 永远是绿);目录给出的
+  // 未知档位名按在非关闭档里的名次退回 银/金/铱。默认皮忽略这个属性。
   const onStops = stops.filter(stop => stop.effort !== undefined && stop.effort !== 'off')
   const tierOf = (index: number): string => {
     const stop = stops[index]
     if (stop === undefined || stop.effort === undefined || stop.effort === 'off') return 'off'
+    const named = LEVEL_TIER[stop.effort]
+    if (named !== undefined) return named
     const rank = onStops.indexOf(stop)
-    if (rank === onStops.length - 1) return '3'
-    return rank === 0 && onStops.length > 2 ? '1' : '2'
+    if (rank === onStops.length - 1) return 'iridium'
+    return rank === 0 && onStops.length > 2 ? 'silver' : 'gold'
   }
   const disabled = props.locked === true || !available || directory === undefined
 
@@ -442,6 +451,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     h('button', {
       type: 'button',
       className: `yp-seat-trigger${open ? ' is-open' : ''}`,
+      'data-tier': stops.length > 1 ? tierOf(restIndex) : undefined,
       disabled,
       title: !available ? '子代理会话不可选模型' : (resolveError !== undefined && directory === undefined ? `模型目录未就绪:${resolveError}` : '模型与思考强度'),
       'aria-haspopup': 'true',

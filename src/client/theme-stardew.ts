@@ -496,9 +496,13 @@ body[${ATTR}] .yp-seat-trigger {
 }
 body[${ATTR}] .yp-seat-pop {
   border: 12px solid transparent;
-  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
   border-radius: 0;
   box-shadow: none;
+}
+/* 深色:只套木框,内芯留给随主题走的 layer-3 底色;浅色才用框图自带的奶油芯 */
+body[${ATTR}]:not([data-ds-dark-theme]) .yp-seat-pop {
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
   background: none;
 }
 body[${ATTR}] .yp-seat-pane { padding: 20px 10px 6px; }

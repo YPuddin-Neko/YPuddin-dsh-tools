@@ -184,8 +184,8 @@ export function UiOptimizePage(props: Props) {
         onError: setErr,
       }),
       h(SwitchRow, {
-        store: props.store, field: 'optThinkEffort', label: '思考强度滑轨',
-        hint: '输入栏模型座旁的档位滑轨,滑到哪档即调当前模型的思考强度;仅对声明了档位的模型显示。',
+        store: props.store, field: 'optThinkEffort', label: '模型与思考强度座',
+        hint: '顶替输入栏原生模型座:一个入口,上面滑轨调思考强度、下面选模型;关闭恢复原生模型座。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },

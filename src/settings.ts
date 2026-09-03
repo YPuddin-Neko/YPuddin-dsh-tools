@@ -27,7 +27,7 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optStatsLive: boolean
   /** 原生功能优化子项:禁用启动自动打开浏览器(等效常驻 --no-open,写补丁层覆盖 web-runtime 行);随总开关生效,下次启动生效。 */
   optNoAutoOpen: boolean
-  /** 原生功能优化子项:思考强度滑轨(输入栏模型座旁,滑到哪档即调当前模型思考档位;仅对声明了档位的模型显示);随总开关生效。 */
+  /** 原生功能优化子项:思考强度滑轨(输入栏模型座旁,拖动跟手松手吸附,滑到哪档即调当前模型思考档位;仅对声明了档位的模型显示;会话模型 id 已不在目录且 provider 仅剩一模型时调档顺带自愈切正);随总开关生效。 */
   optThinkEffort: boolean
   /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH defaults: 3.5MB ≤ rc.8, 20MiB + 2048px/4MiB normalization ≥ 0.1.1). Patches attachment-local incl. normalization caps; needs a restart. */
   imageMaxMb: number

@@ -1,13 +1,16 @@
 /**
- * 思考强度滑轨 (`optThinkEffort`) — ChatGPT 式推理档位直调:输入栏模型座旁
- * 常驻当前档位药丸,点开带刻度滑轨,拖到哪档即刻经原生 `session.selectModel`
- * 提交(与官方 /model 弹窗共用同一份会话目录 store,两边实时互通)。只在
- * 当前模型声明了可选档位(`reasoning.efforts`)时出现,别的模型零占位。
+ * 思考强度滑轨 (`optThinkEffort`) — Codex 式推理档位直调:输入栏模型座旁
+ * 常驻当前档位药丸,点开是粗轨滑块(拖动实时跟手、松手吸附最近档),下方
+ * 一行"模型 · 档位 ›"交接原生模型座。改档经原生 `session.selectModel`
+ * 提交(与官方 /model 弹窗共用同一份会话目录 store,两边实时互通)。
+ *
+ * 会话里存的模型 id 可能已不在目录(换过 llm-deck 实例、改过 id):这时
+ * 原生模型座照常显示旧名但每次请求都会失败。若该 provider 目录里恰好只有
+ * 一个模型,滑轨拿它的档位元数据继续工作,提交时顺手把会话切到它(自愈);
+ * 多于一个则药丸转"!"态,点击直接交给原生模型座重选。
  *
  * 服务获取全部惰性:0.1.2 起 `sessions`/`modelDirectories` 在插件客户端
  * apply 之后才注册,install 时捕获会永远 undefined(见 0.1.2 审计)。
- * `directoryFor` 对被寻址子代理会话抛错——原生模型座在那里同样不可用,
- * 捕获后保持隐藏即为对齐。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/think-effort
  */
@@ -81,6 +84,19 @@ function gaugeIcon(): ReactNode {
     h('circle', { cx: 8, cy: 9.5, r: 1.1, fill: 'currentColor' }))
 }
 
+/**
+ * 原生模型座的触发按钮:优先按其 CSS-module 局部名 `triggerEffort` 找,兜底
+ * 找输入栏里文本含当前模型 id 的按钮。找不到返回 undefined(交接行隐藏)。
+ */
+function nativeModelTrigger(modelId: string): HTMLButtonElement | undefined {
+  const byClass = document.querySelector('span[class*="_triggerEffort"]')?.closest('button')
+  if (byClass instanceof HTMLButtonElement) return byClass
+  for (const button of document.querySelectorAll('button')) {
+    if ((button.textContent ?? '').includes(modelId) && button.closest('[data-composer-card], form') !== null) return button
+  }
+  return undefined
+}
+
 /** 输入栏思考强度座(注册进 `conversation.input.right`,紧贴模型座)。 */
 export function ThinkEffortSeat(props: { store: Props['store']; sources: ThinkEffortSources }): ReactNode {
   const snapshot = useStore(props.store)
@@ -89,7 +105,7 @@ export function ThinkEffortSeat(props: { store: Props['store']; sources: ThinkEf
   const [tick, setTick] = useState(0)
   const directoryRef = useRef<SessionModelDirectory | undefined>(undefined)
   const [open, setOpen] = useState(false)
-  /** 拖动中的预览停靠点;null = 没在拖。 */
+  /** 拖动中的连续位置 0..1;null = 没在拖。 */
   const [drag, setDrag] = useState<number | null>(null)
   /** 已提交、等待 host 回执的停靠点;RPC 往返期间钉住滑块不回跳。 */
   const [pending, setPending] = useState<number | null>(null)
@@ -159,12 +175,16 @@ export function ThinkEffortSeat(props: { store: Props['store']; sources: ThinkEf
 
   const state = directoryRef.current?.store.getSnapshot()
   const current = state?.current ?? null
-  const model = current === null
-    ? undefined
-    : state?.groups.find(group => group.id === current.provider)?.models.find(m => m.id === current.model)
-  const reasoning = model?.reasoning
+  const group = current === null ? undefined : state?.groups.find(g => g.id === current.provider)
+  const exact = current === null ? undefined : group?.models.find(m => m.id === current.model)
+  // 会话模型已不在目录:provider 只剩一个模型就拿它顶上(提交时自愈)。
+  const target = exact ?? (group !== undefined && group.models.length === 1 ? group.models[0] : undefined)
+  const stale = current !== null && exact === undefined
+  const reasoning = target?.reasoning
   const stops = reasoning === undefined ? [] : stopsOf(reasoning)
-  const effective = current?.reasoningEffort ?? reasoning?.defaultEffort
+  const effective = current !== null && stops.some(stop => stop.effort === current.reasoningEffort)
+    ? current.reasoningEffort
+    : reasoning?.defaultEffort
   const storeIndex = stops.findIndex(stop => stop.effort === effective)
   const busy = state?.status === 'selecting'
 
@@ -175,22 +195,44 @@ export function ThinkEffortSeat(props: { store: Props['store']; sources: ThinkEf
     if (storeIndex === pending || state.status === 'error') setPending(null)
   }, [tick, pending])
 
-  if (!enabled || state === undefined || current === null || reasoning === undefined || stops.length === 0) return null
+  if (!enabled || state === undefined || current === null) return null
 
-  const shownIndex = drag ?? pending ?? (storeIndex === -1 ? 0 : storeIndex)
+  // 失效且无法自愈:药丸转"!"态,点击交给原生模型座重选。
+  if (reasoning === undefined || stops.length === 0) {
+    if (!stale) return null
+    return h('span', { className: 'yp-think', ref: rootRef },
+      h('button', {
+        type: 'button',
+        className: 'yp-think-pill is-stale',
+        title: `当前模型 ${current.model} 已不在目录,点击重选`,
+        'aria-label': '当前模型已失效,点击重选',
+        onClick: () => { nativeModelTrigger(current.model)?.click() },
+      }, gaugeIcon(), h('span', { className: 'yp-think-glyph' }, '!')))
+  }
+
+  const last = stops.length - 1
+  const restIndex = pending ?? (storeIndex === -1 ? 0 : storeIndex)
+  // 位置 0..1:拖动中是连续值,静止时钉在停靠点上。
+  const position = drag ?? restIndex / Math.max(last, 1)
+  const shownIndex = drag === null ? restIndex : Math.round(drag * last)
   const shown = stops[shownIndex] ?? stops[0]
+  const atTop = shownIndex === last && last > 0
 
   const commit = (index: number): void => {
-    const stop = stops[index]
+    const stop = stops[Math.max(0, Math.min(last, index))]
     setDrag(null)
-    if (stop === undefined || busy || stop.effort === effective) return
+    if (stop === undefined || busy || target === undefined) return
+    // 同档且模型未失效:什么都不用发。失效时即便同档也提交,借机把模型切正。
+    if (stop.effort === effective && !stale) return
     setPending(index)
     void directoryRef.current?.select({
       provider: current.provider,
-      model: current.model,
+      model: target.id,
       ...(stop.effort === undefined ? {} : { reasoningEffort: stop.effort }),
     }).catch(() => { /* 失败已落在目录 store 的 error 上,弹层直接显示 */ })
   }
+  const snap = (raw: string): void => { commit(Math.round(Number(raw) * last)) }
+  const centerOf = (index: number): string => `calc(var(--yp-r) + ${last === 0 ? 0 : index / last} * (100% - 2 * var(--yp-r)))`
 
   return h('span', { className: 'yp-think', ref: rootRef },
     h('button', {
@@ -203,41 +245,66 @@ export function ThinkEffortSeat(props: { store: Props['store']; sources: ThinkEf
     }, gaugeIcon(), h('span', { className: 'yp-think-glyph' }, shown?.glyph ?? '?')),
     open
       ? h('div', { className: 'yp-think-pop', role: 'group', 'aria-label': '思考强度' },
-          h('div', { className: 'yp-think-head' },
-            h('span', { className: 'yp-think-title' }, '思考强度'),
-            h('span', { className: 'yp-think-cur' }, shown?.label ?? '未知')),
-          h('div', { className: 'yp-think-slide' },
-            h('div', { className: 'yp-think-rail' },
-              h('div', { className: 'yp-think-fill', style: { width: `${(shownIndex / Math.max(stops.length - 1, 1)) * 100}%` } }),
-              ...stops.map((stop, index) => h('span', {
-                key: `dot:${stop.effort ?? 'default'}`,
-                className: `yp-think-dot${index <= shownIndex ? ' is-passed' : ''}${index === shownIndex ? ' is-under' : ''}`,
-                style: { left: `${(index / Math.max(stops.length - 1, 1)) * 100}%` },
-              })),
-              h('span', {
-                className: 'yp-think-knob',
-                style: { left: `${(shownIndex / Math.max(stops.length - 1, 1)) * 100}%` },
-              })),
+          h('div', {
+            className: `yp-think-slider${drag !== null ? ' is-dragging' : ''}${busy ? ' is-busy' : ''}`,
+            style: { '--yp-p': String(position) },
+            'data-top': atTop ? '' : undefined,
+          },
+            h('div', { className: 'yp-think-track' },
+              h('div', { className: 'yp-think-fill' }),
+              h('div', { className: 'yp-think-flare' })),
+            ...stops.map((stop, index) => h('span', {
+              key: `dot:${stop.effort ?? 'default'}`,
+              className: `yp-think-dot${index <= shownIndex ? ' is-passed' : ''}${index === shownIndex ? ' is-under' : ''}`,
+              style: { left: centerOf(index) },
+            })),
+            h('span', { className: 'yp-think-knob' }),
             h('input', {
               type: 'range',
-              className: 'yp-think-slider',
+              className: 'yp-think-input',
               min: 0,
-              max: stops.length - 1,
-              step: 1,
-              value: shownIndex,
+              max: 1,
+              step: 0.001,
+              value: position,
               disabled: busy,
               'aria-valuetext': shown?.label,
               onChange: (event: { target: { value: string } }) => { setDrag(Number(event.target.value)) },
-              onPointerUp: (event: { currentTarget: { value: string } }) => { commit(Number(event.currentTarget.value)) },
-              onKeyUp: (event: { currentTarget: { value: string } }) => { commit(Number(event.currentTarget.value)) },
+              onPointerDown: () => { setDrag(position) },
+              onPointerUp: (event: { currentTarget: { value: string } }) => { snap(event.currentTarget.value) },
+              onPointerCancel: (event: { currentTarget: { value: string } }) => { snap(event.currentTarget.value) },
+              onBlur: (event: { currentTarget: { value: string } }) => { if (drag !== null) snap(event.currentTarget.value) },
+              onKeyDown: (event: { key: string; preventDefault(): void }) => {
+                const step = event.key === 'ArrowRight' || event.key === 'ArrowUp'
+                  ? 1
+                  : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 0
+                if (step !== 0) { event.preventDefault(); commit(shownIndex + step); return }
+                if (event.key === 'Home') { event.preventDefault(); commit(0) }
+                if (event.key === 'End') { event.preventDefault(); commit(last) }
+              },
             })),
           h('div', { className: 'yp-think-stops' }, ...stops.map((stop, index) => h('button', {
             key: stop.effort ?? 'default',
             type: 'button',
             className: `yp-think-stop${index === shownIndex ? ' is-active' : ''}`,
+            style: { left: centerOf(index) },
             disabled: busy,
             onClick: () => { commit(index) },
           }, stop.label))),
+          h('button', {
+            type: 'button',
+            className: 'yp-think-model',
+            title: '切换模型',
+            onClick: () => {
+              setOpen(false)
+              nativeModelTrigger(current.model)?.click()
+            },
+          },
+            h('span', { className: 'yp-think-model-name' }, target?.name ?? target?.id ?? current.model),
+            h('span', { className: 'yp-think-model-effort' }, shown?.label ?? ''),
+            h('span', { className: 'yp-think-model-chev', 'aria-hidden': true }, '›')),
+          stale && target !== undefined
+            ? h('p', { className: 'yp-think-note' }, `会话原模型 ${current.model} 已不在目录,调档时将切到 ${target.id}。`)
+            : null,
           state.status === 'error' && state.error !== null
             ? h('p', { className: 'yp-think-err' }, state.error)
             : null)

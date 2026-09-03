@@ -164,6 +164,98 @@ function paintFx(context: CanvasRenderingContext2D, width: number, height: numbe
   context.restore()
 }
 
+/** 确定性伪随机(星露谷皮的星星位置/相位由格子坐标决定,帧间稳定)。 */
+function hash2(a: number, b: number): number {
+  let x = (a * 374761393 + b * 668265263) | 0
+  x = ((x ^ (x >>> 13)) * 1274126177) | 0
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296
+}
+
+/**
+ * 星露谷皮的夜空(像素风,2px 一格):远/近两层星各自闪烁、一道缓缓漂移的
+ * 极光带、每隔几秒划过的流星、左端一弯像素月;把手后面拉满时拖彗尾、拖动时
+ * 拖星尘。全部裁在把手左侧(已点亮的天),底色渐变由 CSS 填充层负责。
+ * 轨道内芯在 slider 盒里缩进 4px、把手半径 18px,原点坐标据此换算。
+ */
+function paintSky(context: CanvasRenderingContext2D, width: number, height: number, time: number, fx: FxState): void {
+  const inset = 4
+  const r = 18
+  const origin = r + fx.position * (width + 2 * inset - 2 * r) - inset
+  context.clearRect(0, 0, width, height)
+  if (width < 40 || origin <= 4) return
+  const cell = 2
+  const cols = Math.ceil(width / cell)
+  const rows = Math.ceil(height / cell)
+  const px = (cx: number, cy: number, color: string): void => { context.fillStyle = color; context.fillRect(cx * cell, cy * cell, cell, cell) }
+  const level = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 3) / 3
+  context.save()
+  context.beginPath()
+  context.rect(0, 0, origin, height)
+  context.clip()
+  // 极光带:两条错相的正弦带,青/紫交替,量化到 3 档透明度,整体极慢向左漂。
+  for (let cx = 0; cx < cols; cx += 1) {
+    const wave = Math.sin(cx / 9 + time * 0.00035) * 1.6 + Math.sin(cx / 4.2 - time * 0.0006) * 0.7
+    const center = rows / 2 + wave
+    for (let cy = 0; cy < rows; cy += 1) {
+      const d = Math.abs(cy - center)
+      if (d > 2.2) continue
+      const a = level((1 - d / 2.2) * 0.34)
+      if (a <= 0) continue
+      const teal = ((cx + Math.floor(time / 900)) & 3) < 2
+      px(cx, cy, teal ? `rgba(70,200,190,${String(a)})` : `rgba(150,95,225,${String(a)})`)
+    }
+  }
+  // 远层星(1 格,密而暗,慢闪)/ 近层星(2 格十字,亮,快闪),位置与相位由格子哈希决定。
+  for (let cx = 0; cx < cols; cx += 1) {
+    for (let cy = 0; cy < rows; cy += 1) {
+      const h1 = hash2(cx, cy)
+      if (h1 < 0.055) {
+        const tw = level(0.35 + 0.65 * Math.max(0, Math.sin(time * 0.0019 + h1 * 40)))
+        if (tw > 0) px(cx, cy, `rgba(210,220,255,${String(tw * 0.75)})`)
+      } else if (h1 > 0.985) {
+        const tw = level(0.4 + 0.6 * Math.max(0, Math.sin(time * 0.0031 + h1 * 90)))
+        if (tw <= 0) continue
+        const gold = hash2(cy, cx) > 0.5
+        const core = gold ? `rgba(255,222,120,${String(tw)})` : `rgba(255,248,220,${String(tw)})`
+        px(cx, cy, core)
+        if (tw >= 0.66) {
+          const arm = gold ? `rgba(255,222,120,${String(tw * 0.45)})` : `rgba(255,248,220,${String(tw * 0.45)})`
+          px(cx + 1, cy, arm); px(cx - 1, cy, arm); px(cx, cy + 1, arm); px(cx, cy - 1, arm)
+        }
+      }
+    }
+  }
+  // 像素月:左端 4x4 一弯,只在天被点亮到那里时出现。
+  const moon = [[1, 0], [2, 0], [0, 1], [3, 1], [0, 2], [3, 2], [1, 3], [2, 3]]
+  for (const [mx, my] of moon) px(3 + mx, 2 + my, 'rgba(255,240,180,.9)')
+  px(4, 3, 'rgba(255,240,180,.35)'); px(5, 3, 'rgba(255,240,180,.35)'); px(4, 4, 'rgba(255,240,180,.35)'); px(5, 4, 'rgba(255,240,180,.35)')
+  // 流星:两条错时的,从右上向左下划过整条天,带 6 格渐隐尾。
+  for (let k = 0; k < 2; k += 1) {
+    const period = 3400 + k * 1900
+    const t = ((time + k * 1300) % period) / period
+    if (t > 0.42) continue
+    const head = (1 - t / 0.42) * (cols + 10) - 4
+    const hy = 1 + t * 14 + k * 2
+    for (let tail = 0; tail < 6; tail += 1) {
+      const a = level((1 - tail / 6) * 0.9)
+      if (a <= 0) continue
+      px(Math.round(head + tail * 1.4), Math.round(hy - tail * 0.35), `rgba(255,250,230,${String(a)})`)
+    }
+  }
+  // 把手后的星尘/彗尾:拖动时拉长且亮,拉满时常驻淡金。
+  const trailLen = fx.dragging ? 14 : fx.top ? 9 : 0
+  if (trailLen > 0) {
+    const oc = Math.floor(origin / cell)
+    for (let i = 1; i <= trailLen; i += 1) {
+      const a = level((1 - i / trailLen) * (fx.dragging ? 0.9 : 0.55))
+      if (a <= 0) continue
+      const jitter = Math.round(Math.sin(time * 0.02 + i * 1.7) * (i > 3 ? 1 : 0))
+      px(oc - i, Math.floor(rows / 2) + jitter, fx.top ? `rgba(255,225,140,${String(a)})` : `rgba(255,250,230,${String(a)})`)
+    }
+  }
+  context.restore()
+}
+
 /** canvas 动效层:弹层打开期间 rAF 循环,关闭即停;reduced-motion 只画一帧。 */
 function FxCanvas(props: { fx: FxState }): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -188,7 +280,8 @@ function FxCanvas(props: { fx: FxState }): ReactNode {
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
     const draw = (time: number): void => {
-      paintFx(context, width, height, time, fxRef.current, document.body.hasAttribute('data-ds-dark-theme'))
+      if (document.body.hasAttribute('data-yp-stardew')) paintSky(context, width, height, time, fxRef.current)
+      else paintFx(context, width, height, time, fxRef.current, document.body.hasAttribute('data-ds-dark-theme'))
     }
     const loop = (time: number): void => {
       draw(time)

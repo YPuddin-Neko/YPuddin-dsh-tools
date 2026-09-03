@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 16
+const ASSET_VERSION = 17
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -489,16 +489,12 @@ body[${ATTR}] .yp-seat-track {
 body[${ATTR}] .yp-seat-fill {
   inset: 0 -4px;
   border-radius: 0;
-  background:
-    url('${ASSET}/sky-strip.png') 0 0 / 128px 16px repeat-x,
-    linear-gradient(90deg, #1b2452 0%, #242c66 55%, #3a2a6a 100%);
-  image-rendering: pixelated;
+  background: linear-gradient(90deg, #141b45 0%, #1c2458 45%, #2a2464 75%, #3a2a6a 100%);
   clip-path: inset(0 calc((1 - var(--yp-p)) * (100% - 2 * var(--yp-r))) 0 0);
   transition: clip-path .16s steps(6);
-  animation: yp-sv-sky 1.8s steps(4) infinite;
 }
 body[${ATTR}] .yp-seat-fill::after { content: none; }
-body[${ATTR}] .yp-seat-fx { display: none; }
+body[${ATTR}] .yp-seat-fx { display: block; mix-blend-mode: normal; }
 body[${ATTR}] .yp-seat-dot { width: 4px !important; height: 4px !important; background: #5a1e26; filter: none; }
 body[${ATTR}] .yp-seat-dot circle { display: none; }
 body[${ATTR}] .yp-seat-dot.is-passed { background: #e8d9a0; }
@@ -565,12 +561,11 @@ body[${ATTR}] .yp-seat-stops { margin-top: 10px; }
 body[${ATTR}] .yp-seat-stop.is-active { color: #E08914; }
 body[${ATTR}] .yp-seat-model, body[${ATTR}] .yp-seat-back, body[${ATTR}] .yp-seat-option { border-radius: 0; }
 body[${ATTR}] .yp-seat-check { color: #E08914; }
-@keyframes yp-sv-sky { to { background-position: -128px 0, 0 0; } }
 @keyframes yp-sv-prism { to { background-position-x: -192px; } }
 @keyframes yp-sv-prism-12 { to { background-position-x: -72px; } }
 @keyframes yp-sv-sparkle { to { background-position-x: -32px; } }
 @media (prefers-reduced-motion: reduce) {
-  body[${ATTR}] .yp-seat-fill, body[${ATTR}] .yp-seat-rider::before, body[${ATTR}] .yp-seat-rider::after { animation: none; }
+  body[${ATTR}] .yp-seat-rider::before, body[${ATTR}] .yp-seat-rider::after, body[${ATTR}] .yp-seat-knob[data-tier='prismatic'] { animation: none; }
 }
 
 /* ---- 点睛 ---- */

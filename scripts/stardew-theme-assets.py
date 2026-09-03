@@ -268,22 +268,6 @@ def main() -> None:
         prism.resize((192, 32), Image.NEAREST).save(out / "star-prismatic-strip.png")
         print("slider-groove.png, star-silver/gold/iridium/copper/radioactive.png, star-prismatic-strip.png")
 
-    # 夜空闪烁条(原创像素画,游戏里没有现成的横条):16x8 一格透明底撒 5 颗星,
-    # 4 帧亮度轮转 → 横排 64x8 → 4x 后 256x32;CSS 以 32x16 一格 repeat-x 铺满填充段,
-    # steps(4) 逐帧平移一格,相邻格子相位错开,整条天自然地此明彼暗
-    stars = ((3, 2), (10, 5), (14, 1), (7, 6), (1, 7))
-    bright = ((255, 246, 200, 255), (232, 226, 190, 220), (170, 168, 210, 150), (120, 120, 170, 90))
-    sky = Image.new("RGBA", (64, 8))
-    for frame in range(4):
-        for i, (x, y) in enumerate(stars):
-            sky.putpixel((frame * 16 + x, y), bright[(i + frame) % 4])
-        # 最亮那颗点一个十字光(上下左右各 1px 半透),像游戏里的星落
-        hx, hy = stars[frame % len(stars)]
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            px, py = frame * 16 + hx + dx, hy + dy
-            if 0 <= py < 8 and frame * 16 <= px < frame * 16 + 16:
-                sky.putpixel((px, py), (255, 246, 200, 110))
-    sky.resize((256, 32), Image.NEAREST).save(out / "sky-strip.png")
     # 小闪光 2 帧(8x8:四芒大/小)→ 4x 后 64x32;拉满时绕着紫铱星眨
     sp = Image.new("RGBA", (16, 8))
     for cx, cy, arm in ((3, 3, 3), (11, 3, 1)):
@@ -292,9 +276,9 @@ def main() -> None:
             sp.putpixel((cx + d, cy), col)
             sp.putpixel((cx, cy + d), col)
     sp.resize((64, 32), Image.NEAREST).save(out / "sparkle-strip.png")
-    print("sky-strip.png 256x32, sparkle-strip.png 64x32")
+    print("sparkle-strip.png 64x32")
     # 0.63.0 的火苗/把手/祝尼魔条随重做退役
-    for dead in ("flame-strip.png", "slider-handle.png", "junimo-strip.png", "star-spin-strip.png"):
+    for dead in ("flame-strip.png", "slider-handle.png", "junimo-strip.png", "star-spin-strip.png", "sky-strip.png"):
         (out / dead).unlink(missing_ok=True)
 
     # 已废素材清理:草地七版皆废(空态底部不放地面装饰,用户定案);

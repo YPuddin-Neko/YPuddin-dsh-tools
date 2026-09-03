@@ -230,34 +230,46 @@ def main() -> None:
             spr.save(out / f"deco-nav-{slot}.png")
         print("deco-nav-1..8.png: 80x80")
 
-    # ---- 思考强度滑块(0.63.0):选项菜单滑块本尊 + 能量/品质/火焰语言 ----
+    # ---- 思考强度滑块(0.64.0):凹槽 + 品质星把手 + 夜空填充 ----
     if cursors_src.exists():
         sheet = Image.open(cursors_src).convert("RGBA")
         # 凹槽 6x6(1px 酱红边 + 4px 米色芯)→ 8x 后 48x48,border-image 切 8 / 4px
         sheet.crop((403, 383, 409, 389)).resize((48, 48), Image.NEAREST).save(out / "slider-groove.png")
-        # 橙把手 10x6 → 8x 后 80x48,渲染 40x24(游戏 4x 比例)
-        sheet.crop((420, 441, 430, 447)).resize((80, 48), Image.NEAREST).save(out / "slider-handle.png")
-        # 品质星:银/金/紫铱 8x8 → 8x 后 64x64,刻度按档位高低取
+        # 品质星:银/金/紫铱 8x8 → 8x 后 64x64;把手按档位换星,关闭档用银星压暗
         for name, box in (("star-silver.png", (338, 400, 346, 408)),
                           ("star-gold.png", (346, 400, 354, 408)),
                           ("star-iridium.png", (346, 392, 354, 400))):
             sheet.crop(box).resize((64, 64), Image.NEAREST).save(out / name)
-        # 火焰 7 帧 8x8 横条 → 4x 后 224x32(steps(7) 逐帧,repeat-x 铺满填充段)
-        strip = Image.new("RGBA", (56, 8))
-        for i in range(7):
-            strip.paste(sheet.crop((276 + 8 * i, 1965, 284 + 8 * i, 1973)), (8 * i, 0))
-        strip.resize((224, 32), Image.NEAREST).save(out / "flame-strip.png")
-        print("slider-groove/handle, star-silver/gold/iridium, flame-strip.png")
-    if junimo_src.exists():
-        jsheet = Image.open(junimo_src).convert("RGBA")
-        # 第 0 行 8 帧蹦跳,白模乘法染绿(同 deco-junimo)→ 4x 后 512x64
-        row = jsheet.crop((0, 0, 128, 16))
-        tinted = ImageChops.multiply(row, Image.new("RGBA", row.size, (90, 190, 100, 255)))
-        tinted.putalpha(row.getchannel("A"))
-        tinted.resize((512, 64), Image.NEAREST).save(out / "junimo-strip.png")
-        # 第 7 行 8 帧旋转金星 → 4x 后 512x64(拉满档头顶转星)
-        jsheet.crop((0, 112, 128, 128)).resize((512, 64), Image.NEAREST).save(out / "star-spin-strip.png")
-        print("junimo-strip.png 512x64, star-spin-strip.png 512x64")
+        print("slider-groove.png, star-silver/gold/iridium.png")
+
+    # 夜空闪烁条(原创像素画,游戏里没有现成的横条):16x8 一格透明底撒 5 颗星,
+    # 4 帧亮度轮转 → 横排 64x8 → 4x 后 256x32;CSS 以 32x16 一格 repeat-x 铺满填充段,
+    # steps(4) 逐帧平移一格,相邻格子相位错开,整条天自然地此明彼暗
+    stars = ((3, 2), (10, 5), (14, 1), (7, 6), (1, 7))
+    bright = ((255, 246, 200, 255), (232, 226, 190, 220), (170, 168, 210, 150), (120, 120, 170, 90))
+    sky = Image.new("RGBA", (64, 8))
+    for frame in range(4):
+        for i, (x, y) in enumerate(stars):
+            sky.putpixel((frame * 16 + x, y), bright[(i + frame) % 4])
+        # 最亮那颗点一个十字光(上下左右各 1px 半透),像游戏里的星落
+        hx, hy = stars[frame % len(stars)]
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            px, py = frame * 16 + hx + dx, hy + dy
+            if 0 <= py < 8 and frame * 16 <= px < frame * 16 + 16:
+                sky.putpixel((px, py), (255, 246, 200, 110))
+    sky.resize((256, 32), Image.NEAREST).save(out / "sky-strip.png")
+    # 小闪光 2 帧(8x8:四芒大/小)→ 4x 后 64x32;拉满时绕着紫铱星眨
+    sp = Image.new("RGBA", (16, 8))
+    for cx, cy, arm in ((3, 3, 3), (11, 3, 1)):
+        col = (255, 255, 255, 235)
+        for d in range(-arm, arm + 1):
+            sp.putpixel((cx + d, cy), col)
+            sp.putpixel((cx, cy + d), col)
+    sp.resize((64, 32), Image.NEAREST).save(out / "sparkle-strip.png")
+    print("sky-strip.png 256x32, sparkle-strip.png 64x32")
+    # 0.63.0 的火苗/把手/祝尼魔条随重做退役
+    for dead in ("flame-strip.png", "slider-handle.png", "junimo-strip.png", "star-spin-strip.png"):
+        (out / dead).unlink(missing_ok=True)
 
     # 已废素材清理:草地七版皆废(空态底部不放地面装饰,用户定案);
     # 金/紫 junimo 随 0.51.8 退役(绿的在 0.51.13 当预设图标复活,

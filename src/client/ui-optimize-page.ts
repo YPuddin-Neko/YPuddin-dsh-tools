@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort'
+  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'deckSyncEnabled'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -47,21 +47,71 @@ function SwitchRow(props: {
     h(Toggle, { checked, disabled: !snapshot.writable || saving, onChange: (value: boolean) => { void flip(value) } }))
 }
 
+/** One instant-save dropdown row (label + hint + right-aligned select). */
+function SelectRow(props: {
+  store: Props['store']
+  label: string
+  hint: string
+  value: string
+  options: readonly { value: string; label: string }[]
+  patchOf: (value: string) => Partial<ToolsSettings>
+  onError: (message: string) => void
+}): ReturnType<typeof h> {
+  const snapshot = useStore(props.store)
+  const [saving, setSaving] = useState(false)
+  const pick = async (value: string): Promise<void> => {
+    setSaving(true)
+    try {
+      const failure = await props.store.save(props.patchOf(value))
+      props.onError(failure ?? '')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return h('div', { className: 'yp-field', style: { flexDirection: 'row', alignItems: 'center', gap: '12px' } },
+    h('span', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' } },
+      h('span', { className: 'yp-label' }, props.label),
+      h('p', { className: 'yp-hint', style: { margin: 0 } }, props.hint)),
+    h('select', {
+      className: 'yp-input',
+      style: { maxWidth: '220px' },
+      value: props.value,
+      disabled: !snapshot.writable || saving,
+      onChange: (event: { currentTarget: { value: string } }) => { void pick(event.currentTarget.value) },
+    }, ...props.options.map(option => h('option', { key: option.value, value: option.value }, option.label))))
+}
+
+/** 子代理档位下拉的选项(空=不干预)。 */
+const SUB_EFFORT_OPTIONS = [
+  { value: '', label: '不干预' },
+  { value: 'off', label: '关闭' },
+  { value: 'minimal', label: '极低' },
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '中' },
+  { value: 'high', label: '高' },
+  { value: 'xhigh', label: '超高' },
+  { value: 'max', label: '拉满' },
+] as const
+
 /** The 原生功能优化 page: per-item switches + image-cap input. */
 export function UiOptimizePage(props: Props) {
   const snapshot = useStore(props.store)
   const writable = snapshot.writable && snapshot.status === 'ready'
   const saved = snapshot.value?.imageMaxMb ?? 0
   const savedTimeout = snapshot.value?.llmIdleTimeoutSec ?? 0
+  const savedDeckProvider = snapshot.value?.deckSyncProvider ?? 'llama'
   const [draft, setDraft] = useState(String(saved))
   const [dirty, setDirty] = useState(false)
   const [timeoutDraft, setTimeoutDraft] = useState(String(savedTimeout))
   const [timeoutDirty, setTimeoutDirty] = useState(false)
+  const [deckProvDraft, setDeckProvDraft] = useState(savedDeckProvider)
+  const [deckProvDirty, setDeckProvDirty] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | undefined>(undefined)
   // Follow the stored value until the user starts editing (another surface may
   // change it); once dirty, leave their in-progress text alone.
   useEffect(() => { if (!dirty) setDraft(String(saved)) }, [saved, dirty])
   useEffect(() => { if (!timeoutDirty) setTimeoutDraft(String(savedTimeout)) }, [savedTimeout, timeoutDirty])
+  useEffect(() => { if (!deckProvDirty) setDeckProvDraft(savedDeckProvider) }, [savedDeckProvider, deckProvDirty])
 
   const save = async (): Promise<void> => {
     const mb = Number(draft)
@@ -74,14 +124,20 @@ export function UiOptimizePage(props: Props) {
       setNotice({ kind: 'error', text: '超时请输入 0–86400 之间的整数(秒);0 表示恢复 DSH 默认 300 秒。' })
       return
     }
-    const failure = await props.store.save({ imageMaxMb: mb, llmIdleTimeoutSec: sec })
+    const deckProvider = deckProvDraft.trim()
+    if (deckProvider.length === 0) {
+      setNotice({ kind: 'error', text: 'llm-deck provider 键不能为空(默认 llama)。' })
+      return
+    }
+    const failure = await props.store.save({ imageMaxMb: mb, llmIdleTimeoutSec: sec, deckSyncProvider: deckProvider })
     if (failure !== undefined) {
       setNotice({ kind: 'error', text: failure })
       return
     }
     setDirty(false)
     setTimeoutDirty(false)
-    setNotice({ kind: 'ok', text: '已保存;超时即时生效,图片上限重启 DSH 后生效。' })
+    setDeckProvDirty(false)
+    setNotice({ kind: 'ok', text: '已保存;超时与 llm-deck 同步即时生效,图片上限重启 DSH 后生效。' })
   }
 
   if (snapshot.status === 'loading') {
@@ -91,6 +147,17 @@ export function UiOptimizePage(props: Props) {
   }
 
   const setErr = (text: string): void => { setNotice(text.length > 0 ? { kind: 'error', text } : undefined) }
+
+  const subProvider = snapshot.value?.subProvider ?? ''
+  const subModel = snapshot.value?.subModel ?? ''
+  const subRouteValue = subProvider.length > 0 && subModel.length > 0 ? `${subProvider}/${subModel}` : ''
+  const subRouteOptions = [
+    { value: '', label: '继承父会话' },
+    ...snapshot.visionCatalog.map(entry => ({ value: `${entry.provider}/${entry.model}`, label: entry.label })),
+    ...subRouteValue !== '' && !snapshot.visionCatalog.some(entry => `${entry.provider}/${entry.model}` === subRouteValue)
+      ? [{ value: subRouteValue, label: `${subRouteValue}(目录外)` }]
+      : [],
+  ]
 
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, '原生功能优化'),
@@ -141,6 +208,44 @@ export function UiOptimizePage(props: Props) {
         }),
         h('p', { className: 'yp-hint' },
           '多久没有新输出才判超时重试;本地慢模型调大。0 恢复 DSH 默认 300 秒;官方与全部自定义提供方统一生效,保存即生效。')),
+      h(SwitchRow, {
+        store: props.store, field: 'deckSyncEnabled', label: 'llm-deck 自动兼容', defaultOff: true,
+        hint: '按 llm-deck 元数据自动维护下方 provider 的模型条目(可服务 id、思考档位、模态、上下文),每 5 分钟自愈;默认模型失效时跟随改指。关闭只停同步,不回收已写条目。',
+        onError: setErr,
+      }),
+      h('label', { className: 'yp-field' },
+        h('span', { className: 'yp-label' }, 'llm-deck provider 键'),
+        h('input', {
+          className: 'yp-input', type: 'text',
+          style: { maxWidth: '160px' }, value: deckProvDraft, disabled: !writable,
+          placeholder: 'llama',
+          onChange: (event: { currentTarget: { value: string } }) => { setDeckProvDirty(true); setDeckProvDraft(event.currentTarget.value) },
+        }),
+        h('p', { className: 'yp-hint' },
+          '要同步的 llm-pi-ai provider 键名(其 baseURL 指向 llm-deck)。')),
+      h(SelectRow, {
+        store: props.store,
+        label: '子代理模型',
+        hint: '委派出去的子代理固定用这个模型;不选=继承父会话。写补丁层,热重载,新委派生效。',
+        value: subRouteValue,
+        options: subRouteOptions,
+        patchOf: (value: string) => {
+          const slash = value.indexOf('/')
+          return slash === -1
+            ? { subProvider: '', subModel: '' }
+            : { subProvider: value.slice(0, slash), subModel: value.slice(slash + 1) }
+        },
+        onError: setErr,
+      }),
+      h(SelectRow, {
+        store: props.store,
+        label: '子代理思考档位',
+        hint: '子代理的默认思考强度;档位需其生效模型支持,不支持时该次委派会被原生校验拒绝。',
+        value: snapshot.value?.subEffort ?? '',
+        options: SUB_EFFORT_OPTIONS,
+        patchOf: (value: string) => ({ subEffort: value } as Partial<ToolsSettings>),
+        onError: setErr,
+      }),
     ),
     h('div', { className: 'yp-footer' },
       h('p', { className: 'yp-notice', 'data-kind': notice?.kind === 'error' ? 'error' : undefined, role: 'status' },

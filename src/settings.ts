@@ -33,6 +33,16 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   imageMaxMb: number
   /** 模型流空闲超时(秒):写进 llm-deepseek 顶层与 llm-pi-ai 每个 provider 的 streamIdleTimeoutMs;0=不干预(各回默认 300s)。随总开关生效,settings 热应用即时生效。 */
   llmIdleTimeoutSec: number
+  /** llm-deck 自动兼容:按其管理接口元数据自动维护指定 provider 的模型条目(可服务 id/思考档位/模态/上下文),5 分钟自愈;settings 热应用。 */
+  deckSyncEnabled: boolean
+  /** llm-deck 同步的 llm-pi-ai provider 键名。 */
+  deckSyncProvider: string
+  /** 子代理模型路由 provider(与 subModel 成对;空=继承父会话)。写补丁层 tool-subagent.agentOptions,热重载,新委派生效。 */
+  subProvider: string
+  /** 子代理模型路由 model id(与 subProvider 成对)。 */
+  subModel: string
+  /** 子代理思考档位(off/low/medium/high/xhigh/max;空=不干预)。档位需子代理生效路由支持,否则该次委派被原生校验拒绝。 */
+  subEffort: string
   /** 插件管理: enable/disable profile plugins + install/remove packages via the plugins route; off by default. */
   pluginsEnabled: boolean
   /** MCP 管理: add/remove MCP servers by editing the hot-reloaded patch layer; off by default. */
@@ -119,6 +129,11 @@ export const Config: z<ToolsSettings> = z.object({
   optThinkEffort: z.boolean().default(true),
   imageMaxMb: z.natural().min(0).max(200).default(0),
   llmIdleTimeoutSec: z.natural().min(0).max(86400).default(0),
+  deckSyncEnabled: z.boolean().default(false),
+  deckSyncProvider: z.string().default('llama'),
+  subProvider: z.string().default(''),
+  subModel: z.string().default(''),
+  subEffort: z.union([z.const(''), z.const('off'), z.const('minimal'), z.const('low'), z.const('medium'), z.const('high'), z.const('xhigh'), z.const('max')]).default(''),
   pluginsEnabled: z.boolean().default(false),
   mcpEnabled: z.boolean().default(false),
   skillsEnabled: z.boolean().default(false),

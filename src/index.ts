@@ -42,6 +42,8 @@ import { installTerminal } from './terminal.ts'
 import { installPetAssets } from './pet-assets.ts'
 import { installThemeAssets } from './theme-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
+import { installDeckSync } from './deck-sync.ts'
+import { installSubTune } from './sub-tune.ts'
 import { installTurnTimes } from './turn-times.ts'
 import { installMemory } from './memory.ts'
 import { installMemoryTool } from './memory-tool.ts'
@@ -95,6 +97,8 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ), 'ypuddin-dsh-tools: sandbox-escalation-fix')
   ctx.effect(() => installVisionFeature(ctx, scope), 'ypuddin-dsh-tools: vision')
   ctx.effect(() => installNativeOptimize(ctx, scope), 'ypuddin-dsh-tools: native-optimize')
+  ctx.effect(() => installDeckSync(ctx, scope), 'ypuddin-dsh-tools: deck-sync')
+  ctx.effect(() => installSubTune(scope), 'ypuddin-dsh-tools: sub-tune')
   ctx.effect(() => installTurnTimes(ctx, scope), 'ypuddin-dsh-tools: turn-times')
   ctx.effect(() => installPlugins(ctx, scope), 'ypuddin-dsh-tools: plugins')
   ctx.effect(() => installMcp(ctx, scope), 'ypuddin-dsh-tools: mcp')

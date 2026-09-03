@@ -88,15 +88,16 @@ function glowAt(position: number): string {
 type FxState = { position: number; dragging: boolean; top: boolean }
 
 /**
- * 像素辐射:从 knob 向左传播的多频能量列 + 近场光晕 + 向左飘的流光 + 原点
- * 白光,全部裁在 knob 左侧。配色沿轨道蓝→紫按 x 插值,再由能量提亮。
+ * 像素辐射:多频能量波沿轨道绝对坐标向左传播(相位只依赖 x 与时间,knob 移动
+ * 时图案原地不动),强度由到 knob 的距离衰减;近场光晕、向左流光、原点白光
+ * 全部裁在 knob 左侧。配色沿轨道蓝→紫按 x 插值,再由能量提亮。
  */
 function paintFx(context: CanvasRenderingContext2D, width: number, height: number, time: number, fx: FxState, dark: boolean): void {
   const r = 14
   const origin = r + fx.position * (width - 2 * r)
   context.clearRect(0, 0, width, height)
-  if (origin <= r) return
-  const speed = fx.dragging ? 2.6 : fx.top ? 1.35 : 1
+  if (width < 40 || origin <= r) return
+  const speed = fx.top ? 1.25 : 1
   const cell = 3
   context.save()
   context.beginPath()
@@ -104,21 +105,21 @@ function paintFx(context: CanvasRenderingContext2D, width: number, height: numbe
   context.clip()
   const gain = dark ? 1 : 0.8
   for (let x = 0; x < origin; x += cell) {
-    const distance = origin - (x + cell / 2)
-    const a = Math.max(0, Math.sin(distance / 9 - time * 0.0072 * speed))
-    const b = Math.max(0, Math.sin(distance / 21 - time * 0.0041 * speed + 1.7))
-    const c = Math.max(0, Math.sin(distance / 38 - time * 0.0023 * speed + 3.4))
+    const cx = x + cell / 2
+    const distance = origin - cx
+    const a = Math.max(0, Math.sin(cx / 9 + time * 0.0072 * speed))
+    const b = Math.max(0, Math.sin(cx / 21 + time * 0.0041 * speed + 1.7))
+    const c = Math.max(0, Math.sin(cx / 38 + time * 0.0023 * speed + 3.4))
     const wave = Math.min(1, a ** 2.6 * 0.76 + b ** 3.2 * 0.58 + c ** 4 * 0.32)
     const crest = a ** 15 + b ** 18 * 0.78
     const trail = 0.32 + 0.68 * Math.exp(-distance / Math.max(50, width * 0.7))
-    const pillar = Math.max(0, Math.sin(x / 19 + time * 0.0016)) ** 3 * 0.25
+    const pillar = Math.max(0, Math.sin(cx / 19 + time * 0.0016)) ** 3 * 0.25
     const energy = trail * (wave + pillar + crest * 0.3)
-    const mix = x / Math.max(1, width)
+    const mix = cx / Math.max(1, width)
     const red = Math.round(120 + 80 * mix + 60 * wave)
     const green = Math.round(150 - 40 * mix + 70 * crest)
-    const blue = 255
     if (energy > 0.012) {
-      context.fillStyle = `rgba(${String(red)},${String(green)},${String(blue)},${String(Math.min(0.7, energy * 0.55 * gain))})`
+      context.fillStyle = `rgba(${String(red)},${String(green)},255,${String(Math.min(0.7, energy * 0.55 * gain))})`
       context.fillRect(x, 0, cell - 1, height)
     }
     for (let y = 0; y < height; y += cell) {
@@ -126,7 +127,7 @@ function paintFx(context: CanvasRenderingContext2D, width: number, height: numbe
       const radial = Math.hypot(distance / 34, dy / 10)
       const halo = Math.exp(-radial * 0.95) * 1.05
       const shape = 0.58 + 0.42 * Math.cos((dy / height) * Math.PI)
-      const grain = 0.72 + 0.28 * Math.sin(x * 0.73 + y * 1.31 + time * 0.006)
+      const grain = 0.72 + 0.28 * Math.sin(cx * 0.73 + y * 1.31 + time * 0.006)
       const alpha = Math.min(0.95, (energy * 0.85 + halo + crest * 0.18) * shape * grain) * gain
       if (alpha < 0.04) continue
       const hot = Math.max(0, 1 - radial / 2.4)
@@ -134,12 +135,13 @@ function paintFx(context: CanvasRenderingContext2D, width: number, height: numbe
       context.fillRect(x, y, cell - 1, cell - 1)
     }
   }
+  // 流光从轨道右端出发向左飘(绝对坐标),只在 knob 左侧可见。
   for (let index = 0; index < 14; index += 1) {
-    const travel = (time * (fx.dragging ? 0.16 : 0.065) * (0.78 + (index % 5) * 0.09) + index * 23) % Math.max(30, origin + 64)
-    const px = origin - travel
-    if (px < -24 || px > width + 16) continue
+    const travel = (time * 0.065 * (0.78 + (index % 5) * 0.09) + index * 23) % Math.max(30, width + 64)
+    const px = width - travel
+    if (px < -24 || px > origin + 16) continue
     const py = 3 + ((index * 13 + Math.sin(time * 0.003 + index) * 5) % Math.max(7, height - 6))
-    const length = 4 + (index % 4) * 4 + (fx.dragging ? 6 : 0)
+    const length = 4 + (index % 4) * 4
     const alpha = (0.28 + (index % 5) * 0.1) * gain
     const streak = context.createLinearGradient(px, 0, px + length, 0)
     streak.addColorStop(0, 'rgba(120,150,255,0)')
@@ -149,7 +151,7 @@ function paintFx(context: CanvasRenderingContext2D, width: number, height: numbe
     context.fillRect(px, py, length, index % 3 === 0 ? 2 : 1)
   }
   const glow = context.createRadialGradient(origin, height / 2, 0, origin, height / 2, 26)
-  glow.addColorStop(0, 'rgba(255,255,255,.85)')
+  glow.addColorStop(0, `rgba(255,255,255,${String(fx.dragging ? 0.92 : 0.85)})`)
   glow.addColorStop(0.16, 'rgba(200,190,255,.55)')
   glow.addColorStop(0.46, 'rgba(140,90,255,.28)')
   glow.addColorStop(1, 'rgba(120,60,220,0)')
@@ -422,7 +424,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       className: `yp-seat-trigger${open ? ' is-open' : ''}`,
       disabled,
       title: !available ? '子代理会话不可选模型' : (resolveError !== undefined && directory === undefined ? `模型目录未就绪:${resolveError}` : '模型与思考强度'),
-      'aria-haspopup': 'dialog',
+      'aria-haspopup': 'true',
       'aria-expanded': open,
       onClick: () => { setOpen(value => !value) },
     },
@@ -430,5 +432,5 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       effortLabel !== undefined && current !== null ? h('span', { className: 'yp-seat-trigger-effort' }, effortLabel) : null,
       h('svg', { className: 'yp-seat-trigger-chev', width: 12, height: 12, viewBox: '0 0 16 16', 'aria-hidden': true },
         h('path', { d: 'M4 6.5l4 4 4-4', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
-    open ? h('div', { className: 'yp-seat-pop', role: 'dialog', 'aria-label': '模型与思考强度' }, pane === 'root' ? rootPane : modelsPane) : null)
+    open ? h('div', { className: 'yp-seat-pop', role: 'group', 'aria-label': '模型与思考强度' }, pane === 'root' ? rootPane : modelsPane) : null)
 }

@@ -134,9 +134,6 @@ export function buildAllowMatcher(entries: readonly string[]): (remoteAddress: s
   }
 }
 
-/** Graph id of the DSH connection client plugin whose `isLoopback` gate we override. */
-const CONNECTION_PLUGIN_ID = '@deepseek-ai/dsh-client-connection'
-
 /**
  * DSH 0.1.2+ browser-session authentication (client-connection/browser-auth.ts):
  * the launch token rides `/?token=…`, and a valid one mints an authority-bound
@@ -159,43 +156,26 @@ const RANDOM_UUID_POLYFILL = `(function(){try{var c=globalThis.crypto;`
   + `return s[0]+s[1]+s[2]+s[3]+"-"+s[4]+s[5]+"-"+s[6]+s[7]+"-"+s[8]+s[9]+"-"+s[10]+s[11]+s[12]+s[13]+s[14]+s[15];};}}catch(e){}})();`
 
 /**
- * Force `connection.isLoopback` to true. DSH derives it from
- * `window.location.hostname` and, when false (a remote LAN URL), degrades
- * every settings scope to memory-only — so the welcome notice reappears each
- * visit and no setting the user edits persists. Every client that can load
- * this page is either local or allowlisted-remote (the proxy IP-gates the
- * rest), so treating it as loopback is correct here.
+ * Make `connection.isLoopback` true on a proxied (LAN) page. DSH computes it as
+ * `transport.ownsHost || loopback hostname`; false degrades every settings
+ * scope to memory-only (settings pages report "unavailable in this browser",
+ * the welcome notice returns each visit, nothing the user edits persists).
+ * Every browser that can load this page is allowlisted by the proxy, and the
+ * proxy forwards to the Host over loopback with the native auth cookie, so
+ * treating it as the operator's own machine is the intended contract.
  *
- * The override wraps `window.__ModuleLoader__` before the bundles register: it
- * intercepts only the connection plugin's factory and, right after its `apply`
- * provides the handle, redefines `isLoopback` as a getter returning true. This
- * runs at module-load time, before any settings plugin that injects connection
- * reads the value — independent of this plugin's own mount position.
+ * `globalThis.__DSH_TRANSPORT__` is the connection plugin's own optional hook
+ * object (client-connection ClientTransportHooks); every consumer reads its
+ * members with fallbacks (fetch → global fetch, openStream → Gateway WebSocket,
+ * loadBundle → HTTP), so a bare `{ ownsHost: true }` only flips the gate. This
+ * replaces the pre-0.1.2 module-loader wrap, which the 0.1.2 boot facade could
+ * not tolerate (blank page). No-op on a loopback page or when a shell already
+ * installed its own transport with ownsHost set.
  */
-const ISLOOPBACK_OVERRIDE = `(function(){`
-  + `var CID=${JSON.stringify(CONNECTION_PLUGIN_ID)};`
-  + `function force(o){try{if(o&&typeof o==="object"&&o.isLoopback!==true){Object.defineProperty(o,"isLoopback",{configurable:true,enumerable:true,get:function(){return true;}});}}catch(e){}}`
-  // Wrap one `load` implementation: when the connection registration passes
-  // through, swap its factory so the produced module's `apply` forces
-  // isLoopback the moment it provides the handle.
-  + `function install(fn){if(typeof fn!=="function"||fn.__ypLoad)return fn;`
-  + `var w=function(reg){try{if(reg&&reg.id===CID&&typeof reg.factory==="function"&&!reg.__ypReg){reg.__ypReg=true;`
-  + `var of=reg.factory;reg.factory=function(req){var m=of(req);try{if(m&&typeof m.apply==="function"&&!m.__ypAp){m.__ypAp=true;var oa=m.apply;`
-  + `m.apply=function(ctx){var op=ctx&&ctx.provide;if(typeof op==="function"){try{ctx.provide=function(n,val){if(n==="connection")force(val);return op.apply(this,arguments);};}catch(e){}}`
-  + `var r=oa.apply(this,arguments);try{ctx.provide=op;}catch(e){}try{var c=ctx&&ctx.get?ctx.get("connection"):null;if(c)force(c);}catch(e){}return r;};}}catch(e){}return m;};}}catch(e){}return fn.apply(this,arguments);};`
-  + `w.__ypLoad=true;return w;}`
-  // Put an accessor on the loader's `load` property so BOTH the boot-facade
-  // queue loader AND the live loader the module system installs over it
-  // (client-modules system.ts sets `target.load = …` at boot) stay wrapped.
-  // dsh ≥0.1.2 ships a new boot facade (`create`/`pendingQueue`) whose startup
-  // drain breaks under this accessor (blank app), AND its cookie-auth makes a
-  // remote browser first-class — the isLoopback force is obsolete there. The
-  // shape check makes the shim a no-op on the new loader and keeps 0.1.1 as-is.
-  + `function wrap(v){try{if(!v||v.__ypW)return;if(typeof v.create==="function"||v.pendingQueue!==undefined){v.__ypW=true;return;}v.__ypW=true;var cur=install(v.load);`
-  + `Object.defineProperty(v,"load",{configurable:true,enumerable:true,get:function(){return cur;},set:function(nv){cur=install(nv);}});}catch(e){}}`
-  + `try{var real=window.__ModuleLoader__;if(real)wrap(real);`
-  + `Object.defineProperty(window,"__ModuleLoader__",{configurable:true,enumerable:true,`
-  + `get:function(){return real;},set:function(v){real=v;wrap(v);}});}catch(e){}})();`
+const ISLOOPBACK_OVERRIDE = `(function(){try{var h=location.hostname;`
+  + `if(h==="localhost"||h==="[::1]"||/^127(\.\d{1,3}){3}$/.test(h))return;`
+  + `var t=globalThis.__DSH_TRANSPORT__;`
+  + `if(!t){globalThis.__DSH_TRANSPORT__={ownsHost:true};}else if(t.ownsHost!==true){t.ownsHost=true;}}catch(e){}})();`
 
 /** The combined shim script injected into the served index (both no-ops for a local browser). */
 const CLIENT_SHIMS = `<script>${ISLOOPBACK_OVERRIDE}${RANDOM_UUID_POLYFILL}</script>`

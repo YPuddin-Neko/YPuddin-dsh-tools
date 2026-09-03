@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'deckSyncEnabled'
+  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -99,19 +99,15 @@ export function UiOptimizePage(props: Props) {
   const writable = snapshot.writable && snapshot.status === 'ready'
   const saved = snapshot.value?.imageMaxMb ?? 0
   const savedTimeout = snapshot.value?.llmIdleTimeoutSec ?? 0
-  const savedDeckProvider = snapshot.value?.deckSyncProvider ?? 'llama'
   const [draft, setDraft] = useState(String(saved))
   const [dirty, setDirty] = useState(false)
   const [timeoutDraft, setTimeoutDraft] = useState(String(savedTimeout))
   const [timeoutDirty, setTimeoutDirty] = useState(false)
-  const [deckProvDraft, setDeckProvDraft] = useState(savedDeckProvider)
-  const [deckProvDirty, setDeckProvDirty] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | undefined>(undefined)
   // Follow the stored value until the user starts editing (another surface may
   // change it); once dirty, leave their in-progress text alone.
   useEffect(() => { if (!dirty) setDraft(String(saved)) }, [saved, dirty])
   useEffect(() => { if (!timeoutDirty) setTimeoutDraft(String(savedTimeout)) }, [savedTimeout, timeoutDirty])
-  useEffect(() => { if (!deckProvDirty) setDeckProvDraft(savedDeckProvider) }, [savedDeckProvider, deckProvDirty])
 
   const save = async (): Promise<void> => {
     const mb = Number(draft)
@@ -124,20 +120,14 @@ export function UiOptimizePage(props: Props) {
       setNotice({ kind: 'error', text: '超时请输入 0–86400 之间的整数(秒);0 表示恢复 DSH 默认 300 秒。' })
       return
     }
-    const deckProvider = deckProvDraft.trim()
-    if (deckProvider.length === 0) {
-      setNotice({ kind: 'error', text: 'llm-deck provider 键不能为空(默认 llama)。' })
-      return
-    }
-    const failure = await props.store.save({ imageMaxMb: mb, llmIdleTimeoutSec: sec, deckSyncProvider: deckProvider })
+    const failure = await props.store.save({ imageMaxMb: mb, llmIdleTimeoutSec: sec })
     if (failure !== undefined) {
       setNotice({ kind: 'error', text: failure })
       return
     }
     setDirty(false)
     setTimeoutDirty(false)
-    setDeckProvDirty(false)
-    setNotice({ kind: 'ok', text: '已保存;超时与 llm-deck 同步即时生效,图片上限重启 DSH 后生效。' })
+    setNotice({ kind: 'ok', text: '已保存;超时即时生效,图片上限重启 DSH 后生效。' })
   }
 
   if (snapshot.status === 'loading') {
@@ -164,6 +154,16 @@ export function UiOptimizePage(props: Props) {
     h('p', { className: 'yp-intro' }, '按项启停;开关即时生效,补丁层项需重启。'),
     h('div', { className: 'yp-fields' },
       h(SwitchRow, {
+        store: props.store, field: 'optThinkEffort', label: '思考强度滑块',
+        hint: '顶替输入栏原生模型座:一个入口,上面滑块调思考强度、下面选模型;关闭恢复原生模型座。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'modelProbe', label: '模型能力自动探测',
+        hint: '自定义提供方里没写思考档位的模型,按端点返回的元数据(llm-deck、llama.cpp)自动补齐;只补空缺,不覆盖手写配置。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
         store: props.store, field: 'optStatsWide', label: '状态行加宽',
         hint: '输入框下的会话统计行不再受窄列宽限制,长行一行放下不截断。',
         onError: setErr,
@@ -181,11 +181,6 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optNoAutoOpen', label: '禁用启动自动打开浏览器', defaultOff: true,
         hint: '等效常驻 --no-open,下次启动生效;关闭本开关时可能当场弹一次浏览器。',
-        onError: setErr,
-      }),
-      h(SwitchRow, {
-        store: props.store, field: 'optThinkEffort', label: '模型与思考强度座',
-        hint: '顶替输入栏原生模型座:一个入口,上面滑轨调思考强度、下面选模型;关闭恢复原生模型座。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },
@@ -208,21 +203,6 @@ export function UiOptimizePage(props: Props) {
         }),
         h('p', { className: 'yp-hint' },
           '多久没有新输出才判超时重试;本地慢模型调大。0 恢复 DSH 默认 300 秒;官方与全部自定义提供方统一生效,保存即生效。')),
-      h(SwitchRow, {
-        store: props.store, field: 'deckSyncEnabled', label: 'llm-deck 自动兼容', defaultOff: true,
-        hint: '按 llm-deck 元数据自动维护下方 provider 的模型条目(可服务 id、思考档位、模态、上下文),每 5 分钟自愈;默认模型失效时跟随改指。关闭只停同步,不回收已写条目。',
-        onError: setErr,
-      }),
-      h('label', { className: 'yp-field' },
-        h('span', { className: 'yp-label' }, 'llm-deck provider 键'),
-        h('input', {
-          className: 'yp-input', type: 'text',
-          style: { maxWidth: '160px' }, value: deckProvDraft, disabled: !writable,
-          placeholder: 'llama',
-          onChange: (event: { currentTarget: { value: string } }) => { setDeckProvDirty(true); setDeckProvDraft(event.currentTarget.value) },
-        }),
-        h('p', { className: 'yp-hint' },
-          '要同步的 llm-pi-ai provider 键名(其 baseURL 指向 llm-deck)。')),
       h(SelectRow, {
         store: props.store,
         label: '子代理模型',

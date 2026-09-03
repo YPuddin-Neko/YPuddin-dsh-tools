@@ -334,12 +334,18 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           h('div', { className: 'yp-seat-track' },
             h('div', { className: 'yp-seat-fill' }),
             h(FxCanvas, { fx: { position, dragging: drag !== null, top: atTop } })),
-          ...stops.map((stop, index) => h('span', {
+          // 圆点与 knob 用 SVG circle:形状由几何决定,任何主题的圆角/尺寸规则都改不了。
+          ...stops.map((stop, index) => h('svg', {
             key: `dot:${stop.effort ?? 'default'}`,
             className: `yp-seat-dot${index <= shownIndex ? ' is-passed' : ''}${index === shownIndex ? ' is-under' : ''}`,
             style: { left: centerOf(index) },
-          })),
-          h('span', { className: 'yp-seat-knob' }),
+            width: 8,
+            height: 8,
+            viewBox: '0 0 8 8',
+            'aria-hidden': true,
+          }, h('circle', { cx: 4, cy: 4, r: 3 }))),
+          h('svg', { className: 'yp-seat-knob', width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
+            h('circle', { cx: 12, cy: 12, r: 11 })),
           h('input', {
             type: 'range',
             className: 'yp-seat-input',

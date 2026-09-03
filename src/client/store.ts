@@ -25,7 +25,7 @@ export type ToolsSettings = {
   enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
   visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean; imageMaxMb: number
   optStatsWide: boolean; optRailAnim: boolean; optStatsLive: boolean; optNoAutoOpen: boolean; optThinkEffort: boolean
-  deckSyncEnabled: boolean; deckSyncProvider: string; subProvider: string; subModel: string; subEffort: string
+  modelProbe: boolean; subProvider: string; subModel: string; subEffort: string
   pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean
   archivedEnabled: boolean; workbenchEnabled: boolean; petEnabled: boolean
   workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number; browserExecutable: string; agentBrowserEnabled: boolean; agentBrowserPip: boolean

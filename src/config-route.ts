@@ -112,8 +112,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'optThinkEffort' && typeof value === 'boolean') patch.optThinkEffort = value
     else if (key === 'imageMaxMb' && typeof value === 'number') patch.imageMaxMb = value
     else if (key === 'llmIdleTimeoutSec' && typeof value === 'number') patch.llmIdleTimeoutSec = value
-    else if (key === 'deckSyncEnabled' && typeof value === 'boolean') patch.deckSyncEnabled = value
-    else if (key === 'deckSyncProvider' && typeof value === 'string') patch.deckSyncProvider = value
+    else if (key === 'modelProbe' && typeof value === 'boolean') patch.modelProbe = value
     else if (key === 'subProvider' && typeof value === 'string') patch.subProvider = value
     else if (key === 'subModel' && typeof value === 'string') patch.subModel = value
     else if (key === 'subEffort' && typeof value === 'string') patch.subEffort = value

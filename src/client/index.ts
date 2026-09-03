@@ -32,6 +32,8 @@ import { installWorkbench } from './workbench.ts'
 import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
 import { WorkbenchToggle } from './workbench-toggle.ts'
+import { ThinkEffortSeat } from './think-effort.ts'
+import type { ModelDirectoriesService, ThinkEffortSources } from './think-effort.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { PetPage } from './pet-page.ts'
@@ -153,6 +155,15 @@ export function apply(ctx: Context): void {
   // The 工作台 toggle rides the conversation header's top-right utilities row
   // (beside Session log); the component hides itself while the feature is off.
   slots.inject('conversation.session.header.utilities', () => slots.register({ name: 'conversation.session.header.utilities', id: 'ypuddin-workbench-toggle', inject: injectProps }, WorkbenchToggle))
+  // 思考强度滑轨钉在输入栏右组、模型座左侧;当前模型没声明档位时组件自隐藏。
+  // 目录服务同样 0.1.2 后注册,惰性 getter + 组件内限次补试。
+  const thinkSources: ThinkEffortSources = {
+    sessions: sessionsOf,
+    directories: () => ctx.get('modelDirectories') as ModelDirectoriesService | undefined,
+    lazySubscribe,
+  }
+  const injectThinkProps = () => ({ store, sources: thinkSources })
+  slots.inject('conversation.input.right', () => slots.register({ name: 'conversation.input.right', id: 'ypuddin-think-effort', inject: injectThinkProps }, ThinkEffortSeat))
   // Each section exists only while its feature is on: the card toggle is the
   // way in, and turning a feature off removes its nav entry.
   const gatedSection = (

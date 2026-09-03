@@ -61,6 +61,23 @@ select.yp-input{cursor:pointer}
 .yp-wbtoggle{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:18px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer}
 .yp-wbtoggle:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .yp-wbtoggle svg{flex:none}
+.yp-think{position:relative;display:inline-flex;align-items:center}
+.yp-think-pill{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer}
+.yp-think-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.yp-think-pill svg{flex:none}
+.yp-think-pop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:60;width:236px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-3);box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.yp-think-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.yp-think-title{font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.yp-think-cur{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.yp-think-slider{-webkit-appearance:none;appearance:none;display:block;width:100%;height:4px;margin:6px 0 8px;border-radius:2px;background:var(--dsw-alias-border-l2);outline:none;cursor:pointer}
+.yp-think-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;border:none;background:var(--dsw-alias-brand-primary);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.yp-think-slider:disabled{opacity:.5;cursor:default}
+.yp-think-slider:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:4px}
+.yp-think-stops{display:flex;justify-content:space-between;gap:4px}
+.yp-think-stop{appearance:none;border:none;background:transparent;padding:2px 4px;border-radius:6px;font:inherit;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.yp-think-stop:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.yp-think-stop.is-active{color:var(--dsw-alias-brand-primary);font-weight:600}
+.yp-think-err{margin:8px 0 0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-error)}
 `
 
 /** Mount the plugin stylesheet once; the disposer removes it on unload. */

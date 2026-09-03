@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen'
+  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -114,6 +114,11 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optNoAutoOpen', label: '禁用启动自动打开浏览器', defaultOff: true,
         hint: '等效常驻 --no-open,下次启动生效;关闭本开关时可能当场弹一次浏览器。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optThinkEffort', label: '思考强度滑轨',
+        hint: '输入栏模型座旁的档位滑轨,滑到哪档即调当前模型的思考强度;仅对声明了档位的模型显示。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },

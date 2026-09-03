@@ -27,6 +27,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optStatsLive: boolean
   /** 原生功能优化子项:禁用启动自动打开浏览器(等效常驻 --no-open,写补丁层覆盖 web-runtime 行);随总开关生效,下次启动生效。 */
   optNoAutoOpen: boolean
+  /** 原生功能优化子项:思考强度滑轨(输入栏模型座旁,滑到哪档即调当前模型思考档位;仅对声明了档位的模型显示);随总开关生效。 */
+  optThinkEffort: boolean
   /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH defaults: 3.5MB ≤ rc.8, 20MiB + 2048px/4MiB normalization ≥ 0.1.1). Patches attachment-local incl. normalization caps; needs a restart. */
   imageMaxMb: number
   /** 模型流空闲超时(秒):写进 llm-deepseek 顶层与 llm-pi-ai 每个 provider 的 streamIdleTimeoutMs;0=不干预(各回默认 300s)。随总开关生效,settings 热应用即时生效。 */
@@ -114,6 +116,7 @@ export const Config: z<ToolsSettings> = z.object({
   optRailAnim: z.boolean().default(true),
   optStatsLive: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),
+  optThinkEffort: z.boolean().default(true),
   imageMaxMb: z.natural().min(0).max(200).default(0),
   llmIdleTimeoutSec: z.natural().min(0).max(86400).default(0),
   pluginsEnabled: z.boolean().default(false),

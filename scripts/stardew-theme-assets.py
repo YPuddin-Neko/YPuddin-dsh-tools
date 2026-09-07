@@ -47,25 +47,6 @@ CROPS = [
 ]
 
 
-def outline_within(tile: Image.Image, col: tuple[int, int, int, int] = (122, 74, 43, 255)):
-    """在原尺寸画布内按 alpha 膨胀补一圈木色描边(游戏图标都有深描边,补上才统一)。
-
-    先把有色包围盒居中,尽量给描边留出边距;实在贴边的那一侧描边自然被裁掉。
-    返回 (ring, canvas) 供 alpha_composite 使用。
-    """
-    box = tile.getbbox()
-    art = tile.crop(box) if box is not None else tile
-    canvas = Image.new("RGBA", tile.size)
-    canvas.paste(art, (max(0, (tile.width - art.width) // 2), max(0, (tile.height - art.height) // 2)))
-    alpha = canvas.getchannel("A")
-    ring = Image.new("RGBA", canvas.size, col)
-    grown = Image.new("L", canvas.size)
-    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        grown.paste(ImageChops.lighter(grown, ImageChops.offset(alpha, dx, dy)), (0, 0))
-    ring.putalpha(ImageChops.subtract(grown, alpha))
-    return ring, canvas
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--content", required=True, help="解包好的游戏 Content 目录")
@@ -292,7 +273,6 @@ def main() -> None:
     # 16px 下就读作"一份文件",和蓝书正好配成手册/附件一对)。
     # 信封(Cursors 190,423)、小包 485、布 428、羽毛笔 446 都试过:前者过细,
     # 后几个在奶油底上发白或读不出来;箱子已被工作区文件夹占用不能复用。
-    tools_src = content / "TileSheets/tools..png"
     so_icons = content / "Maps/springobjects..png"
     if so_icons.exists():
         so2 = Image.open(so_icons).convert("RGBA")
@@ -311,27 +291,29 @@ def main() -> None:
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             grown.paste(ImageChops.lighter(grown, ImageChops.offset(alpha, dx, dy)), (0, 0))
         ring.putalpha(ImageChops.subtract(grown, alpha))
+        # 这张有色像素填满整格,描边只能往外扩(18×18),所以成品是 72px 而非 64px:
+        # 密集图形对不均匀降采样不敏感,实机看没问题,别照着别处的"必须 16 整数倍"硬改。
         Image.alpha_composite(ring, pad).resize((72, 72), Image.NEAREST).save(out / "deco-attach.png")
         print("deco-attach.png(食谱卷轴+木色描边)")
 
-    # 权限预设三图标(composer 权限菜单 + 触发钮,CSS 里按 16px 渲染)。
-    # 查看/修改原来取游戏菜单页签的地图与锤子,但页签贴图自带外框,并排看很突兀
-    # (用户原话"有个边框很不和谐");游戏里没有脱框版的地图页签,tools 表里那张
-    # 带图钉的羊皮地图(0,0)压到 16px 又糊成一坨——改用同表的独立道具:
-    # 放大镜(80,0,银圈款,与搜索钮那把 Cursors 蓝镜片不是同一张)= 只看不动,
-    # 正面锤(32,160)= 动手改。完全权限仍是选项簇的火焰警示三角(本来就无框)。
-    if tools_src.exists():
-        tl = Image.open(tools_src).convert("RGBA")
-        # 成品必须是 **16 的整数倍**(64px):CSS 框是 16px,早先做成 72px(18×4)时
-        # 72/16=4.5,浏览器最近邻降采样不均匀丢列,细手柄整格被抹掉——16px 下那把
-        # 锤读成了钉子。两张挥动帧本身干净(各只有一个连通域,验过)。
-        for name, box in (("perm-view.png", (80, 0, 96, 16)), ("perm-write.png", (80, 32, 96, 48))):
-            Image.alpha_composite(*outline_within(tl.crop(box))).resize((64, 64), Image.NEAREST).save(out / name)
-        print("perm-view(放大镜)/perm-write(锤).png 64x64")
-    if cursors_src.exists():
-        Image.open(cursors_src).convert("RGBA").crop((348, 372, 365, 389)) \
-            .resize((68, 68), Image.NEAREST).save(out / "perm-full.png")
-        print("perm-full.png(火焰三角)")
+    # 权限预设三图标(composer 权限菜单 + 触发钮,CSS 里按 16px 渲染):三种颜色的鸡,
+    # 按权限递进配色——白=只看不动、棕=可动手改、虚空(深灰+红眼)=完全权限。
+    # 取侧面行走帧(0,16):正面帧压到 16px 只是一团,侧面能读出冠/喙/尾。
+    # **不要再套木色描边**:鸡的原图自带深棕描边,再补一圈在 16px 下糊成一团黑。
+    # 历史:最早取游戏菜单页签的地图/锤子,但页签贴图自带外框,并排看很突兀
+    # (用户原话"有个边框很不和谐");改过 tools 表的放大镜(80,0)+斜置锤(80,32),
+    # 用户又提议换成鸡。**成品必须是 16 的整数倍**(64px):CSS 框 16px,曾做成
+    # 72px(18×4),72/16=4.5,浏览器最近邻降采样不均匀丢列,1px 细手柄整格被抹掉,
+    # 那版斜置锤在 16px 下读成了钉子。
+    for name, fowl in (("perm-view.png", "White Chicken..png"),
+                       ("perm-write.png", "Brown Chicken..png"),
+                       ("perm-full.png", "Void Chicken..png")):
+        src = content / "Animals" / fowl
+        if not src.exists():
+            continue
+        Image.open(src).convert("RGBA").crop((0, 16, 16, 32)) \
+            .resize((64, 64), Image.NEAREST).save(out / name)
+    print("perm-view(白鸡)/perm-write(棕鸡)/perm-full(虚空鸡).png 64x64")
     # 小闪光 2 帧(8x8:四芒大/小)→ 4x 后 64x32;拉满时绕着紫铱星眨
     sp = Image.new("RGBA", (16, 8))
     for cx, cy, arm in ((3, 3, 3), (11, 3, 1)):

@@ -47,6 +47,25 @@ CROPS = [
 ]
 
 
+def outline_within(tile: Image.Image, col: tuple[int, int, int, int] = (122, 74, 43, 255)):
+    """在原尺寸画布内按 alpha 膨胀补一圈木色描边(游戏图标都有深描边,补上才统一)。
+
+    先把有色包围盒居中,尽量给描边留出边距;实在贴边的那一侧描边自然被裁掉。
+    返回 (ring, canvas) 供 alpha_composite 使用。
+    """
+    box = tile.getbbox()
+    art = tile.crop(box) if box is not None else tile
+    canvas = Image.new("RGBA", tile.size)
+    canvas.paste(art, (max(0, (tile.width - art.width) // 2), max(0, (tile.height - art.height) // 2)))
+    alpha = canvas.getchannel("A")
+    ring = Image.new("RGBA", canvas.size, col)
+    grown = Image.new("L", canvas.size)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        grown.paste(ImageChops.lighter(grown, ImageChops.offset(alpha, dx, dy)), (0, 0))
+    ring.putalpha(ImageChops.subtract(grown, alpha))
+    return ring, canvas
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--content", required=True, help="解包好的游戏 Content 目录")
@@ -273,6 +292,7 @@ def main() -> None:
     # 16px 下就读作"一份文件",和蓝书正好配成手册/附件一对)。
     # 信封(Cursors 190,423)、小包 485、布 428、羽毛笔 446 都试过:前者过细,
     # 后几个在奶油底上发白或读不出来;箱子已被工作区文件夹占用不能复用。
+    tools_src = content / "TileSheets/tools..png"
     so_icons = content / "Maps/springobjects..png"
     if so_icons.exists():
         so2 = Image.open(so_icons).convert("RGBA")
@@ -294,15 +314,24 @@ def main() -> None:
         Image.alpha_composite(ring, pad).resize((72, 72), Image.NEAREST).save(out / "deco-attach.png")
         print("deco-attach.png(食谱卷轴+木色描边)")
 
-    # 权限预设三图标(composer 权限菜单 + 触发钮):游戏菜单页签的地图(查看)、
-    # 锤子(修改),选项簇里的火焰警示三角(完全权限);4x 最近邻
+    # 权限预设三图标(composer 权限菜单 + 触发钮,CSS 里按 16px 渲染)。
+    # 查看/修改原来取游戏菜单页签的地图与锤子,但页签贴图自带外框,并排看很突兀
+    # (用户原话"有个边框很不和谐");游戏里没有脱框版的地图页签,tools 表里那张
+    # 带图钉的羊皮地图(0,0)压到 16px 又糊成一坨——改用同表的独立道具:
+    # 放大镜(80,0,银圈款,与搜索钮那把 Cursors 蓝镜片不是同一张)= 只看不动,
+    # 正面锤(32,160)= 动手改。完全权限仍是选项簇的火焰警示三角(本来就无框)。
+    if tools_src.exists():
+        tl = Image.open(tools_src).convert("RGBA")
+        # 成品必须是 **16 的整数倍**(64px):CSS 框是 16px,早先做成 72px(18×4)时
+        # 72/16=4.5,浏览器最近邻降采样不均匀丢列,细手柄整格被抹掉——16px 下那把
+        # 锤读成了钉子。两张挥动帧本身干净(各只有一个连通域,验过)。
+        for name, box in (("perm-view.png", (80, 0, 96, 16)), ("perm-write.png", (80, 32, 96, 48))):
+            Image.alpha_composite(*outline_within(tl.crop(box))).resize((64, 64), Image.NEAREST).save(out / name)
+        print("perm-view(放大镜)/perm-write(锤).png 64x64")
     if cursors_src.exists():
-        sheet = Image.open(cursors_src).convert("RGBA")
-        for name, box, size in (("perm-view.png", (48, 368, 64, 384), 64),
-                                ("perm-write.png", (64, 368, 80, 384), 64),
-                                ("perm-full.png", (348, 372, 365, 389), 68)):
-            sheet.crop(box).resize((size, size), Image.NEAREST).save(out / name)
-        print("perm-view/write/full.png")
+        Image.open(cursors_src).convert("RGBA").crop((348, 372, 365, 389)) \
+            .resize((68, 68), Image.NEAREST).save(out / "perm-full.png")
+        print("perm-full.png(火焰三角)")
     # 小闪光 2 帧(8x8:四芒大/小)→ 4x 后 64x32;拉满时绕着紫铱星眨
     sp = Image.new("RGBA", (16, 8))
     for cx, cy, arm in ((3, 3, 3), (11, 3, 1)):

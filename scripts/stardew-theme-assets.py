@@ -297,23 +297,41 @@ def main() -> None:
         print("deco-attach.png(食谱卷轴+木色描边)")
 
     # 权限预设三图标(composer 权限菜单 + 触发钮,CSS 里按 16px 渲染):三种颜色的鸡,
-    # 按权限递进配色——白=只看不动、棕=可动手改、虚空(深灰+红眼)=完全权限。
+    # 颜色本身承担权限递进——蓝=只看不动、金=可动手改、虚空(深灰+红眼)=完全权限。
     # 取侧面行走帧(0,16):正面帧压到 16px 只是一团,侧面能读出冠/喙/尾。
-    # **不要再套木色描边**:鸡的原图自带深棕描边,再补一圈在 16px 下糊成一团黑。
-    # 历史:最早取游戏菜单页签的地图/锤子,但页签贴图自带外框,并排看很突兀
-    # (用户原话"有个边框很不和谐");改过 tools 表的放大镜(80,0)+斜置锤(80,32),
-    # 用户又提议换成鸡。**成品必须是 16 的整数倍**(64px):CSS 框 16px,曾做成
-    # 72px(18×4),72/16=4.5,浏览器最近邻降采样不均匀丢列,1px 细手柄整格被抹掉,
-    # 那版斜置锤在 16px 下读成了钉子。
-    for name, fowl in (("perm-view.png", "White Chicken..png"),
-                       ("perm-write.png", "Brown Chicken..png"),
-                       ("perm-full.png", "Void Chicken..png")):
-        src = content / "Animals" / fowl
+    # **不套木色描边**:鸡的原图自带深棕描边,再补一圈在 16px 下糊成一团黑(试过,弃)。
+    # 成品必须是 16 的整数倍(64px):CSS 框 16px,曾做成 72px(18×4),72/16=4.5,
+    # 浏览器最近邻降采样不均匀丢列,1px 细手柄整格被抹掉(那版斜置锤读成了钉子)。
+    # 历史:最早用游戏菜单页签的地图/锤子,页签贴图自带外框、并排看很突兀(用户原话
+    # "有个边框很不和谐");中间试过 tools 表的放大镜+斜置锤,最后定为鸡。
+    #
+    # ⚠️这份解包素材是 1.4 之前的,**没有金鸡**(Animals 只有白/棕/蓝/虚空)。金鸡由
+    # 白鸡按调色板重上色而来:白鸡身体是三档奶油色,一对一映射到金锭(336)与金矿石
+    # (384)的金色三档,喙/脚从黄改橙(否则与金色身体同色糊住),鸡冠红保留作对比。
+    GOLD_MAP = {
+        (255, 225, 174, 255): (255, 244, 127, 255),  # 身体高光 → 淡金(金锭)
+        (221, 160, 89, 255): (255, 205, 25, 255),    # 身体中间 → 金(金锭略压)
+        (226, 148, 59, 255): (255, 190, 59, 255),    # 身体次中间 → 金矿石亮金
+        (153, 79, 22, 255): (198, 116, 62, 255),     # 身体暗部 → 金锭棕金
+        (255, 217, 33, 255): (255, 140, 20, 255),    # 喙/脚 → 橙
+    }
+    animals = content / "Animals"
+    for name, fowl, recolor in (("perm-view.png", "Blue Chicken..png", None),
+                                ("perm-write.png", "White Chicken..png", GOLD_MAP),
+                                ("perm-full.png", "Void Chicken..png", None)):
+        src = animals / fowl
         if not src.exists():
             continue
-        Image.open(src).convert("RGBA").crop((0, 16, 16, 32)) \
-            .resize((64, 64), Image.NEAREST).save(out / name)
-    print("perm-view(白鸡)/perm-write(棕鸡)/perm-full(虚空鸡).png 64x64")
+        tile = Image.open(src).convert("RGBA").crop((0, 16, 16, 32))
+        if recolor is not None:
+            painted = Image.new("RGBA", tile.size)
+            px = tile.load()
+            for x in range(tile.width):
+                for y in range(tile.height):
+                    painted.putpixel((x, y), recolor.get(px[x, y], px[x, y]))
+            tile = painted
+        tile.resize((64, 64), Image.NEAREST).save(out / name)
+    print("perm-view(蓝鸡)/perm-write(金鸡=白鸡重上色)/perm-full(虚空鸡).png 64x64")
     # 小闪光 2 帧(8x8:四芒大/小)→ 4x 后 64x32;拉满时绕着紫铱星眨
     sp = Image.new("RGBA", (16, 8))
     for cx, cy, arm in ((3, 3, 3), (11, 3, 1)):

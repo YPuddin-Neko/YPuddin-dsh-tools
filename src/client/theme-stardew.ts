@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 18
+const ASSET_VERSION = 19
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -330,14 +330,24 @@ body[${ATTR}] [data-composer-card] button[class*='_primary'][aria-label^='停止
   height: 15px;
 }
 
-/* ---- composer 附件加号:同一颗游戏绿加号 ---- */
+/* ---- composer 左下两钮:0.1.3 起原生共用 css.add 类,只有 aria-label 区分
+   (指令 / 添加附件),再套同一颗加号就是两个一样的图标看不出差别——按
+   aria-label 前缀分流:指令=秘密纸条(写满字的清单)、附件=信封 ---- */
 body[${ATTR}] [data-composer-card] button[class*='_add'] svg { display: none; }
 body[${ATTR}] [data-composer-card] button[class*='_add']::before {
   content: '';
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   background: url('${ASSET}/deco-plus.png') center / contain no-repeat;
   image-rendering: pixelated;
+}
+body[${ATTR}] [data-composer-card] button[class*='_add'][aria-label^='指令']::before,
+body[${ATTR}] [data-composer-card] button[class*='_add'][aria-label^='Commands']::before {
+  background-image: url('${ASSET}/deco-command.png');
+}
+body[${ATTR}] [data-composer-card] button[class*='_add'][aria-label^='添加附件']::before,
+body[${ATTR}] [data-composer-card] button[class*='_add'][aria-label^='Add attachment']::before {
+  background-image: url('${ASSET}/deco-attach.png');
 }
 
 /* ---- 工作区搜索钮:蓝镜片放大镜 ---- */

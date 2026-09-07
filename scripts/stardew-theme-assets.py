@@ -268,6 +268,22 @@ def main() -> None:
         prism.resize((192, 32), Image.NEAREST).save(out / "star-prismatic-strip.png")
         print("slider-groove.png, star-silver/gold/iridium/copper/radioactive.png, star-prismatic-strip.png")
 
+    # composer 左下两钮(0.1.3 起原生共用 css.add,只有 aria-label 区分):
+    # 指令=秘密纸条(写满字的清单)、添加附件=信封;4x 最近邻
+    so_icons = content / "Maps/springobjects..png"
+    if cursors_src.exists() and so_icons.exists():
+        sheet = Image.open(cursors_src).convert("RGBA")
+        # 信封精确包围盒 x190..206 y423..437(下面紧跟着字体行,切多了会带进绿字碎片)
+        env = sheet.crop((190, 423, 206, 437))
+        pad = Image.new("RGBA", (16, 16))
+        pad.paste(env, (0, 1))
+        pad.resize((64, 64), Image.NEAREST).save(out / "deco-attach.png")
+        so2 = Image.open(so_icons).convert("RGBA")
+        c2 = so2.width // 16
+        x, y = 16 * (79 % c2), 16 * (79 // c2)
+        so2.crop((x, y, x + 16, y + 16)).resize((64, 64), Image.NEAREST).save(out / "deco-command.png")
+        print("deco-command.png(秘密纸条), deco-attach.png(信封)")
+
     # 权限预设三图标(composer 权限菜单 + 触发钮):游戏菜单页签的地图(查看)、
     # 锤子(修改),选项簇里的火焰警示三角(完全权限);4x 最近邻
     if cursors_src.exists():

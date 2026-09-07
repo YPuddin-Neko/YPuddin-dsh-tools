@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 20
+const ASSET_VERSION = 21
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -332,7 +332,7 @@ body[${ATTR}] [data-composer-card] button[class*='_primary'][aria-label^='停止
 
 /* ---- composer 左下两钮:0.1.3 起原生共用 css.add 类,只有 aria-label 区分
    (指令 / 添加附件),再套同一颗加号就是两个一样的图标看不出差别——按
-   aria-label 前缀分流:指令=秘密纸条(写满字的清单)、附件=信封 ---- */
+   aria-label 前缀分流:指令=遗失的书(手册)、附件=食谱卷轴(一份文件) ---- */
 body[${ATTR}] [data-composer-card] button[class*='_add'] svg { display: none; }
 body[${ATTR}] [data-composer-card] button[class*='_add']::before {
   content: '';

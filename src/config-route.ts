@@ -107,6 +107,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'uiOptimize' && typeof value === 'boolean') patch.uiOptimize = value
     else if (key === 'optStatsWide' && typeof value === 'boolean') patch.optStatsWide = value
     else if (key === 'optRailAnim' && typeof value === 'boolean') patch.optRailAnim = value
+    else if (key === 'optStickBottom' && typeof value === 'boolean') patch.optStickBottom = value
     else if (key === 'optStatsLive' && typeof value === 'boolean') patch.optStatsLive = value
     else if (key === 'optNoAutoOpen' && typeof value === 'boolean') patch.optNoAutoOpen = value
     else if (key === 'optThinkEffort' && typeof value === 'boolean') patch.optThinkEffort = value

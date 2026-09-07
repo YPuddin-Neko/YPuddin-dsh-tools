@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optRailAnim' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
+  field: 'optStatsWide' | 'optRailAnim' | 'optStickBottom' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -171,6 +171,11 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optRailAnim', label: '官方导航栏优化',
         hint: '给 DSH 内置的轮次导航栏(对话区右缘)加上插件版增强:悬停 dock 涟漪(刻度放大变色、相邻按距离跟随、回弹曲线)、未加载刻度观感拉平、预览卡片底部补该轮日期时间;关闭恢复官方原生观感。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optStickBottom', label: '贴底跟随守卫',
+        hint: '发消息后视图停在新消息偏上、要手动往下滑时,自动补齐到底部。',
         onError: setErr,
       }),
       h(SwitchRow, {

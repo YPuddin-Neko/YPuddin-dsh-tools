@@ -28,6 +28,10 @@ import type { RemoteAccessStore } from './store.ts'
 const STYLE_TAG_ID = 'ypuddin-ui-optimize-style'
 
 /** Class this feature stamps on the stats line so the overrides can target it. */
+/** 与原生 ChatView 的 FOLLOW_THRESHOLD(24)对齐,判定"还算贴着底"。 */
+const STICK_THRESHOLD = 25
+/** 一次最多补这么多:再大就不是坞抖动那类几十上百像素的账本漂移了,不接手。 */
+const STICK_MAX = 2000
 const STATS_MARK = 'yp-statsopt'
 
 /**
@@ -274,7 +278,20 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   let railAnimStyle: HTMLStyleElement | undefined
   let railTimeStyle: HTMLStyleElement | undefined
   let railTimeObserver: MutationObserver | undefined
+  /** 已定位的统计行(缓存;见 markStatsLine 的注释)。 */
+  let statsLineEl: HTMLElement | undefined
+  /** rail tooltip 观察器当前绑住的导航栏(缓存;见 bindRailTip)。 */
+  let railNav: HTMLElement | undefined
   const timeCache: TurnTimeCache = { sid: undefined, times: new Map(), fetchedAt: 0, inflight: false }
+
+  // --- 贴底守卫状态 ---
+  let stickOn = false
+  /** 当前盯着的滚动容器(随会话重挂而换)。 */
+  let stickEl: HTMLElement | undefined
+  /** 上一次采样时是否贴着底。 */
+  let stickPinned = true
+  /** 上一次采样的 scrollTop——用来区分"内容长高"和"读者往上滚"。 */
+  let stickTop = 0
   let observer: MutationObserver | undefined
   let scheduled = false
 
@@ -291,9 +308,28 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   const streamed = { cjk: 0, other: 0 }
 
   /** Stamp the locator mark on the stats line wherever it currently is (idempotent). */
+  /**
+   * 定位并标记统计行。挂在 rAF 扫描上=流式输出时每帧都跑,所以命中后缓存:
+   * 只要那行还连着且标记在就直接返回,换会话/重挂时旧节点 isConnected 转
+   * false,那时才重新扫。全文档 `querySelectorAll('div')` 在 38 轮会话上实测
+   * 0.1–0.5ms(644 个 div),并不是瓶颈——缓存图的是别让它随会话长度线性涨。
+   */
   const markStatsLine = (): void => {
+    if (statsLineEl !== undefined && statsLineEl.isConnected && statsLineEl.classList.contains(STATS_MARK)) return
+    statsLineEl = undefined
+    // 统计行贴着 composer,优先在它的容器里找;找不到再退回全文档一次。
+    const scope = document.querySelector('[data-composer-card]')?.parentElement ?? document
+    for (const el of scope.querySelectorAll('div')) {
+      if (!isStatsLine(el)) continue
+      el.classList.add(STATS_MARK)
+      statsLineEl = el
+      return
+    }
     for (const el of document.querySelectorAll('div')) {
-      if (!el.classList.contains(STATS_MARK) && isStatsLine(el)) el.classList.add(STATS_MARK)
+      if (!isStatsLine(el)) continue
+      el.classList.add(STATS_MARK)
+      statsLineEl = el
+      return
     }
   }
 
@@ -375,9 +411,65 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     syncFigures(line)
   }
 
+  /**
+   * 贴底跟随守卫。原生 ChatView 用一份 observedTop 账本判断"是不是读者自己滚
+   * 的":任何偏离账本的 scrollTop 都算读者接管,于是放弃跟随流式尾巴。而提交
+   * 瞬间队列坞(`[class*='_dock']`,40px)会在滚动容器内闪现再消失——内容先缩
+   * 一口,浏览器把 scrollTop 夹回地板,内容长回来时滚动锚定又把它挪回去,这一
+   * 挪就偏离了账本,于是原生撒手,视图停在新消息偏上百来像素等人手滑。实测
+   * 38 轮会话上稳定复现 116/156px(把插件整个关掉也一样,是原生行为)。
+   *
+   * 补法:只在"上一采样还贴着底、scrollTop 没往上动、gap 却变大"时重新贴底。
+   * 读者往上滚一定让 scrollTop 变小,所以这条规则天生不跟人抢;而贴着底时下
+   * 方没有内容可跳,轮次导航跳转只会往上,同样落在规则之外。重贴一次也顺手
+   * 把原生拉回跟随态:它看到偏离账本 → 按几何重算 → 正好在底 → atBottom 复位。
+   */
+  const stickSample = (): void => {
+    const el = stickTarget()
+    if (el === undefined) return
+    const gap = el.scrollHeight - el.clientHeight - el.scrollTop
+    const top = el.scrollTop
+    if (stickPinned && gap > STICK_THRESHOLD && gap <= STICK_MAX && top >= stickTop - 1) {
+      el.scrollTop = el.scrollHeight
+      stickTop = el.scrollTop
+      return
+    }
+    stickPinned = gap <= STICK_THRESHOLD
+    stickTop = top
+  }
+
+  /** 解析并盯住滚动容器;换了一个就把监听搬过去,并按几何重置采样基准。 */
+  const stickTarget = (): HTMLElement | undefined => {
+    if (stickEl !== undefined && stickEl.isConnected) return stickEl
+    const found = document.querySelector<HTMLElement>('[data-conversation-scroll]') ?? undefined
+    if (found !== stickEl) {
+      stickEl?.removeEventListener('scroll', stickSample)
+      stickEl = found
+      if (found !== undefined) {
+        // 夹取/锚定都会发 scroll 事件,所以监听它能在同一拍里把底补回来。
+        found.addEventListener('scroll', stickSample, { passive: true })
+        stickPinned = found.scrollHeight - found.clientHeight - found.scrollTop <= STICK_THRESHOLD
+        stickTop = found.scrollTop
+      }
+    }
+    return stickEl
+  }
+
+  const syncStick = (on: boolean): void => {
+    stickOn = on
+    if (on) stickTarget()
+    else if (stickEl !== undefined) {
+      stickEl.removeEventListener('scroll', stickSample)
+      stickEl = undefined
+    }
+  }
+
   const scan = (): void => {
     scheduled = false
     markStatsLine()
+    bindRailTip()
+    // 光靠 scroll 事件不够:内容在底下长高时 scrollTop 没变,浏览器不发事件。
+    if (stickOn) stickSample()
     if (liveTimer !== undefined) refreshLive()
   }
   const schedule = (): void => {
@@ -491,6 +583,26 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     if (line.textContent !== next) line.textContent = next
   }
 
+  /**
+   * 把 tooltip 观察器绑到**导航栏本体**而不是 document.body:tooltip 本来就挂在
+   * nav 里(`:scope > [role=tooltip]`),而观察 body 的 style 属性意味着宿主每次
+   * 写 `--dsh-composer-height` 这类内联样式都要同步跑一遍 updateRailTip。
+   * 同步执行的理由不变(遮挡标签页里 rAF/timer 被节流到爬,见下方原注)。
+   * nav 随会话重挂,所以每次 rAF 扫描顺带校验一次绑定。
+   */
+  const bindRailTip = (): void => {
+    if (railTimeStyle === undefined || typeof MutationObserver === 'undefined') return
+    const nav = document.querySelector("[class*='_marks']")?.closest('nav') ?? undefined
+    if (nav === railNav && (nav === undefined || nav.isConnected)) return
+    railTimeObserver?.disconnect()
+    railTimeObserver = undefined
+    railNav = nav instanceof HTMLElement ? nav : undefined
+    if (railNav === undefined) return
+    railTimeObserver = new MutationObserver(() => { updateRailTip() })
+    railTimeObserver.observe(railNav, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
+    updateRailTip()
+  }
+
   /** The hover-card date line: style tag + a tooltip-watching observer, both toggle-scoped. */
   const syncRailTime = (on: boolean): void => {
     if (on && railTimeStyle === undefined) {
@@ -498,18 +610,9 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
       railTimeStyle.id = RAIL_TIME_TAG_ID
       railTimeStyle.textContent = RAIL_TIME_CSS
       document.head.appendChild(railTimeStyle)
-      if (typeof MutationObserver !== 'undefined') {
-        // The tooltip mounts/moves via childList + inline-style mutations. The
-        // update runs SYNCHRONOUSLY in the callback: observer batches are per
-        // microtask already, the no-tooltip early-out costs two lookups, the
-        // change-guarded write cannot ping-pong — while timers/rAF (the usual
-        // coalescers) are throttled to a crawl in occluded tabs, which would
-        // hold the date line off the very tooltip the user is hovering.
-        railTimeObserver = new MutationObserver(() => { updateRailTip() })
-        railTimeObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] })
-      }
-      updateRailTip()
+      bindRailTip()
     } else if (!on && railTimeStyle !== undefined) {
+      railNav = undefined
       railTimeObserver?.disconnect()
       railTimeObserver = undefined
       railTimeStyle.remove()
@@ -576,7 +679,10 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const rail = master && value?.optRailAnim !== false
     syncRailAnim(rail)
     syncRailTime(rail)
-    if (widen || live) enableScanner()
+    const stick = master && value?.optStickBottom !== false
+    syncStick(stick)
+    // 扫描器还负责给 rail 重绑观察器、给贴底守卫补采样,所以两者单开也要它。
+    if (widen || live || rail || stick) enableScanner()
     else disableScanner()
     syncTicker(live)
   }
@@ -591,5 +697,6 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     syncStyleTag(false)
     syncRailAnim(false)
     syncRailTime(false)
+    syncStick(false)
   }
 }

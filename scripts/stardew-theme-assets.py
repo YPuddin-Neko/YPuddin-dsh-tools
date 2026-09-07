@@ -269,20 +269,33 @@ def main() -> None:
         print("slider-groove.png, star-silver/gold/iridium/copper/radioactive.png, star-prismatic-strip.png")
 
     # composer 左下两钮(0.1.3 起原生共用 css.add,只有 aria-label 区分):
-    # 指令=秘密纸条(写满字的清单)、添加附件=信封;4x 最近邻
+    # 指令=遗失的书(102,指令手册,16px 下蓝色轮廓最清楚)、添加附件=密封小包
+    # (485,灰纸+洋红封蜡,读作信封;箱子已被工作区文件夹占用不能复用,
+    # 信封/卷轴/布在奶油底上发白或过细——16px 实测筛出来的)
     so_icons = content / "Maps/springobjects..png"
-    if cursors_src.exists() and so_icons.exists():
-        sheet = Image.open(cursors_src).convert("RGBA")
-        # 信封精确包围盒 x190..206 y423..437(下面紧跟着字体行,切多了会带进绿字碎片)
-        env = sheet.crop((190, 423, 206, 437))
-        pad = Image.new("RGBA", (16, 16))
-        pad.paste(env, (0, 1))
-        pad.resize((64, 64), Image.NEAREST).save(out / "deco-attach.png")
+    if so_icons.exists():
         so2 = Image.open(so_icons).convert("RGBA")
         c2 = so2.width // 16
-        x, y = 16 * (79 % c2), 16 * (79 // c2)
+        x, y = 16 * (102 % c2), 16 * (102 // c2)
         so2.crop((x, y, x + 16, y + 16)).resize((64, 64), Image.NEAREST).save(out / "deco-command.png")
-        print("deco-command.png(秘密纸条), deco-attach.png(信封)")
+        print("deco-command.png(遗失的书)")
+    if cursors_src.exists():
+        # 附件=信封(Cursors 190,423 精确 16x14):游戏原图是奶油白,直接放主题的
+        # 奶油底上几乎看不见——按 alpha 膨胀一圈木色描边(游戏所有图标都有深描边,
+        # 补上才统一),再垂直居中到 16x16
+        sheet2 = Image.open(cursors_src).convert("RGBA")
+        env = sheet2.crop((190, 423, 206, 437))
+        pad = Image.new("RGBA", (18, 18))
+        pad.paste(env, (1, 2))
+        alpha = pad.getchannel("A")
+        ring = Image.new("RGBA", pad.size, (122, 74, 43, 255))
+        grown = Image.new("L", pad.size)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            grown.paste(ImageChops.lighter(grown, ImageChops.offset(alpha, dx, dy)), (0, 0))
+        ring.putalpha(ImageChops.subtract(grown, alpha))
+        out_env = Image.alpha_composite(ring, pad)
+        out_env.resize((72, 72), Image.NEAREST).save(out / "deco-attach.png")
+        print("deco-attach.png(信封+木色描边)")
 
     # 权限预设三图标(composer 权限菜单 + 触发钮):游戏菜单页签的地图(查看)、
     # 锤子(修改),选项簇里的火焰警示三角(完全权限);4x 最近邻

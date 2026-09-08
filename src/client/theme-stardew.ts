@@ -608,6 +608,92 @@ body[${ATTR}] .yp-seat-check { color: #E08914; }
   body[${ATTR}] .yp-seat-rider::before, body[${ATTR}] .yp-seat-rider::after, body[${ATTR}] .yp-seat-knob[data-tier='prismatic'] { animation: none; }
 }
 
+/* ---- 原生右侧栏(0.1.5 新增:ui-sidebar-right + ui-dockkit + 文件树/文本预览)。
+   原生是直角深色面板,和左边木框对话区并排很割裂;这里按同一套木框语汇收编:
+   面板套 frame-menu 大框、停靠标签条做成木质页签(选中页签压深+顶部橙线)、
+   文件树与文本预览的行去圆角改像素高亮。类名走 [class*='_local'] 子串,
+   与 dockkit 的 pane/tab/strip 同名局部类共用一套规则 ---- */
+body[${ATTR}] [class*='_rightbarCol'] [class*='_panel']:not([class*='_panelBody']) {
+  border: 12px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-radius: 0;
+  box-shadow: none;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) [class*='_rightbarCol'] [class*='_panel']:not([class*='_panelBody']) {
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
+  background: none;
+}
+/* 停靠标签条:木质页签。选中项压深并顶一条橙线(游戏页签的选中语汇) */
+body[${ATTR}] [class*='_tabStrip'], body[${ATTR}] [class*='_stripChrome'] {
+  border-radius: 0;
+  background: rgba(122, 74, 43, .14);
+}
+body[${ATTR}] [class*='_tab'] {
+  border-radius: 0;
+  border-top: 2px solid transparent;
+}
+body[${ATTR}] [class*='_tabActive'] {
+  border-top-color: #E08914;
+  background: rgba(224, 137, 20, .16);
+}
+body[${ATTR}] [class*='_divider'], body[${ATTR}] [class*='_splitCell'] > [class*='_divider'] {
+  background: rgba(122, 74, 43, .45);
+}
+/* 停靠面的浮动窗与提示 */
+body[${ATTR}] [class*='_floatHeader'], body[${ATTR}] [class*='_floatBody'] { border-radius: 0; }
+body[${ATTR}] [class*='_dockHint'] {
+  border-radius: 0;
+  outline: 2px dashed #E08914;
+  background: rgba(224, 137, 20, .12);
+}
+/* 侧栏起始页的入口卡片:迷你木框。⚠️子串会咬到 entryIcon/entryText/entryTitle/
+   entryDescription 四个同前缀子元素(实测套出三层框),必须逐个排除 */
+body[${ATTR}] [class*='_rightbarCol'] [class*='_entry']:not([class*='_entries']):not([class*='_entryIcon']):not([class*='_entryText']):not([class*='_entryTitle']):not([class*='_entryDescription']) {
+  border: 7px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  border-radius: 0;
+}
+/* 文件树 / 文本预览:行去圆角,悬停与选中用像素橙 */
+body[${ATTR}] [class*='_rightbarCol'] :is([class*='_row'], [class*='_item'], [class*='_line']) {
+  border-radius: 0;
+}
+body[${ATTR}] [class*='_rightbarCol'] :is([class*='_row'], [class*='_item']):hover {
+  background: rgba(224, 137, 20, .14);
+}
+body[${ATTR}] [class*='_rightbarCol'] [class*='_lineTarget'] {
+  background: rgba(224, 137, 20, .22);
+  outline: 1px solid #E08914;
+}
+body[${ATTR}] [class*='_rightbarCol'] :is([class*='_statusLine'], [class*='_status'], [class*='_note']) {
+  border-radius: 0;
+}
+/* 侧栏里的图标钮与工具钮:方角 + 悬停木色 */
+body[${ATTR}] [class*='_rightbarCol'] :is([class*='_iconButton'], [class*='_tool'], [class*='_action']) {
+  border-radius: 0;
+}
+body[${ATTR}] [class*='_rightbarCol'] :is([class*='_iconButton'], [class*='_tool'], [class*='_action']):hover {
+  background: rgba(122, 74, 43, .22);
+}
+body[${ATTR}] [class*='_rightbarCol'] [class*='_toolOn'] {
+  background: rgba(224, 137, 20, .2);
+  box-shadow: inset 0 0 0 1px #E08914;
+}
+/* 文件树的文件夹/文件图标沿用主题的箱子与卷轴,盖掉原生线框图标 */
+body[${ATTR}] [class*='_rightbarCol'] [class*='_fileIcon'] svg,
+body[${ATTR}] [class*='_rightbarCol'] [class*='_entryIcon'] svg { color: #C8892E; }
+
+/* ---- 窄列紧凑:侧栏展开后对话列可能只剩 ~400px,这个座位比它顶替掉的原生
+   模型座宽,会把 composer 的控件行挤到第二排。组件自己量 composer 卡片宽度、
+   窄了就在根上打 data-narrow(见 model-seat 里那段注释:不用 CSS 容器查询是
+   因为 container-type 会让卡片变成 containing block,把弹层拽歪) ---- */
+body[${ATTR}] .yp-seat[data-narrow] .yp-seat-trigger { height: 28px; max-width: 172px; }
+body[${ATTR}] .yp-seat[data-narrow] .yp-seat-trigger-model {
+  max-width: 104px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---- 点睛 ---- */
 body[${ATTR}] ::selection { background: rgba(250, 147, 5, 0.45); }
 body[${ATTR}] :focus-visible { outline-color: #E08914; }

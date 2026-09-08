@@ -2,52 +2,30 @@
  * 原生功能优化(client 半)— cosmetic patches for DSH UI annoyances, applied
  * entirely in the browser (no host hook). Each tweak follows the `uiOptimize`
  * master switch AND its own per-item toggle (设置页可单独启停):
- * 1. Stats-line widen (`optStatsWide`): the session stats line under the
- *    composer is capped to the narrow message-column width, so a long line
- *    truncates; this drops the cap.
- * 2. Official turn-rail polish (`optRailAnim`, 官方导航栏优化): the dock
+ * 1. Official turn-rail polish (`optRailAnim`, 官方导航栏优化): the dock
  *    ripple, the unloaded-tick normalization, and the hover-card date line —
  *    see the RAIL_ANIM_CSS / RAIL_TIME_CSS docs below. (The plugin's own
  *    left-edge chat-nav rail retired in 0.56.0 — DSH's native rail plus this
  *    polish covers it.)
- * 3. Stats-line live figures (`optStatsLive`): DSH republishes the line only
- *    at step boundaries (token usage is settled per request), so during one
- *    long streaming request nothing moves. While the current session runs
- *    this ticks the figures live: LLM time = the settled projection baseline
- *    plus the running stopwatch; output tokens and tok/s are the baseline
- *    plus a CJK-aware estimate of the streamed text (marked `≈`), measured
- *    from the conversation container's mutations. On settle, DSH's own
- *    re-render restores every figure to the exact truth — the estimates
- *    self-heal.
+ * 2. Bottom-follow guard (`optStickBottom`): re-pin the conversation to the
+ *    tail when native follow lets go — see stickSample's doc.
+ *
+ * 退役记录:统计行加宽(`optStatsWide`)与统计行实时走字(`optStatsLive`)在插件
+ * 0.76.0 删除。DSH 0.1.5 把 StatsLine 重做成 StatsPills(药丸按钮 + 点开弹面板,
+ * 定位钩子 `[data-composer-stats]`),两项功能的旧定位器一个都匹配不到;而新增的
+ * 宿主包 `session/session-stats` 通过 `sessionStats` 投影提供**全量日志**的轮次/
+ * 步数/耗时(分页无关、事件到就更新),正是这两项当初要补的洞。要恢复得整个重写,
+ * 而原生已经做得更好,故不重写。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/ui-optimize
  */
 
 import type { RemoteAccessStore } from './store.ts'
 
-const STYLE_TAG_ID = 'ypuddin-ui-optimize-style'
-
-/** Class this feature stamps on the stats line so the overrides can target it. */
 /** 与原生 ChatView 的 FOLLOW_THRESHOLD(24)对齐,判定"还算贴着底"。 */
 const STICK_THRESHOLD = 25
 /** 一次最多补这么多:再大就不是坞抖动那类几十上百像素的账本漂移了,不接手。 */
 const STICK_MAX = 2000
-const STATS_MARK = 'yp-statsopt'
-
-/**
- * Widen the marked stats line (`optStatsWide` only): drop the content-column
- * cap and the large side clearance so the full line fits on one row.
- * `!important` beats the hashed module rule (equal specificity,
- * load-order-dependent otherwise).
- */
-const WIDEN_CSS = `
-.${STATS_MARK} {
-  max-width: none !important;
-  padding-left: 16px !important;
-  padding-right: 16px !important;
-}
-`
-
 /** Style tag id for the official turn-rail animation enhancement. */
 const RAIL_ANIM_TAG_ID = 'ypuddin-rail-anim-style'
 
@@ -142,42 +120,6 @@ nav:has([class*='_marks']) > [role='tooltip'] {
 .yp-rail-tip-time:empty { display: none; }
 `
 
-/** The stats line always leads with the turn/step count: "N 轮 · N 步" (zh) or "N turns · N steps" (en). */
-const STATS_LEAD = /\d+\s*(?:轮|turns?)\s*·\s*\d+\s*(?:步|steps?)/i
-
-/**
- * Whether an element is DSH's composer stats line: a `<div>` whose children are
- * all `<span>` (the stat groups and separators) and whose text is the
- * pipe-separated stats leading with the turn/step count.
- * @param el - the candidate element.
- * @returns true when it is the stats line.
- */
-function isStatsLine(el: Element): boolean {
-  if (el.tagName !== 'DIV' || el.children.length === 0) return false
-  for (const child of el.children) {
-    if (child.tagName !== 'SPAN') return false
-  }
-  const text = el.textContent ?? ''
-  return text.includes('|') && STATS_LEAD.test(text)
-}
-
-/** DSH's own duration format (StatsLine.formatDuration): 45.2s under a minute, 2m42s beyond. */
-function formatDuration(ms: number): string {
-  const s = ms / 1_000
-  if (s < 60) return `${String(Math.round(s * 10) / 10)}s`
-  const whole = Math.round(s)
-  return `${String(Math.floor(whole / 60))}m${String(whole % 60)}s`
-}
-
-/** DSH's own token format (StatsLine.formatTokens): 517 / 12.2K / 1.2M. */
-function formatTokens(n: number): string {
-  const scaled = (v: number): string =>
-    v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)
-  if (n < 1_000) return String(n)
-  if (n < 1_000_000) return `${scaled(n / 1_000)}K`
-  return `${scaled(n / 1_000_000)}M`
-}
-
 /** Rail hover-card date line, DSH message-row style: 今天/昨天 HH:mm, else M月D日 (+年 across years). */
 function formatTurnTime(ms: number): string {
   const date = new Date(ms)
@@ -199,69 +141,9 @@ interface TurnTimeCache {
   inflight: boolean
 }
 
-/**
- * CJK-aware streamed-token estimate. Roughly one token per 0.6 CJK chars'
- * worth and one per ~3.6 latin chars — close enough for a figure that is
- * marked `≈` and replaced by the settled truth seconds later.
- */
-function estimateTokens(cjk: number, other: number): number {
-  return Math.round(cjk * 0.6 + other / 3.6)
-}
-
-/** Count CJK vs other characters of a string into the accumulator. */
-function countChars(text: string, acc: { cjk: number; other: number }): void {
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0
-    if (code >= 0x2e80 && code <= 0x9fff || code >= 0xf900 && code <= 0xfaff || code >= 0xff00 && code <= 0xffef) acc.cjk += 1
-    else if (code > 32) acc.other += 1
-  }
-}
-
-/** The settled figures a run's live display adds onto (session projections). */
-interface RunBaseline {
-  llmMs: number
-  decodeMs: number
-  decodeTokens: number
-  outputTokens: number
-}
-
-/** Where the live ticker reads the current session's identity and run state. */
+/** Where the rail hover-card reads the current session id (for the turn-times route). */
 export interface RunningSource {
-  running(): boolean
   currentId(): string | undefined
-  subscribe(callback: () => void): () => void
-}
-
-/** Fetch the current session's settled projections as the live baseline. */
-async function fetchBaseline(sessionId: string): Promise<RunBaseline | undefined> {
-  try {
-    const res = await fetch('/api/session.list', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ type: 'client-request', rpcId: 'yp-statslive', method: 'session.list', payload: {} }),
-    })
-    const body = await res.json() as {
-      result?: { value?: { items?: {
-        sessionId?: string
-        projections?: { values?: {
-          sessionStats?: { llmMs?: number; decodeMs?: number; decodeTokens?: number }
-          tokenUsage?: { outputTokens?: number }
-        } }
-      }[] } }
-    }
-    const item = body.result?.value?.items?.find(it => it.sessionId === sessionId)
-    const stats = item?.projections?.values?.sessionStats
-    const usage = item?.projections?.values?.tokenUsage
-    if (stats === undefined) return undefined
-    return {
-      llmMs: stats.llmMs ?? 0,
-      decodeMs: stats.decodeMs ?? 0,
-      decodeTokens: stats.decodeTokens ?? 0,
-      outputTokens: usage?.outputTokens ?? 0,
-    }
-  } catch {
-    return undefined
-  }
 }
 
 /**
@@ -274,12 +156,9 @@ async function fetchBaseline(sessionId: string): Promise<RunBaseline | undefined
  * @returns the disposer tearing the feature down.
  */
 export function installUiOptimize(store: RemoteAccessStore, running?: RunningSource): () => void {
-  let widenStyle: HTMLStyleElement | undefined
   let railAnimStyle: HTMLStyleElement | undefined
   let railTimeStyle: HTMLStyleElement | undefined
   let railTimeObserver: MutationObserver | undefined
-  /** 已定位的统计行(缓存;见 markStatsLine 的注释)。 */
-  let statsLineEl: HTMLElement | undefined
   /** rail tooltip 观察器当前绑住的导航栏(缓存;见 bindRailTip)。 */
   let railNav: HTMLElement | undefined
   const timeCache: TurnTimeCache = { sid: undefined, times: new Map(), fetchedAt: 0, inflight: false }
@@ -294,122 +173,6 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   let stickTop = 0
   let observer: MutationObserver | undefined
   let scheduled = false
-
-  // --- live-run state ---
-  let liveTimer: ReturnType<typeof setInterval> | undefined
-  let runStartedAt = 0
-  let wasRunning = false
-  /** Monotonic run marker so a slow baseline fetch cannot land on a later run. */
-  let runToken = 0
-  let baseline: RunBaseline | undefined
-  /** Conversation-container character counts at run start (the streamed delta's zero). */
-  let baseCounts: { cjk: number; other: number } | undefined
-  /** Largest streamed delta seen this run (monotonic — paging shrink cannot walk it back). */
-  const streamed = { cjk: 0, other: 0 }
-
-  /** Stamp the locator mark on the stats line wherever it currently is (idempotent). */
-  /**
-   * 定位并标记统计行。挂在 rAF 扫描上=流式输出时每帧都跑,所以命中后缓存:
-   * 只要那行还连着且标记在就直接返回,换会话/重挂时旧节点 isConnected 转
-   * false,那时才重新扫。全文档 `querySelectorAll('div')` 在 38 轮会话上实测
-   * 0.1–0.5ms(644 个 div),并不是瓶颈——缓存图的是别让它随会话长度线性涨。
-   */
-  const markStatsLine = (): void => {
-    if (statsLineEl !== undefined && statsLineEl.isConnected && statsLineEl.classList.contains(STATS_MARK)) return
-    statsLineEl = undefined
-    // 统计行贴着 composer,优先在它的容器里找;找不到再退回全文档一次。
-    const scope = document.querySelector('[data-composer-card]')?.parentElement ?? document
-    for (const el of scope.querySelectorAll('div')) {
-      if (!isStatsLine(el)) continue
-      el.classList.add(STATS_MARK)
-      statsLineEl = el
-      return
-    }
-    for (const el of document.querySelectorAll('div')) {
-      if (!isStatsLine(el)) continue
-      el.classList.add(STATS_MARK)
-      statsLineEl = el
-      return
-    }
-  }
-
-  /** Refresh the streamed-character delta from the conversation container (1Hz full recount — immune to React swapping text nodes wholesale per delta). */
-  const measureStream = (): void => {
-    const container = document.querySelector('[data-conversation-scroll]')
-    if (container === null) return
-    const now = { cjk: 0, other: 0 }
-    countChars(container.textContent ?? '', now)
-    if (baseCounts === undefined) {
-      baseCounts = now
-      return
-    }
-    streamed.cjk = Math.max(streamed.cjk, now.cjk - baseCounts.cjk)
-    streamed.other = Math.max(streamed.other, now.other - baseCounts.other)
-  }
-
-  /**
-   * Live-rewrite the settled figures inside DSH's own group spans: LLM time =
-   * baseline + stopwatch; output tokens and tok/s = baseline + the streamed
-   * estimate, all marked `≈`. Safe to mutate: the row deliberately does NOT
-   * re-render on stream deltas (settled-node identity). Each span's pre-run
-   * text is kept in `data-yp-orig` so the fall can undo a mutation React
-   * leaves in place (it skips DOM writes when its own next text equals the
-   * previous one — exactly then the `≈` remnant would otherwise survive).
-   */
-  const syncFigures = (line: Element): void => {
-    if (baseline === undefined) return
-    const extraMs = Math.max(0, Date.now() - runStartedAt)
-    const estOut = estimateTokens(streamed.cjk, streamed.other)
-    for (const span of line.querySelectorAll<HTMLElement>(':scope > span')) {
-      if (span.textContent === null) continue
-      const text = span.textContent
-      const remember = (): void => { if (span.dataset.ypOrig === undefined) span.dataset.ypOrig = text }
-      if (/^\s*LLM\s/.test(text)) {
-        remember()
-        span.textContent = text.replace(/LLM\s*≈?[^·|]+/, `LLM ≈${formatDuration(baseline.llmMs + extraMs)} `)
-        continue
-      }
-      if (/tok\/s/.test(text) && estOut > 0) {
-        const liveRate = (baseline.decodeTokens + estOut) / Math.max(0.001, (baseline.decodeMs + extraMs) / 1000)
-        remember()
-        span.textContent = text.replace(/≈?[^\s·|]+\s*tok\/s/, `≈${String(Math.round(liveRate))} tok/s`)
-        continue
-      }
-      if (/(输出|out)\s*≈?\S+\s*tok/i.test(text) && estOut > 0) {
-        remember()
-        span.textContent = text.replace(/(输出|out)\s*≈?\S+(\s*tok)/i, (_m, lead: string, tail: string) =>
-          `${lead} ≈${formatTokens(baseline === undefined ? estOut : baseline.outputTokens + estOut)}${tail}`)
-      }
-    }
-  }
-
-  /**
-   * Undo live mutations the settle re-render left in place: only spans still
-   * carrying `≈` (React skipped them — its next text equalled its previous
-   * one, so the remembered pre-run text IS the truth) are restored; spans
-   * React already rewrote lost their `≈` and keep the fresh exact values.
-   */
-  const restoreFigures = (): void => {
-    for (const span of document.querySelectorAll<HTMLElement>('[data-yp-orig]')) {
-      const original = span.dataset.ypOrig
-      if (original !== undefined && (span.textContent ?? '').includes('≈')) span.textContent = original
-      delete span.dataset.ypOrig
-    }
-  }
-
-  /**
-   * Refresh the live figures (LLM time / ≈tokens / ≈tok-s) in place while a run
-   * streams. React re-renders replace the line's spans (they are DSH's); the
-   * mutation observer lands right back here. During a session's very first step
-   * no stats line exists yet — this attaches at the first mutation after it
-   * appears, mid-run.
-   */
-  const refreshLive = (): void => {
-    const line = document.querySelector(`.${STATS_MARK}`)
-    if (line === null) return
-    measureStream()
-    syncFigures(line)
-  }
 
   /**
    * 贴底跟随守卫。原生 ChatView 用一份 observedTop 账本判断"是不是读者自己滚
@@ -466,11 +229,9 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
 
   const scan = (): void => {
     scheduled = false
-    markStatsLine()
     bindRailTip()
     // 光靠 scroll 事件不够:内容在底下长高时 scrollTop 没变,浏览器不发事件。
     if (stickOn) stickSample()
-    if (liveTimer !== undefined) refreshLive()
   }
   const schedule = (): void => {
     if (scheduled) return
@@ -479,33 +240,17 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     requestAnimationFrame(scan)
   }
 
-  /** The observer + locator mark serve both stats tweaks; on while either is. */
+  /** rAF-coalesced body watcher: re-binds the rail observer and samples the guard. */
   const enableScanner = (): void => {
     if (observer === undefined && typeof MutationObserver !== 'undefined') {
       observer = new MutationObserver(schedule)
       observer.observe(document.body, { childList: true, subtree: true })
     }
-    markStatsLine()
   }
 
   const disableScanner = (): void => {
     observer?.disconnect()
     observer = undefined
-    for (const el of document.querySelectorAll(`.${STATS_MARK}`)) el.classList.remove(STATS_MARK)
-  }
-
-  // Each tweak owns its style tag — sharing one would leak the widen rules
-  // into a live-only configuration (both target the same locator mark).
-  const syncStyleTag = (widen: boolean): void => {
-    if (widen && widenStyle === undefined) {
-      widenStyle = document.createElement('style')
-      widenStyle.id = STYLE_TAG_ID
-      widenStyle.textContent = WIDEN_CSS
-      document.head.appendChild(widenStyle)
-    } else if (!widen && widenStyle !== undefined) {
-      widenStyle.remove()
-      widenStyle = undefined
-    }
   }
 
   /**
@@ -634,67 +379,24 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     }
   }
 
-  const stopTicker = (): void => {
-    if (liveTimer !== undefined) clearInterval(liveTimer)
-    liveTimer = undefined
-    baseline = undefined
-    baseCounts = undefined
-    restoreFigures()
-  }
-
-  /** Follow the running bit: start the ticker on a rise, tear down on fall. */
-  const syncTicker = (active: boolean): void => {
-    const isRunning = active && running !== undefined && running.running()
-    if (isRunning && liveTimer === undefined) {
-      // A page loaded mid-run counts from now — undercounting beats guessing.
-      if (!wasRunning) runStartedAt = Date.now()
-      streamed.cjk = 0
-      streamed.other = 0
-      baseline = undefined
-      baseCounts = undefined
-      measureStream()
-      runToken += 1
-      const token = runToken
-      const sessionId = running.currentId()
-      if (sessionId !== undefined) {
-        void fetchBaseline(sessionId).then((value) => {
-          if (token === runToken && liveTimer !== undefined) baseline = value
-        })
-      }
-      liveTimer = setInterval(() => { refreshLive() }, 1000)
-      refreshLive()
-    } else if (!isRunning && liveTimer !== undefined) {
-      stopTicker()
-    }
-    wasRunning = isRunning
-  }
-
   const sync = (): void => {
     const value = store.getSnapshot().value
     const master = value?.uiOptimize === true
-    const widen = master && value?.optStatsWide !== false
-    const live = master && value?.optStatsLive !== false
-    syncStyleTag(widen)
     // 官方导航栏优化: one switch drives the ripple AND the hover-card date line.
     const rail = master && value?.optRailAnim !== false
     syncRailAnim(rail)
     syncRailTime(rail)
     const stick = master && value?.optStickBottom !== false
     syncStick(stick)
-    // 扫描器还负责给 rail 重绑观察器、给贴底守卫补采样,所以两者单开也要它。
-    if (widen || live || rail || stick) enableScanner()
+    // 扫描器负责给 rail 重绑观察器、给贴底守卫补采样,所以两者单开也要它。
+    if (rail || stick) enableScanner()
     else disableScanner()
-    syncTicker(live)
   }
   const unsubscribeStore = store.subscribe(sync)
-  const unsubscribeRunning = running?.subscribe(sync) ?? ((): void => undefined)
   sync()
   return () => {
     unsubscribeStore()
-    unsubscribeRunning()
-    stopTicker()
     disableScanner()
-    syncStyleTag(false)
     syncRailAnim(false)
     syncRailTime(false)
     syncStick(false)

@@ -101,16 +101,10 @@ export function apply(ctx: Context): void {
       unsubscribe?.()
     }
   }
-  // The 状态栏动态化 tweak ticks while the CURRENT session runs; running bits
-  // arrive as live status pushes on the same list store. The id lets it fetch
-  // that session's settled projections as the live figures' exact baseline.
+  // 导航栏 hover 卡的时间行要知道当前会话 id(去查 turn-times 路由);惰性读取,
+  // 因为 0.1.2 起 sessions 服务在插件 apply 之后才注册(apply 时捕获=永远 undefined)。
   const runningSource = {
-    running: (): boolean => {
-      const snap = sessionsOf()?.list?.getSnapshot()
-      return snap?.current !== undefined && snap.byId?.[snap.current]?.running === true
-    },
     currentId: (): string | undefined => sessionsOf()?.list?.getSnapshot().current,
-    subscribe: lazySubscribe,
   }
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
   ctx.effect(() => installPasteToFile(store), 'ypuddin-dsh-tools: paste-file')

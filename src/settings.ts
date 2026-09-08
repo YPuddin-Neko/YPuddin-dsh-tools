@@ -17,17 +17,16 @@ import { validateMemorySettings } from './memory.ts'
 export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice {
   /** Project the sandbox-escalation tool surface per session (fixes third-party tool-call loops under full access); on by default. */
   sandboxEscalationFix: boolean
-  /** Client-side UI tweaks (界面优化); off by default. First fix widens the composer stats line so it stops truncating. */
+  /** Client-side UI tweaks (原生功能优化) master switch; off by default. Each sub-item has its own toggle. */
   uiOptimize: boolean
-  /** 原生功能优化子项:composer 状态行加宽(去掉窄列宽截断);随总开关生效。 */
-  optStatsWide: boolean
   /** 原生功能优化子项:官方导航栏优化(dock 涟漪、未加载刻度观感拉平、悬停卡片补该轮日期时间——宿主从 turn/start 事件供时,未加载轮次也有);随总开关生效。0.56.0 起并入原 optRailTime;插件版对话导航栏(chat-nav)同版退役删除。 */
   optRailAnim: boolean
+  /** 原生功能优化子项:贴底跟随守卫(原生放弃跟随流式尾巴时把视图补回底部;DSH 0.1.5 起原生已修,留着护旧版并防回退);随总开关生效。 */
   optStickBottom: boolean
+  /** 原生功能优化子项:超长粘贴自动转 .txt 附件(附件只给模型一行句柄+只读路径,不挤占上下文);随总开关生效。 */
   optPasteFile: boolean
+  /** 转附件的字数阈值(下限 500,默认 4000)。 */
   pasteFileChars: number
-  /** 原生功能优化子项:状态栏动态化(智能体运行时在统计行实时显示运行状态与已用秒数);随总开关生效。 */
-  optStatsLive: boolean
   /** 原生功能优化子项:禁用启动自动打开浏览器(等效常驻 --no-open,写补丁层覆盖 web-runtime 行);随总开关生效,下次启动生效。 */
   optNoAutoOpen: boolean
   /** 原生功能优化子项:模型与思考强度座(以 priority -100 顶替原生 conversation.input.model:触发钮"模型 · 档位",弹层滑轨调档+模型列表;会话模型 id 已不在目录且 provider 仅剩一模型时调档顺带自愈切正;关闭即注销,原生座回来);随总开关生效。 */
@@ -123,12 +122,10 @@ export const Config: z<ToolsSettings> = z.object({
   visionModels: z.array(z.string()).default([]),
   visionManaged: z.dict(z.union([z.array(z.string()), z.const(null)])).default({}),
   uiOptimize: z.boolean().default(false),
-  optStatsWide: z.boolean().default(true),
   optRailAnim: z.boolean().default(true),
   optStickBottom: z.boolean().default(true),
   optPasteFile: z.boolean().default(true),
   pasteFileChars: z.number().step(1).min(500).default(4000),
-  optStatsLive: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),
   optThinkEffort: z.boolean().default(true),
   imageMaxMb: z.natural().min(0).max(200).default(0),

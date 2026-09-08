@@ -1,8 +1,7 @@
 /**
  * 原生功能优化 settings page: per-item switches for the tweaks bundled under
- * the `uiOptimize` feature — 状态行加宽 / 官方导航栏优化 / 状态栏动态化
- * 贴底跟随守卫 / 超长粘贴转附件 (browser-side, apply live) — plus the
- * single-image send cap (`imageMaxMb`,
+ * the `uiOptimize` feature — 官方导航栏优化 / 贴底跟随守卫 / 超长粘贴转附件
+ * (browser-side, apply live) — plus the single-image send cap (`imageMaxMb`,
  * a cordis patch-layer edit that needs a DSH restart). The directory-picker
  * swap has no row here: it simply rides the feature's master switch.
  * Registered only while the feature is on (the card chip is the way in).
@@ -18,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
+  field: 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -175,11 +174,6 @@ export function UiOptimizePage(props: Props) {
         onError: setErr,
       }),
       h(SwitchRow, {
-        store: props.store, field: 'optStatsWide', label: '状态行加宽',
-        hint: '输入框下的会话统计行不再受窄列宽限制,长行一行放下不截断。',
-        onError: setErr,
-      }),
-      h(SwitchRow, {
         store: props.store, field: 'optRailAnim', label: '官方导航栏优化',
         hint: '给 DSH 内置的轮次导航栏(对话区右缘)加上插件版增强:悬停 dock 涟漪(刻度放大变色、相邻按距离跟随、回弹曲线)、未加载刻度观感拉平、预览卡片底部补该轮日期时间;关闭恢复官方原生观感。',
         onError: setErr,
@@ -205,11 +199,6 @@ export function UiOptimizePage(props: Props) {
         }),
         h('p', { className: 'yp-hint' },
           '粘贴文字达到这个字数才转附件(默认 4000,约千把个 token);下限 500,再低正常的多行粘贴也会被转走。')),
-      h(SwitchRow, {
-        store: props.store, field: 'optStatsLive', label: '状态栏动态化',
-        hint: '运行时统计行实时走字、token 按流式估算(≈);每步结束换回精确值。',
-        onError: setErr,
-      }),
       h(SwitchRow, {
         store: props.store, field: 'optNoAutoOpen', label: '禁用启动自动打开浏览器', defaultOff: true,
         hint: '等效常驻 --no-open,下次启动生效;关闭本开关时可能当场弹一次浏览器。',

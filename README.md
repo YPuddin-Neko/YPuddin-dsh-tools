@@ -86,9 +86,12 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 - **工作区目录选择网页化**:DSH 默认的目录选择是宿主机上的原生弹窗(macOS `osascript` / Linux zenity)——从远程浏览器点「添加工作区」时,弹窗出现在宿主机屏幕上,网页端只能干等。开启本功能后,组装换成上游自带的 **browse 选择器对**(页内目录浏览对话框 + `host.listDirectory`/`createDirectory` 文件系统原语,支持新建文件夹),本地与远端统一在网页里选目录。实现为 cordis.patch.yml 覆盖(上游注释背书的钉定方式:禁用 auto 选择器行、插入 browse 两行),关闭功能即撤销这些行、恢复原生弹窗。**装配级变更,开关后需重启一次 DSH。**
 - **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 默认单张图片上限 `DEFAULT_MAX_IMAGE_BYTES = 3.5MB`,超过直接拒收。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把随之而来的像素/尺寸/单条消息聚合上限一并放宽(`maxImageDimension` 60000、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数 × 4 与 100MB 取大),避免高分辨率图字节没超却卡在别的默认上限。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复 3.5MB 默认。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行(与目录选择的行互不干扰),**装配级变更,改后需重启一次 DSH。**
-- **会话统计条加宽**:轮次/耗时/token 一行放得下。
 - **超长粘贴转附件**:粘贴的文字超过阈值(默认 4000 字,可调,下限 500)就自动变成 `pasted-<时间戳>.txt` 附件。值得做的原因在原生机制里:DSH 给模型的**文件附件从不带内容**,只有一行句柄——`[File "x.txt" (N bytes, sha256:…): verbatim read-only copy saved at "/path". Read that path with your file tools…]`(`@deepseek-ai/dsh-llm` 的 `fileHandleText`),而粘贴进输入框的文字是 `text` 部分、原封不动进上下文。同一段两万字:直接粘=立刻吃掉上下文,转附件=一行句柄 + agent 按需分块读。实现上不碰原生代码:document 捕获阶段拦 paste(原生粘贴挂在 Lexical 编辑器的冒泡阶段),合成 File 塞进 composer 那个隐藏的 `<input type="file" multiple>` 再派发 change,后面完全走原生通路(后台 Worker 上传、附件芯片、失败提示都是官方的)。剪贴板里带文件时整个让给原生;拿不到那个 input 就原样放过——宁可不转,也不吞用户粘的东西。
+- **原生右侧栏主题化**:0.1.5 新增的原生右侧栏(`ui-sidebar-right` + `ui-dockkit` + 文件树/文本预览)默认是直角深色面板,和主题化的对话区并排很割裂;星露谷主题按同一套木框语汇收编——面板套九宫木框、停靠标签条做成木质页签(选中压深 + 顶部橙线)、入口卡片迷你木框、文件树与文本预览的行去圆角改像素橙高亮。⚠️同前缀子串陷阱:`_panel` 会咬到 `panelBody`、`_entry` 会咬到 `entryIcon/entryText/entryTitle/entryDescription`(实测套出三层框),选择器逐个排除。
+- **模型座窄列紧凑**:右侧栏展开后对话列可能只剩 ~400px,思考强度滑块座比它顶替掉的原生模型座宽,会把 composer 控件行挤到第二排;组件自己用 ResizeObserver 量 composer 卡片宽度,窄了在根上打 `data-narrow`,主题据此截断模型名并压低座位高度。不用 CSS 容器查询是因为 `container-type: inline-size` 会让卡片变成 containing block,把弹层拽歪。
 - **贴底跟随守卫**:补 DSH 原生的一处跟随漏洞——提交瞬间队列坞(40px)会在滚动容器内闪现再消失,内容先缩一口、浏览器夹取 scrollTop、内容长回来时滚动锚定又把它挪回去,这一挪偏离了 ChatView 自己的 observedTop 账本,原生便判成「读者接管」而放弃跟随,视图停在新消息上方百来像素(38 轮会话上实测稳定 116/156px,与本插件无关,关掉插件同样复现)。守卫只在「上一采样还贴着底、scrollTop 没往上动、gap 却变大」时重新贴底:往上滚一定让 scrollTop 变小,轮次导航跳转也只会往上,两者都落在规则之外,所以不与人抢滚动条。
+
+已退役:**会话统计条加宽**与**状态栏动态化**(0.76.0 删除)——DSH 0.1.5 把统计行重做成药丸按钮 + 弹面板(`StatsPills`),旧定位器全落空;而新增的宿主包 `session/session-stats` 通过 `sessionStats` 投影提供全量日志的轮次/步数/耗时(分页无关、事件到就更新),正是这两项当初要补的洞,故不重写。
 
 后续零碎的原生行为优化会归进这里,不单独立功能。
 

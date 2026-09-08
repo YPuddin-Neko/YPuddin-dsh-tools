@@ -66,6 +66,9 @@ select.yp-input{cursor:pointer}
 .yp-seat-trigger:hover,.yp-seat-trigger.is-open{background:var(--dsw-alias-interactive-bg-hover)}
 .yp-seat-trigger:disabled{opacity:.5;cursor:default}
 .yp-seat-trigger-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 窄列(原生右侧栏展开后对话列 ~400px):收紧座位,别把 composer 控件行挤到第二排 */
+.yp-seat[data-narrow] .yp-seat-trigger{max-width:172px}
+.yp-seat[data-narrow] .yp-seat-trigger-model{max-width:104px}
 .yp-seat-trigger-effort{flex:none;color:var(--dsw-alias-label-tertiary)}
 .yp-seat-trigger-chev{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s}
 .yp-seat-trigger.is-open .yp-seat-trigger-chev{transform:rotate(180deg)}

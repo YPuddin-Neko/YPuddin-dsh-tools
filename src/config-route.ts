@@ -105,12 +105,10 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'visionGlobalModel' && typeof value === 'string') patch.visionGlobalModel = value
     else if (key === 'visionModels' && isStringArray(value)) patch.visionModels = value
     else if (key === 'uiOptimize' && typeof value === 'boolean') patch.uiOptimize = value
-    else if (key === 'optStatsWide' && typeof value === 'boolean') patch.optStatsWide = value
     else if (key === 'optRailAnim' && typeof value === 'boolean') patch.optRailAnim = value
     else if (key === 'optStickBottom' && typeof value === 'boolean') patch.optStickBottom = value
     else if (key === 'optPasteFile' && typeof value === 'boolean') patch.optPasteFile = value
     else if (key === 'pasteFileChars' && typeof value === 'number') patch.pasteFileChars = value
-    else if (key === 'optStatsLive' && typeof value === 'boolean') patch.optStatsLive = value
     else if (key === 'optNoAutoOpen' && typeof value === 'boolean') patch.optNoAutoOpen = value
     else if (key === 'optThinkEffort' && typeof value === 'boolean') patch.optThinkEffort = value
     else if (key === 'imageMaxMb' && typeof value === 'number') patch.imageMaxMb = value

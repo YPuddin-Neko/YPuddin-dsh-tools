@@ -343,6 +343,24 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   /** 已提交、等待 host 回执的停靠点;RPC 往返期间钉住滑块不回跳。 */
   const [pending, setPending] = useState<number | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  /**
+   * 窄列紧凑标记。DSH 0.1.5 的原生右侧栏一展开,对话列可能只剩 ~400px,而这个
+   * 座位比它顶替掉的原生模型座宽,会把 composer 的控件行挤到第二排。用 composer
+   * 卡片自身的宽度打 `data-narrow`,主题据此收紧(名字截断 + 座位变矮)。
+   * 不用 CSS 容器查询:`container-type: inline-size` 会让卡片变成绝对定位的
+   * containing block,把这个组件的弹层(absolute 锚在座位上)一起拽歪。
+   */
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const card = rootRef.current?.closest('[data-composer-card]')
+    if (card === null || card === undefined || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0
+      setNarrow(width > 0 && width < 460)
+    })
+    observer.observe(card)
+    return () => { observer.disconnect() }
+  }, [])
 
   useEffect(() => { void directory?.load().catch(() => undefined) }, [directory])
 
@@ -540,7 +558,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       ? h('p', { className: 'yp-seat-note' }, '没有可选模型。')
       : null)
 
-  return h('div', { className: 'yp-seat', ref: rootRef },
+  return h('div', { className: 'yp-seat', ref: rootRef, 'data-narrow': narrow ? '' : undefined },
     h('button', {
       type: 'button',
       className: `yp-seat-trigger${open ? ' is-open' : ''}`,

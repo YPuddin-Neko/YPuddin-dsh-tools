@@ -1,7 +1,8 @@
 /**
  * 原生功能优化 settings page: per-item switches for the tweaks bundled under
  * the `uiOptimize` feature — 状态行加宽 / 官方导航栏优化 / 状态栏动态化
- * (browser-side, apply live) — plus the single-image send cap (`imageMaxMb`,
+ * 贴底跟随守卫 / 超长粘贴转附件 (browser-side, apply live) — plus the
+ * single-image send cap (`imageMaxMb`,
  * a cordis patch-layer edit that needs a DSH restart). The directory-picker
  * swap has no row here: it simply rides the feature's master switch.
  * Registered only while the feature is on (the card chip is the way in).
@@ -17,7 +18,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optStatsWide' | 'optRailAnim' | 'optStickBottom' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
+  field: 'optStatsWide' | 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optStatsLive' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -103,11 +104,15 @@ export function UiOptimizePage(props: Props) {
   const [dirty, setDirty] = useState(false)
   const [timeoutDraft, setTimeoutDraft] = useState(String(savedTimeout))
   const [timeoutDirty, setTimeoutDirty] = useState(false)
+  const savedPasteChars = snapshot.value?.pasteFileChars ?? 4000
+  const [pasteDraft, setPasteDraft] = useState(String(savedPasteChars))
+  const [pasteDirty, setPasteDirty] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | undefined>(undefined)
   // Follow the stored value until the user starts editing (another surface may
   // change it); once dirty, leave their in-progress text alone.
   useEffect(() => { if (!dirty) setDraft(String(saved)) }, [saved, dirty])
   useEffect(() => { if (!timeoutDirty) setTimeoutDraft(String(savedTimeout)) }, [savedTimeout, timeoutDirty])
+  useEffect(() => { if (!pasteDirty) setPasteDraft(String(savedPasteChars)) }, [savedPasteChars, pasteDirty])
 
   const save = async (): Promise<void> => {
     const mb = Number(draft)
@@ -120,14 +125,20 @@ export function UiOptimizePage(props: Props) {
       setNotice({ kind: 'error', text: '超时请输入 0–86400 之间的整数(秒);0 表示恢复 DSH 默认 300 秒。' })
       return
     }
-    const failure = await props.store.save({ imageMaxMb: mb, llmIdleTimeoutSec: sec })
+    const chars = Number(pasteDraft)
+    if (!Number.isInteger(chars) || chars < 500 || chars > 200_000) {
+      setNotice({ kind: 'error', text: '转附件字数阈值请输入 500–200000 之间的整数。' })
+      return
+    }
+    const failure = await props.store.save({ imageMaxMb: mb, llmIdleTimeoutSec: sec, pasteFileChars: chars })
     if (failure !== undefined) {
       setNotice({ kind: 'error', text: failure })
       return
     }
     setDirty(false)
     setTimeoutDirty(false)
-    setNotice({ kind: 'ok', text: '已保存;超时即时生效,图片上限重启 DSH 后生效。' })
+    setPasteDirty(false)
+    setNotice({ kind: 'ok', text: '已保存;超时与粘贴阈值即时生效,图片上限重启 DSH 后生效。' })
   }
 
   if (snapshot.status === 'loading') {
@@ -178,6 +189,22 @@ export function UiOptimizePage(props: Props) {
         hint: '发消息后视图停在新消息偏上、要手动往下滑时,自动补齐到底部。',
         onError: setErr,
       }),
+      h(SwitchRow, {
+        store: props.store, field: 'optPasteFile', label: '超长粘贴转附件',
+        hint: '粘贴的文字超过下面的字数就自动变成 .txt 附件:模型只收到一行文件句柄和只读路径,'
+          + '需要时用文件工具自己去读,不再一次性挤占上下文。剪贴板里带文件时交给原生处理。',
+        onError: setErr,
+      }),
+      h('label', { className: 'yp-field' },
+        h('span', { className: 'yp-label' }, '转附件字数阈值'),
+        h('input', {
+          className: 'yp-input', type: 'number', min: 500, max: 200000, step: 100,
+          style: { maxWidth: '160px' }, value: pasteDraft, disabled: !writable,
+          placeholder: '4000',
+          onChange: (event: { currentTarget: { value: string } }) => { setPasteDirty(true); setPasteDraft(event.currentTarget.value) },
+        }),
+        h('p', { className: 'yp-hint' },
+          '粘贴文字达到这个字数才转附件(默认 4000,约千把个 token);下限 500,再低正常的多行粘贴也会被转走。')),
       h(SwitchRow, {
         store: props.store, field: 'optStatsLive', label: '状态栏动态化',
         hint: '运行时统计行实时走字、token 按流式估算(≈);每步结束换回精确值。',

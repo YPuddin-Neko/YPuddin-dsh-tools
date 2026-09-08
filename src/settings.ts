@@ -24,6 +24,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   /** 原生功能优化子项:官方导航栏优化(dock 涟漪、未加载刻度观感拉平、悬停卡片补该轮日期时间——宿主从 turn/start 事件供时,未加载轮次也有);随总开关生效。0.56.0 起并入原 optRailTime;插件版对话导航栏(chat-nav)同版退役删除。 */
   optRailAnim: boolean
   optStickBottom: boolean
+  optPasteFile: boolean
+  pasteFileChars: number
   /** 原生功能优化子项:状态栏动态化(智能体运行时在统计行实时显示运行状态与已用秒数);随总开关生效。 */
   optStatsLive: boolean
   /** 原生功能优化子项:禁用启动自动打开浏览器(等效常驻 --no-open,写补丁层覆盖 web-runtime 行);随总开关生效,下次启动生效。 */
@@ -124,6 +126,8 @@ export const Config: z<ToolsSettings> = z.object({
   optStatsWide: z.boolean().default(true),
   optRailAnim: z.boolean().default(true),
   optStickBottom: z.boolean().default(true),
+  optPasteFile: z.boolean().default(true),
+  pasteFileChars: z.number().step(1).min(500).default(4000),
   optStatsLive: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),
   optThinkEffort: z.boolean().default(true),

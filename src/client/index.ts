@@ -24,6 +24,7 @@ import { PluginsPage } from './plugins-page.ts'
 import { McpPage } from './mcp-page.ts'
 import { SkillsPage } from './skills-page.ts'
 import { installUiOptimize } from './ui-optimize.ts'
+import { installPasteToFile } from './paste-file.ts'
 import { UiOptimizePage } from './ui-optimize-page.ts'
 import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
@@ -112,6 +113,7 @@ export function apply(ctx: Context): void {
     subscribe: lazySubscribe,
   }
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
+  ctx.effect(() => installPasteToFile(store), 'ypuddin-dsh-tools: paste-file')
   const sessionSource: GitSessionSource = {
     get: () => sessionsOf()?.list?.getSnapshot().current,
     subscribe: lazySubscribe,

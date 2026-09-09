@@ -373,6 +373,17 @@ body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='添加�
 body[${ATTR}] button[aria-label='视图选项']::before { background-image: url('${ASSET}/deco-sliders.png'); }
 body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
 body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
+/* 0.1.5 原生右侧栏的展开/收起钮(文案比左栏少个"边"字)与顶替它的工作台角钮:同一颗面板图标,右向就镜像 */
+body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], .yp-wbcorner) svg { display: none; }
+body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], .yp-wbcorner)::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: url('${ASSET}/deco-panel.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  transform: scaleX(-1);
+}
+body[${ATTR}] .yp-wbcorner.is-open::before { filter: drop-shadow(0 0 3px rgba(224, 137, 20, .9)); }
 
 /* ---- 工作区的文件夹 → 金色宝箱,开/合跟随行的展开态(projectRow 即
    treeitem,带 aria-expanded)。⚠️_folder 有两种 DOM 形态:侧栏行是

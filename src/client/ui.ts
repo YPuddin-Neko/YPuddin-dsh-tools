@@ -61,6 +61,10 @@ select.yp-input{cursor:pointer}
 .yp-wbtoggle{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:6px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:18px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;cursor:pointer}
 .yp-wbtoggle:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .yp-wbtoggle svg{flex:none}
+/* 0.1.5+ 顶替原生「展开侧栏」的角钮:尺寸/圆角/悬停照抄原生 ExpandButton,同位同貌 */
+.yp-wbcorner{display:inline-flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.yp-wbcorner:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.yp-wbcorner.is-open{color:var(--dsw-alias-brand-primary, #4176e6)}
 .yp-seat{--yp-r:14px;--yp-glow:65,118,230;position:relative;display:inline-flex;align-items:center;min-width:0}
 .yp-seat-trigger{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:260px;height:28px;padding:0 8px 0 10px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1;cursor:pointer;transition:background .15s}
 .yp-seat-trigger:hover,.yp-seat-trigger.is-open{background:var(--dsw-alias-interactive-bg-hover)}

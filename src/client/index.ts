@@ -32,7 +32,7 @@ import { ArchivedPage, setArchivedSessionsRefresh } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
 import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
-import { WorkbenchToggle } from './workbench-toggle.ts'
+import { WorkbenchCorner, WorkbenchToggle } from './workbench-toggle.ts'
 import { ModelEffortSeat } from './model-seat.ts'
 import type { ModelDirectoriesService, ModelSeatInjected, SessionsForSeat } from './model-seat.ts'
 import { installPet } from './pet.ts'
@@ -108,9 +108,10 @@ export function apply(ctx: Context): void {
   }
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
   ctx.effect(() => installPasteToFile(store), 'ypuddin-dsh-tools: paste-file')
-  const sessionSource: GitSessionSource = {
+  const sessionSource: GitSessionSource & { sidebarRight: () => { isExpanded(): boolean; toggleExpanded(): void } | undefined } = {
     get: () => sessionsOf()?.list?.getSnapshot().current,
     subscribe: lazySubscribe,
+    sidebarRight: () => ctx.get('sidebarRight') as { isExpanded(): boolean; toggleExpanded(): void } | undefined,
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
   // The workbench follows the same current-session handle as the git bar.
@@ -148,8 +149,29 @@ export function apply(ctx: Context): void {
   // namespace the Host serves with the card registered under that key. (rc.5
   // was a `list` slot keyed by id/order — incompatible; do not carry both.)
   slots.inject('settings.plugin.item', () => slots.register({ name: 'settings.plugin.item', key: 'ypuddin-dsh-tools', inject: injectProps }, FeatureCard))
-  // The 工作台 toggle rides the conversation header's top-right utilities row
-  // (beside Session log); the component hides itself while the feature is off.
+  // 工作台入口。0.1.5 起 DSH 有了原生右侧栏,其「展开侧栏」钮挂在 single 槽
+  // conversation.session.header.corner;工作台开启时我们以 priority -100 在同一
+  // 槽注册角钮把它顶掉(点开的是工作台),关闭即注销、原生钮回来——用户要的就是
+  // "启动后直接顶替官方那个,关闭就恢复"。slots.inject 的语义是"槽声明了才跑、
+  // 没声明就静默等",所以 0.1.3 及更早(无此槽)这段永远不执行,不用探测版本。
+  slots.inject('conversation.session.header.corner', () => {
+    let corner: (() => void) | undefined
+    const sync = (): void => {
+      const on = store.getSnapshot().value?.workbenchEnabled === true
+      if (on && corner === undefined) {
+        corner = slots.register({ name: 'conversation.session.header.corner', priority: -100, inject: injectProps }, WorkbenchCorner)
+      } else if (!on && corner !== undefined) {
+        const dispose = corner
+        corner = undefined
+        dispose()
+      }
+    }
+    const unsubscribe = store.subscribe(sync)
+    sync()
+    return () => { unsubscribe(); corner?.() }
+  })
+  // utilities 行里的带字「工作台」钮是 corner 槽出现之前的入口;角钮渲染出来
+  // 它就自己让位(见 WorkbenchToggle),两版宿主各留一个入口。
   slots.inject('conversation.session.header.utilities', () => slots.register({ name: 'conversation.session.header.utilities', id: 'ypuddin-workbench-toggle', inject: injectProps }, WorkbenchToggle))
   // 模型+思考强度座:以 priority -100 顶替原生 conversation.input.model 单占位
   // (升序、最低者渲染;原生为 0 被遮蔽但仍在,注销即回来)。

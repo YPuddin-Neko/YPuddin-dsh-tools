@@ -38,6 +38,12 @@ const WORKBENCH_ROUTE = '/ypuddin/workbench'
 export interface WorkbenchSessionSource {
   get(): string | undefined
   subscribe(callback: () => void): () => void
+  /**
+   * 0.1.5 原生右侧栏的导航控制器(`ctx.sidebarRight`,惰性读:它在插件 apply 之后
+   * 才 provide)。工作台顶替的是它的位置,打开工作台时若它展开着就把它收起,否则
+   * 两层右栏把对话挤成一条竖线。0.1.3 及更早返回 undefined。
+   */
+  sidebarRight?(): { isExpanded(): boolean; toggleExpanded(): void } | undefined
 }
 
 interface WbEntry { name: string; dir: boolean; hidden: boolean; symlink: boolean; broken: boolean; size?: number; mtime?: number }
@@ -2217,6 +2223,11 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     syncReserve()
     try { localStorage.setItem(OPEN_KEY, next ? '1' : '0') } catch { /* storage may be blocked */ }
     if (next) {
+      // 0.1.5 起有原生右侧栏:工作台顶替的是它的位置,同时开着就成了两层右栏——
+      // 打开工作台时走它自己的控制器把它收起。点它的收起钮不可靠(时序上那颗钮
+      // 可能还没渲染),控制器是公开 API 且同步。
+      const rightbar = sessions.sidebarRight?.()
+      if (rightbar?.isExpanded() === true) rightbar.toggleExpanded()
       showPage('files')
       backToTree()
       void loadRoot()

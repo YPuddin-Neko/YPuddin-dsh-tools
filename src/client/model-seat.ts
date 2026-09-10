@@ -55,7 +55,7 @@ const EMPTY_STORE = { getSnapshot: (): DirectoryState => EMPTY_STATE, subscribe:
 /** pi-ai 档位的既知梯度;未知 id 排在已知之后、保持目录给出的顺序。 */
 const LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const LEVEL_LABEL: Record<string, string> = {
-  off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '拉满',
+  off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高',
 }
 /** 已知档位 → 星露谷材料等级(皮肤用)。 */
 const LEVEL_TIER: Record<string, string> = {

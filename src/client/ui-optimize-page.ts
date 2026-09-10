@@ -90,7 +90,7 @@ const SUB_EFFORT_OPTIONS = [
   { value: 'medium', label: '中' },
   { value: 'high', label: '高' },
   { value: 'xhigh', label: '超高' },
-  { value: 'max', label: '拉满' },
+  { value: 'max', label: '最高' },
 ] as const
 
 /** The 原生功能优化 page: per-item switches + image-cap input. */

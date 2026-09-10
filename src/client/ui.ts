@@ -76,7 +76,7 @@ select.yp-input{cursor:pointer}
 .yp-seat-trigger-effort{flex:none;color:var(--dsw-alias-label-tertiary)}
 .yp-seat-trigger-chev{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s}
 .yp-seat-trigger.is-open .yp-seat-trigger-chev{transform:rotate(180deg)}
-.yp-seat-pop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:60;width:320px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-3,#fff);box-shadow:0 10px 30px rgba(0,0,0,.2);user-select:none;overflow:hidden;box-sizing:border-box}
+.yp-seat-pop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:60;width:360px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-3,#fff);box-shadow:0 10px 30px rgba(0,0,0,.2);user-select:none;overflow:hidden;box-sizing:border-box}
 .yp-seat-pane{padding:14px 14px 6px}
 .yp-seat-slide{margin-bottom:4px}
 .yp-seat-slider{position:relative;height:28px;border-radius:999px;isolation:isolate}

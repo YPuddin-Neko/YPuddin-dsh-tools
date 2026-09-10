@@ -85,12 +85,12 @@ function SelectRow(props: {
 const SUB_EFFORT_OPTIONS = [
   { value: '', label: '不干预' },
   { value: 'off', label: '关闭' },
-  { value: 'minimal', label: '极低' },
-  { value: 'low', label: '低' },
-  { value: 'medium', label: '中' },
-  { value: 'high', label: '高' },
-  { value: 'xhigh', label: '超高' },
-  { value: 'max', label: '最高' },
+  { value: 'minimal', label: '超小杯(minimal)' },
+  { value: 'low', label: '小杯(low)' },
+  { value: 'medium', label: '中杯(medium)' },
+  { value: 'high', label: '大杯(high)' },
+  { value: 'xhigh', label: '超大杯(xhigh)' },
+  { value: 'max', label: '超超大杯(max)' },
 ] as const
 
 /** The 原生功能优化 page: per-item switches + image-cap input. */

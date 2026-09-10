@@ -54,8 +54,14 @@ const EMPTY_STORE = { getSnapshot: (): DirectoryState => EMPTY_STATE, subscribe:
 
 /** pi-ai 档位的既知梯度;未知 id 排在已知之后、保持目录给出的顺序。 */
 const LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+/**
+ * 档位文案走星巴克杯型梗(罗永浩:"我要中杯""这是中杯""这是大杯""这是超大杯"——
+ * 菜单上最小的叫"中杯")。用户默认档正是 medium,于是默认=中杯,梗落得严丝合缝。
+ * max 是 Trenta 那档,叫「超超大杯」保住"还能更大"的荒诞递进;off 留「关闭」,
+ * 不喝就是不喝,别为了梗牺牲可读性。hover 提示里附原始档位名兜底。
+ */
 const LEVEL_LABEL: Record<string, string> = {
-  off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '超高', max: '最高',
+  off: '关闭', minimal: '超小杯', low: '小杯', medium: '中杯', high: '大杯', xhigh: '超大杯', max: '超超大杯',
 }
 /** 已知档位 → 星露谷材料等级(皮肤用)。 */
 const LEVEL_TIER: Record<string, string> = {
@@ -564,7 +570,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       className: `yp-seat-trigger${open ? ' is-open' : ''}`,
       'data-tier': stops.length > 1 ? tierOf(restIndex) : undefined,
       disabled,
-      title: !available ? '子代理会话不可选模型' : (resolveError !== undefined && directory === undefined ? `模型目录未就绪:${resolveError}` : '模型与思考强度'),
+      title: !available ? '子代理会话不可选模型' : (resolveError !== undefined && directory === undefined ? `模型目录未就绪:${resolveError}` : (effortLabel !== undefined && shown?.effort !== undefined ? `模型与思考强度(${effortLabel} = ${shown.effort})` : '模型与思考强度')),
       'aria-haspopup': 'true',
       'aria-expanded': open,
       onClick: () => { setOpen(value => !value) },

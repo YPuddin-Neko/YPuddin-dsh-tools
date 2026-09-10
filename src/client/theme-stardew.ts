@@ -252,10 +252,12 @@ body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) {
 body[${ATTR}][data-ds-dark-theme] [class*='_centerCol']:has([class*='_hero']) {
   background-image: linear-gradient(rgba(21, 25, 56, 0.7), rgba(20, 24, 52, 0.8) 65%, rgba(26, 34, 86, 0.52) 97%), url('${ASSET}/panorama.png');
 }
-/* 空态的两层满幅容器(实测子层与孙层都铺满且不透明)让位,深层的
-   composer 卡片等自己的底色不受影响 */
+/* 空态的满幅容器让位(子层/孙层铺满且不透明;0.1.5-rc.2 又多套一层,
+   不透明的会话根 _root 落到曾孙,所以清到第三层),更深处 composer 卡片等
+   自己的底色不受影响 */
 body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > *,
-body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > * > * {
+body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > * > *,
+body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > * > * > * {
   background-color: transparent;
 }
 
@@ -373,9 +375,9 @@ body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='添加�
 body[${ATTR}] button[aria-label='视图选项']::before { background-image: url('${ASSET}/deco-sliders.png'); }
 body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
 body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
-/* 0.1.5 原生右侧栏的展开/收起钮(文案比左栏少个"边"字)与顶替它的工作台角钮:同一颗面板图标,右向就镜像 */
-body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], .yp-wbcorner) svg { display: none; }
-body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], .yp-wbcorner)::before {
+/* 0.1.5 原生右侧栏的展开/收起钮(alpha:「展开/收起侧栏」;rc.2 起「展开/收起右侧边栏」,两套都接)与顶替它的工作台角钮:同一颗面板图标,右向就镜像 */
+body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner) svg { display: none; }
+body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner)::before {
   content: '';
   width: 16px;
   height: 16px;

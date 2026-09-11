@@ -4,9 +4,10 @@
  * 为什么要有它:官方「标准模式」一句话没说就塞给模型 28 个工具(schema ≈ 8.5k
  * tokens)+ 约 2k tokens 的系统提示,合计 ≈ 11k tokens 固定开销。DeepSeek V4 是
  * 128k+ 窗口、又是对着这套脚手架训出来的,无感;一个 32k 窗口的 27B 本地模型上来
- * 就丢 1/3 上下文,还要在 28 个工具里挑对、参数填对,效果自然差一截。这个预设只留
- * 读 / 写 / 编辑 / 检索 / Shell / 待办 / 提问,工具结果裁得更紧、压缩早一点触发,
- * 让小模型把有限的上下文花在任务本身上。
+ * 就丢 1/3 上下文,还要在 28 个工具里挑对、参数填对,效果自然差一截。这个预设留
+ * 读 / 写 / 编辑 / 检索 / Shell / 待办 / 提问 / 计划模式 / 子代理(one-shot),砍掉
+ * 技能目录、目标、后台任务、工作流、ralph、网页、产物;工具结果裁得更紧、压缩早一点
+ * 触发,让小模型把有限的上下文花在任务本身上。
  *
  * 怎么接:DSH 的 `agent-presets` 把 `<DSH_HOME>/.agent-presets/<id>/` 当用户预设根
  * (`agent.cordis.yml` 组装 + `preset.yml` 显示名),发现是不缓存的——文件落地就出现
@@ -32,12 +33,13 @@ import type { ToolsSettings } from './settings.ts'
 export const LITE_PRESET_ID = 'yp-lite'
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v2'
+const MANAGED_MARK = 'yp-managed: v3'
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
-const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的精简组装。只留读 / 写 / 编辑 / 检索 / Shell /
-# 待办 / 提问,不带技能目录、计划模式、目标、后台任务、子代理、工作流、网页、产物。
-# 要加回某个能力,照 DSH 自带的标准预设
+const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的精简组装。留读 / 写 / 编辑 / 检索 / Shell / 待办 /
+# 提问 / 计划模式 / 子代理(派出去等结果的 one-shot 形态,不带 send_message、
+# interrupt_agent、list_agents 三个陪跑工具);不带技能目录、目标、后台任务、工作流
+# (一个描述 2500 字,最重)、ralph、网页、产物。要加回某个能力,照 DSH 自带的标准预设
 # (packages/preset/agent-presets/presets/standard/agent.cordis.yml)抄对应的行即可。
 
 - id: persona
@@ -77,6 +79,62 @@ const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的�
 - id: tool-ask-user
   name: '@deepseek-ai/dsh-tool-ask-user'
 
+# 计划模式:exit_plan_mode 工具 + 进入计划模式时注入的规则(文案照抄标准预设)。
+- id: planning
+  name: cordis:group
+  group: true
+  isolate:
+    planMode: true
+  config:
+    - id: plan-mode
+      name: '@deepseek-ai/dsh-plan-mode'
+      config:
+        section: |
+              You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+              Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+              The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+              Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+              Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+              When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+
+# 子代理:spawn(独立上下文)与 fork(共享上下文)两把,one-shot——派出去、等结果、
+# 回来;不用 continuable,省掉 send_message / interrupt_agent / list_agents 三个工具
+# (≈700 tokens)也省掉小模型管后台代理的心智负担。
+# enableRunInBackground 关掉:one-shot 的后台路径要靠 job_output 领结果,而这里
+# 没带 tool-jobs,开着就是一条死路;关了顺带省掉 run_in_background 这个参数。
+# maxDepth 1:子代理不能再派子代理——本地模型一次只服务一个请求,嵌套只会排队。
+# modelSelectionSettings 开着,子代理模型 / 思考档位跟 DSH 设置与本插件的「子代理
+# 模型」走。
+# toolName 故意不叫 subagent:开了 modelSelectionSettings 的 spawn 工具是按 Agent 惰性
+# 注册的,空会话切预设(agentPresets/select)时新旧两个预设的监听器按首次挂载顺序跑,
+# 若新预设先跑,它注册 subagent 时旧预设的同名工具还没摘 → 重名抛错 → 这个会话里
+# spawn 工具消失(官方 cordis→standard 也复现,DSH 上游 bug,源码里
+# TODO(subagent-dup-toolname) 认了)。换个名字两个方向都不碰撞;UI 按 subagent_ 前缀
+# 识别子代理调用,卡片渲染不受影响。
+- id: tool-subagent
+  name: '@deepseek-ai/dsh-tool-subagent'
+  config:
+    provider: spawn
+    toolName: subagent_spawn
+    modelSelectionSettings: true
+    backgroundMode: one-shot
+    enableRunInBackground: false
+    maxDepth: 1
+
+- id: tool-subagent-fork
+  name: '@deepseek-ai/dsh-tool-subagent'
+  config:
+    provider: fork
+    toolName: subagent_fork
+    backgroundMode: one-shot
+    enableRunInBackground: false
+    maxDepth: 1
+
 # 压缩与工具结果裁剪:窄窗口下早一点压(0.8→0.7,给输出留头寸)、留多一点近期
 # 对话(0.16→0.2),工具输出超 4KB 就只保留头 2KB + 尾 512B(标准预设是 8K/4K/1K)。
 - id: compaction
@@ -102,7 +160,7 @@ const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的�
 `
 
 const METADATA = `${HEADER}name: 轻量模式
-description: 面向第三方 / 本地模型:只留读写、编辑、检索、Shell、待办、提问,提示更短、工具结果裁得更紧,省上下文。
+description: 面向第三方 / 本地模型:读写、编辑、检索、Shell、待办、提问、计划、子代理;不带技能、目标、工作流、网页,提示更短、工具结果裁得更紧。
 order: 2
 `
 

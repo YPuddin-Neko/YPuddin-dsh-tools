@@ -99,7 +99,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 官方「标准模式」一句话没说就给模型 **28 个工具(schema ≈ 8.5k tokens)+ 约 2k tokens 系统提示 ≈ 11k tokens** 固定开销。DeepSeek V4 是 128k+ 窗口、又是对着这套脚手架训的,无感;32k 窗口的本地模型上来就丢 1/3,还得在 28 个工具里挑对——这是"第三方模型在标准模式下效果差一截"的主要机械原因(另两个:pi-ai 路线不声明 `reasoningEfforts` 就整轮不思考、`developer` 角色发系统提示看网关脸色)。
 
-插件把一个精简预设写进 `<DSH_HOME>/.agent-presets/yp-lite/`(DSH 的用户预设根,发现不缓存,落地即出现在首页模式下拉):只留 **读 / 写 / 编辑 / glob / grep / bash / 待办 / 提问**,系统提示更短,工具结果超 4KB 只留头 2KB + 尾 512B,压缩 0.7 提前触发、近期对话多留到 0.2。实测固定开销 **≈ 4.6k tokens(省 57%)**。本插件宿主侧注册的 `browser` / `read_image` 任何预设都带,不在预设控制范围内。
+插件把一个精简预设写进 `<DSH_HOME>/.agent-presets/yp-lite/`(DSH 的用户预设根,发现不缓存,落地即出现在首页模式下拉):留 **读 / 写 / 编辑 / glob / grep / bash / 待办 / 提问 / 计划模式 / 子代理**(spawn + fork 两把,one-shot 形态——派出去等结果,不带 `send_message` / `interrupt_agent` / `list_agents`;`run_in_background` 关掉,因为没带 `tool-jobs` 领不了结果;`maxDepth: 1` 子代理不能再派子代理,本地模型一次只服务一个请求,嵌套只会排队),砍掉技能目录、目标、后台任务、工作流(一个描述 2500 字,最重)、ralph、网页、产物。系统提示更短,工具结果超 4KB 只留头 2KB + 尾 512B,压缩 0.7 提前触发、近期对话多留到 0.2。实测固定开销 **≈ 5.3k tokens(省 51%;0.80.0 不带计划与子代理时是 4.6k)**。本插件宿主侧注册的 `browser` / `read_image` 任何预设都带,不在预设控制范围内。
 
 文件头一行 `yp-managed: vN` 是所有权标记:插件只覆盖仍带标记的文件,想手改就删掉那行;关闭功能只删仍归插件的文件。⚠️预设 yml 里凡标准预设写了 config 的行字段集要照抄——插件 Config 有必填无默认的字段(`tool-todo.allowParallelInProgress`),省掉会在切换时报 `missing required value`。只有**空会话**能切预设。
 

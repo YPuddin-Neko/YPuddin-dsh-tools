@@ -24,6 +24,7 @@ import type { SettingsPathOp, SettingsScope } from '@deepseek-ai/dsh-settings'
 import { settingsNamespace } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
 import { patchPath, readPatch } from './manage-shared.ts'
+import { applyFetchTimeout, MAX_TIMER_DELAY_MS } from './fetch-timeout.ts'
 
 /** Base row id of the auto directory-picker chooser (dsh-web-app bundle). */
 const AUTO_ID = 'directory-picker'
@@ -219,18 +220,28 @@ const NS_DEEPSEEK = settingsNamespace('llm-deepseek')
 const NS_PIAI = settingsNamespace('llm-pi-ai')
 
 /** llm-pi-ai 命名空间的解析后形状(只关心我们要碰的字段)。 */
-interface PiAiSection { providers?: Record<string, { streamIdleTimeoutMs?: number }> }
+interface PiAiSection { providers?: Record<string, { streamIdleTimeoutMs?: number; timeoutMs?: number }> }
+
+/** 秒 → 毫秒,钉在 setTimeout 上限内(超过会被 Node 当 1ms,超时反而立刻触发)。 */
+function timeoutMsOf(seconds: number): number | undefined {
+  return seconds > 0 ? Math.min(Math.floor(seconds * 1000), MAX_TIMER_DELAY_MS) : undefined
+}
 
 /**
- * 把全局模型流空闲超时写进两个 LLM 适配器的 settings:llm-deepseek 是顶层
- * 字段,llm-pi-ai 是每个 provider 一份。0 = 撤销(unset 回各自默认 300s)。
- * 走 settings.mutate 路径编辑——受适配器 schema 校验、installSettingsSection
- * 热应用,请求级即时生效,不碰用户 section 里其他任何字段。
+ * 把「模型超时」同时打穿三层(见 fetch-timeout.ts 头注释的分层说明),0 = 全部撤销:
+ *   1. 两个 LLM 适配器的流空闲看门狗 `streamIdleTimeoutMs`(llm-deepseek 顶层字段,
+ *      llm-pi-ai 每个 provider 一份);
+ *   2. llm-pi-ai 每个 provider 的 `timeoutMs`——OpenAI SDK 的请求超时,默认 600s,只盖
+ *      "发出请求到收到响应头";llm-deepseek 自带 fetch + SSE,没有这一层;
+ *   3. Node fetch(undici)的响应头 / 正文超时,默认各 300s——本地模型预填超过 300s 时
+ *      实际掐断请求的就是它,前两层放多宽都没用。
+ * 前两层走 settings.mutate 路径编辑——受适配器 schema 校验、installSettingsSection
+ * 热应用,请求级即时生效,不碰用户 section 里其他任何字段;unset 回各自默认。
  * @param ctx - 插件上下文(settings 服务)。
  * @param seconds - 超时秒数;0 表示不干预。
  */
 async function applyLlmIdleTimeout(ctx: Context, seconds: number): Promise<void> {
-  const ms = seconds > 0 ? seconds * 1000 : undefined
+  const ms = timeoutMsOf(seconds)
   if (ctx.settings.get(NS_DEEPSEEK) !== undefined) {
     await ctx.settings.mutate(NS_DEEPSEEK, [
       ms === undefined
@@ -241,18 +252,29 @@ async function applyLlmIdleTimeout(ctx: Context, seconds: number): Promise<void>
   const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
   const keys = Object.keys(pi?.providers ?? {})
   if (keys.length > 0) {
-    const ops: SettingsPathOp[] = keys.map((key) => ms === undefined
-      ? { op: 'unset', path: ['providers', key, 'streamIdleTimeoutMs'] }
-      : { op: 'set', path: ['providers', key, 'streamIdleTimeoutMs'], value: ms })
+    const ops = keys.flatMap((key): SettingsPathOp[] => ms === undefined
+      ? [
+          { op: 'unset', path: ['providers', key, 'streamIdleTimeoutMs'] },
+          { op: 'unset', path: ['providers', key, 'timeoutMs'] },
+        ]
+      : [
+          { op: 'set', path: ['providers', key, 'streamIdleTimeoutMs'], value: ms },
+          { op: 'set', path: ['providers', key, 'timeoutMs'], value: ms },
+        ])
     await ctx.settings.mutate(NS_PIAI, ops)
+  }
+  const fetchLayer = await applyFetchTimeout(ms)
+  if (fetchLayer === 'unavailable') {
+    console.warn('[ypuddin-dsh-tools] 模型超时:拿不到 Node fetch 的全局 dispatcher,响应头 / 正文超时仍是 undici 默认 300s')
   }
 }
 
 /** 覆盖生效中且某 provider 还没盖到章(新添加的),需要补写。 */
 function piAiNeedsStamp(ctx: Context, seconds: number): boolean {
-  if (seconds <= 0) return false
+  const ms = timeoutMsOf(seconds)
+  if (ms === undefined) return false
   const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
-  return Object.values(pi?.providers ?? {}).some((p) => p.streamIdleTimeoutMs !== seconds * 1000)
+  return Object.values(pi?.providers ?? {}).some((p) => p.streamIdleTimeoutMs !== ms || p.timeoutMs !== ms)
 }
 
 export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {

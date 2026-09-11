@@ -222,7 +222,7 @@ export function UiOptimizePage(props: Props) {
         h('p', { className: 'yp-hint' },
           'DSH 默认单张 20MB 且入库压缩;填 MB 值解锁并保留原图,填 0 恢复默认(≤200MB)。')),
       h('label', { className: 'yp-field' },
-        h('span', { className: 'yp-label' }, '模型流空闲超时(秒)'),
+        h('span', { className: 'yp-label' }, '模型超时(秒)'),
         h('input', {
           className: 'yp-input', type: 'number', min: 0, max: 86400, step: 1,
           style: { maxWidth: '160px' }, value: timeoutDraft, disabled: !writable,
@@ -230,7 +230,7 @@ export function UiOptimizePage(props: Props) {
           onChange: (event: { currentTarget: { value: string } }) => { setTimeoutDirty(true); setTimeoutDraft(event.currentTarget.value) },
         }),
         h('p', { className: 'yp-hint' },
-          '多久没有新输出才判超时重试;本地慢模型调大。0 恢复 DSH 默认 300 秒;官方与全部自定义提供方统一生效,保存即生效。')),
+          '等首个 token 和等后续输出最多多久才判超时重试;本地慢模型调大。同时放宽 DSH 空闲看门狗、SDK 请求超时和 Node fetch 的响应头超时(默认 300 秒,预填长上下文时最先掐断的就是它)。0 恢复各自默认;官方与全部自定义提供方统一生效,保存即生效。')),
       h(SelectRow, {
         store: props.store,
         label: '子代理模型',

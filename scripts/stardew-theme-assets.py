@@ -42,6 +42,12 @@ CROPS = [
     ("cursor-pointer.png", "LooseSprites/Cursors..png", (32, 0, 16, 16), 2),
     # 点缀图标:金星(junimo 表底排)
     ("deco-star.png", "Characters/Junimo..png", (0, 112, 16, 16), 4),
+    # 轮次状态条的活动图标(对话底部"深度求索中"那条,按当前活动换图):
+    # 锤子=改代码(tools 表挥动帧,16px 下最清楚的一把)、信封=查网页、
+    # 任务感叹号=等你回复(NPC 头顶那个黄色 "!",5×14)
+    ("deco-hammer.png", "TileSheets/tools..png", (80, 32, 16, 16), 4),
+    ("deco-mail.png", "LooseSprites/Cursors..png", (190, 423, 16, 14), 4),
+    ("deco-excl.png", "LooseSprites/Cursors..png", (403, 496, 5, 14), 4),
     # 羊皮纸内芯(去掉撕边,做整框平铺纹理)
     ("parchment-tile.png", "LooseSprites/letterBG..png", (24, 24, 272, 128), 4),
 ]

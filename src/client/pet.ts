@@ -7,10 +7,12 @@
  *
  * State sources (all plain getSnapshot/subscribe stores, no React):
  *  - `sessions.list` — which session is current;
- *  - `sessions.binding(current).session` — the ConversationSnapshot face:
- *    `running`, `partial.blocks` (thinking vs answering), `runningCalls`
- *    (tool name → action bucket), `pending` (approval/question waits),
- *    `queue`, `lastAgentError`;
+ *  - `sessions.binding(current).session` — the session face: `running`,
+ *    `lastAgentError`;
+ *  - `ActivityFeed`(activity.ts)— thinking vs answering、tool name → action
+ *    bucket、approval/question waits。0.1.5 把这些从会话快照挪进了 chat 视图的
+ *    legacy 投影和 uiSession.pendingInteractions,推导集中在那一个模块里,主题的
+ *    轮次状态条也用同一份;
  *  - `session.projections.faceOf('contextPressure')` — context percent;
  *  - `connection.hostDescription` — undefined ⟺ host disconnected.
  *
@@ -18,17 +20,11 @@
  */
 
 import type { RemoteAccessStore } from './store.ts'
+import { ActivityFeed, type ActivitySources, type Obs } from './activity.ts'
 
-/** Minimal observable store face (matches DSH's ObservableSnapshot). */
-interface Obs<T> { getSnapshot(): T; subscribe(callback: () => void): () => void }
-
-/** The ConversationSnapshot fields the pet reads (structural, host-version tolerant). */
+/** The session-face fields the pet reads itself (structural, host-version tolerant). */
 interface SnapLike {
   running?: boolean
-  partial?: { blocks?: { kind?: string }[] } | null
-  runningCalls?: { name?: string }[]
-  pending?: { kind?: string }[]
-  queue?: { placement?: string }[]
   lastAgentError?: string | null
 }
 
@@ -38,9 +34,8 @@ interface SessionFaceLike extends Obs<SnapLike> {
 }
 
 /** What the pet needs from the client services (all optional — absent = feature degrades). */
-export interface PetSources {
-  sessions?: {
-    list?: Obs<{ current?: string }>
+export interface PetSources extends ActivitySources {
+  sessions?: ActivitySources['sessions'] & {
     binding?(id: string): { session?: SessionFaceLike } | undefined
   }
   connection?: { hostDescription?: Obs<unknown> }
@@ -93,16 +88,6 @@ const LABELS: Record<PetState, string> = {
 /** Working states animate with a bob. */
 const WORKING = new Set<PetState>(['thinking', 'answering', 'tool-read', 'tool-edit', 'tool-run', 'tool-web', 'tool-agent', 'tool'])
 
-/** Map a model-facing tool name onto an action bucket. */
-function toolBucket(name: string): PetState {
-  if (/^(read|read_image|grep|glob)$/.test(name)) return 'tool-read'
-  if (/^(edit|write|str_replace_editor)$/.test(name)) return 'tool-edit'
-  if (/^(bash|pwsh)$/.test(name)) return 'tool-run'
-  if (/^web_/.test(name)) return 'tool-web'
-  if (/agent|send_message/.test(name)) return 'tool-agent'
-  return 'tool'
-}
-
 /** Asset route (host serves `<profile>/pet-assets/<name>`; 404s fall back to emoji). */
 const ASSET_ROUTE = '/ypuddin/pet-asset?name='
 /** Manifest endpoint: VPet-style scan of state folders → frame lists. */
@@ -140,8 +125,6 @@ const SLEEP_AFTER_MS = 5 * 60_000
 /** Celebrate this long after a run finishes. */
 const HAPPY_MS = 2_500
 
-/** Hold the last tool pose across brief gaps between calls (no desk↔thinking thrash). */
-const TOOL_HOLD_MS = 1_500
 /** Show the error face this long after a new agent error. */
 const ERROR_MS = 8_000
 /** Context percent that flips the idle face to "full". */
@@ -246,9 +229,8 @@ class PetWidget {
   /** One-shot reaction (摸头) overriding the desired state until its cycle ends. */
   private transientSeq: string | undefined
   private seqAspect = 0.625
-  /** Last tool bucket seen while running, held across brief inter-call gaps. */
-  private lastBucket: PetState | undefined
-  private lastBucketAt = 0
+  /** Shared "what is the model doing" feed (tool bucket / thinking / answering / waits). */
+  private readonly feed: ActivityFeed
   /** Per-folder loop position, so re-entering a state resumes instead of resetting. */
   private readonly loopPos = new Map<string, number>()
 
@@ -263,6 +245,8 @@ class PetWidget {
     this.installDrag()
     const list = sources.sessions?.list
     if (list !== undefined) this.unsubs.push(list.subscribe(() => { this.update() }))
+    this.feed = new ActivityFeed(sources)
+    this.unsubs.push(this.feed.subscribe(() => { this.update() }))
     const host = sources.connection?.hostDescription
     if (host !== undefined) this.unsubs.push(host.subscribe(() => { this.update() }))
     // Periodic tick drives the sleep/happy/error timers even without events.
@@ -648,24 +632,10 @@ class PetWidget {
     // Grace period after mount: hostDescription is also undefined before the
     // first connect, which is not a faint.
     if (host !== undefined && host.getSnapshot() === undefined && now - this.bornAt > 5_000) return 'faint'
-    if ((snap?.pending?.length ?? 0) > 0) { this.lastActivity = now; return 'waiting' }
+    const activity = this.feed.getSnapshot()
+    if (activity.waiting) { this.lastActivity = now; return 'waiting' }
     if (this.errorUntil > now) return 'error'
-    if (running) {
-      const calls = snap?.runningCalls ?? []
-      const last = calls[calls.length - 1]
-      if (last?.name !== undefined) {
-        const bucket = toolBucket(last.name)
-        this.lastBucket = bucket
-        this.lastBucketAt = now
-        return bucket
-      }
-      // Brief gaps between calls would flip her desk↔thinking on every tool
-      // invocation; hold the last tool pose through the gap instead.
-      if (this.lastBucket !== undefined && now - this.lastBucketAt < TOOL_HOLD_MS) return this.lastBucket
-      const blocks = snap?.partial?.blocks ?? []
-      const kind = blocks[blocks.length - 1]?.kind
-      return kind === 'text' ? 'answering' : 'thinking'
-    }
+    if (running) return activity.activity ?? 'thinking'
     if (this.happyUntil > now) return 'happy'
     if (this.ctxPercent !== undefined && this.ctxPercent >= FULL_AT) return 'full'
     if (now - this.lastActivity > SLEEP_AFTER_MS) return 'sleeping'

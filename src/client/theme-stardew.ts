@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 25
+const ASSET_VERSION = 26
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -705,6 +705,81 @@ body[${ATTR}] .yp-seat[data-narrow] .yp-seat-trigger-model {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---- 轮次状态条(0.1.5 的「深度求索中...」):官方是一行蓝色流光字,整轮常驻、
+   只知道"在跑"。这里换成迷你木框小条 + 像素图标,图标和文案跟当前活动走
+   (turn-status.ts 从 ActivityFeed 读到活动后在元素上打 data-yp-activity /
+   data-yp-label;拿不到活动时不打标记,官方原文原样保留)。文案靠 ::after 的
+   attr() 出,官方那个文本节点用 font-size:0 收起——时钟 span 单独把字号还回来。
+   flex 的 order 把图标 / 文案 / 时钟排成固定顺序,不受 DOM 里文本节点位置影响 ---- */
+body[${ATTR}] [class*='_turnStatus'][role='status'] {
+  height: auto;
+  min-height: 26px;
+  padding: 1px 10px 1px 6px;
+  gap: 6px;
+  border: 6px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 6px stretch;
+  border-radius: 0;
+  background: none;
+  color: #5B2B2A;
+  -webkit-text-fill-color: #5B2B2A;
+  animation: none;
+}
+body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'] {
+  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  background: var(--dsw-alias-layer-3, #2B211C);
+  color: #F3E2B6;
+  -webkit-text-fill-color: #F3E2B6;
+}
+body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label] { font-size: 0; }
+body[${ATTR}] [class*='_turnStatus'][role='status']::before {
+  content: '';
+  order: 0;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: url('${ASSET}/deco-star.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  animation: yp-turn-icon-bob 1.2s steps(2, end) infinite;
+}
+body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after {
+  content: attr(data-yp-label);
+  order: 1;
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+body[${ATTR}] [class*='_turnStatus'][role='status'] > [class*='_turnStatusClock'] {
+  order: 2;
+  margin-left: 2px;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  color: #8A5A3C;
+  -webkit-text-fill-color: #8A5A3C;
+}
+body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'] > [class*='_turnStatusClock'] {
+  color: #C9A66B;
+  -webkit-text-fill-color: #C9A66B;
+}
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-run']::before {
+  background-image: url('${ASSET}/deco-gear.png');
+  animation: yp-turn-icon-spin 1.6s steps(8, end) infinite;
+}
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='waiting']::before {
+  background-image: url('${ASSET}/deco-excl.png');
+  animation: yp-turn-icon-bob 0.6s steps(2, end) infinite;
+}
+@keyframes yp-turn-icon-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes yp-turn-icon-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  body[${ATTR}] [class*='_turnStatus'][role='status']::before { animation: none; }
 }
 
 /* ---- 点睛 ---- */

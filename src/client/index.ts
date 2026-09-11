@@ -37,6 +37,7 @@ import { ModelEffortSeat } from './model-seat.ts'
 import type { ModelDirectoriesService, ModelSeatInjected, SessionsForSeat } from './model-seat.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
+import { installTurnStatusSkin } from './turn-status.ts'
 import { PetPage } from './pet-page.ts'
 import { MemoryPage } from './memory-page.ts'
 import { installThemes } from './themes.ts'
@@ -134,11 +135,19 @@ export function apply(ctx: Context): void {
   // The pet reads the same sessions service (plus the connection handle) with
   // its own structural face — richer fields, all optional. Getters keep the
   // reads lazy (the pet's own tick loop re-reads them every beat).
+  // 0.1.5 起思考/出字、工具调用、审批等待不在会话快照上,分别来自 uiConversation
+  // 的 chat 视图与 uiSession.pendingInteractions(activity.ts 两处都读,旧宿主拿不到
+  // 这两个服务就退回快照字段)。
   const petSources: PetSources = {
     get sessions() { return sessionsOf() as PetSources['sessions'] },
     get connection() { return ctx.get('connection') as PetSources['connection'] },
+    get conversation() { return ctx.get('uiConversation') as PetSources['conversation'] },
+    get pendingInteractions() {
+      return (ctx.get('uiSession') as { pendingInteractions?: PetSources['pendingInteractions'] } | undefined)?.pendingInteractions
+    },
   }
   ctx.effect(() => installPet(store, petSources), 'ypuddin-dsh-tools: pet')
+  ctx.effect(() => installTurnStatusSkin(store, petSources), 'ypuddin-dsh-tools: turn-status')
   // The theme manager mounts whichever registered pack themeActive names.
   // The packs' token layers ride DSH's own theme service, read lazily so a
   // composition without it still gets the stylesheet half.

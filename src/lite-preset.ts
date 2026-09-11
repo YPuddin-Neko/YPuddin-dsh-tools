@@ -4,10 +4,15 @@
  * 为什么要有它:官方「标准模式」一句话没说就塞给模型 28 个工具(schema ≈ 8.5k
  * tokens)+ 约 2k tokens 的系统提示,合计 ≈ 11k tokens 固定开销。DeepSeek V4 是
  * 128k+ 窗口、又是对着这套脚手架训出来的,无感;一个 32k 窗口的 27B 本地模型上来
- * 就丢 1/3 上下文,还要在 28 个工具里挑对、参数填对,效果自然差一截。这个预设留
- * 读 / 写 / 编辑 / 检索 / Shell / 待办 / 提问 / 计划模式 / 子代理(one-shot),砍掉
- * 技能目录、目标、后台任务、工作流、ralph、网页、产物;工具结果裁得更紧、压缩早一点
- * 触发,让小模型把有限的上下文花在任务本身上。
+ * 就丢 1/3 上下文,还要在 28 个工具里挑对、参数填对,效果自然差一截。这个预设保留
+ * 干活必需的能力(读 / 写 / 编辑 / 检索 / Shell / 待办 / 提问 / 技能 / 目标 / 网页 /
+ * 计划模式 / 子代理 / 工作流),砍掉后台代理管理三件套(list_agents / send_message /
+ * interrupt_agent ≈ 840 tokens)、后台任务 jobs 三件(≈ 460)、ralph、产物,系统提示
+ * 更短、工具结果裁得更紧、压缩早一点触发。实测固定开销从标准的 ≈ 10.8k 降到 ≈ 8.3k
+ * (省 23%;技能目录 / 目标 / 工作流各自还往系统提示加段落,所以比只算工具 schema 多
+ * 一截)。各工具 schema 的实测开销(chars/3.6):workflow 1143、bash 922、subagent 两把
+ * 各 ≈ 430、目标三件 ≈ 660、技能 122、网页两件 ≈ 210——技能和网页几乎免费,最贵的是
+ * 工作流。
  *
  * 怎么接:DSH 的 `agent-presets` 把 `<DSH_HOME>/.agent-presets/<id>/` 当用户预设根
  * (`agent.cordis.yml` 组装 + `preset.yml` 显示名),发现是不缓存的——文件落地就出现
@@ -15,8 +20,8 @@
  * `yp-managed` 标记是所有权凭证:用户删掉那行就是接管为手写,插件从此不再覆盖;
  * 关闭功能时也只删仍带标记的文件。
  *
- * 预设里不用 `!!js`(pwsh 行直接不写,这是 macOS 部署),也不放需要 isolate 的
- * service 行——compaction 那组照抄标准预设的 isolate 声明。**凡标准预设写了 config
+ * 预设里不用 `!!js`(pwsh 行直接不写,这是 macOS 部署);需要 isolate 的组
+ * (compaction / planning / delegation)照抄标准预设的 isolate 声明。**凡标准预设写了 config
  * 的行,字段集照抄**:插件 Config 里有必填无默认的字段(tool-todo 的
  * allowParallelInProgress 就是),省掉会在切换时报 "missing required value"。
  *
@@ -36,11 +41,12 @@ export const LITE_PRESET_ID = 'yp-lite'
 const MANAGED_MARK = 'yp-managed: v3'
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
-const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的精简组装。留读 / 写 / 编辑 / 检索 / Shell / 待办 /
-# 提问 / 计划模式 / 子代理(派出去等结果的 one-shot 形态,不带 send_message、
-# interrupt_agent、list_agents 三个陪跑工具);不带技能目录、目标、后台任务、工作流
-# (一个描述 2500 字,最重)、ralph、网页、产物。要加回某个能力,照 DSH 自带的标准预设
-# (packages/preset/agent-presets/presets/standard/agent.cordis.yml)抄对应的行即可。
+const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的精简组装。保留读 / 写 / 编辑 / 检索 / Shell / 待办 /
+# 提问 / 技能 / 目标 / 网页 / 计划模式 / 子代理(派出去等结果的 one-shot 形态)/ 工作流;
+# 不带后台代理管理三件套(list_agents、send_message、interrupt_agent)、后台任务 jobs、
+# ralph、产物。要增删某个能力,照 DSH 自带的标准预设
+# (packages/preset/agent-presets/presets/standard/agent.cordis.yml)抄对应的行即可;
+# 给窄窗口的本地模型再瘦身的话,最值得先删的是 delegation 组(workflow 一个工具 ≈ 1.1k)。
 
 - id: persona
   name: '@deepseek-ai/dsh-persona'
@@ -78,6 +84,28 @@ const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的�
 
 - id: tool-ask-user
   name: '@deepseek-ai/dsh-tool-ask-user'
+
+# 技能:注册表在宿主、按 scope 分层;这两行把本预设接进去——skill-filesystem 发现本地
+# 技能根(用户装的技能就在这儿),tool-skill 给模型目录 + 加载器。
+- id: skill-filesystem
+  name: '@deepseek-ai/dsh-skill-filesystem'
+
+- id: tool-skill
+  name: '@deepseek-ai/dsh-tool-skill'
+
+# 目标:服务和会话驱动在宿主;这里只注册 /goal 命令和 create/update/get_goal 三个工具。
+- id: command-goal
+  name: '@deepseek-ai/dsh-command-goal'
+
+- id: tool-goal
+  name: '@deepseek-ai/dsh-tool-goal'
+
+# 网页:web_search + web_fetch(config 照抄标准预设)。
+- id: tool-web
+  name: '@deepseek-ai/dsh-tool-web'
+  config:
+    fetch: true
+    searchTimeoutMs: 60000
 
 # 计划模式:exit_plan_mode 工具 + 进入计划模式时注入的规则(文案照抄标准预设)。
 - id: planning
@@ -135,6 +163,24 @@ const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的�
     enableRunInBackground: false
     maxDepth: 1
 
+# 工作流:workflow 工具 + 它的引擎。引擎(workflowEngine)只有 agent 内部读,照标准预设
+# 放进一个 isolate 的组;引擎派子代理走 ctx.subagents 的 spawn 通道,不依赖上面的
+# subagent_spawn 工具,也不需要 subagent-control 三件套。这是全场最贵的单个工具
+# (schema ≈ 1.1k tokens),窄窗口的本地模型嫌重就整组删掉。
+- id: delegation
+  name: cordis:group
+  group: true
+  isolate:
+    workflowEngine: true
+  config:
+    - id: workflow-worker-thread
+      name: '@deepseek-ai/dsh-workflow-worker-thread'
+      config:
+        provider: spawn
+
+    - id: tool-workflow
+      name: '@deepseek-ai/dsh-tool-workflow'
+
 # 压缩与工具结果裁剪:窄窗口下早一点压(0.8→0.7,给输出留头寸)、留多一点近期
 # 对话(0.16→0.2),工具输出超 4KB 就只保留头 2KB + 尾 512B(标准预设是 8K/4K/1K)。
 - id: compaction
@@ -160,7 +206,7 @@ const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的�
 `
 
 const METADATA = `${HEADER}name: 轻量模式
-description: 面向第三方 / 本地模型:读写、编辑、检索、Shell、待办、提问、计划、子代理;不带技能、目标、工作流、网页,提示更短、工具结果裁得更紧。
+description: 面向第三方 / 本地模型:标准模式的干活能力(文件、Shell、检索、技能、目标、网页、计划、子代理、工作流)都在,去掉后台代理管理与后台任务,提示更短、工具结果裁得更紧,固定开销省两成多。
 order: 2
 `
 

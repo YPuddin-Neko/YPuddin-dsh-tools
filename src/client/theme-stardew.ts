@@ -739,10 +739,14 @@ body[${ATTR}] [class*='_turnStatus'][role='status']::before {
   width: 20px;
   height: 20px;
   flex: none;
-  background: url('${ASSET}/deco-star.png') center / contain no-repeat;
+  /* 思考 = 品质金星(和思考强度滑块的星是同一套语言)。⚠️别用 deco-star.png:那是
+     祝尼魔表那颗四角旋转星的第 0 帧,红黄条纹的 X 形,缩到 20px 就是一团疙瘩。 */
+  background: url('${ASSET}/star-gold.png') center / contain no-repeat;
   image-rendering: pixelated;
-  animation: yp-turn-icon-bob 1.2s steps(2, end) infinite;
+  animation: yp-turn-star-twinkle 1s steps(2, end) infinite;
 }
+/* 流光文字:照官方的 background-clip: text 打法,但高光带是硬边的(游戏 UI 的高光
+   都是硬边像素),从右往左扫;亮色木底扫金光,暗色奶油字扫白光。 */
 body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after {
   content: attr(data-yp-label);
   order: 1;
@@ -750,6 +754,23 @@ body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after {
   line-height: 20px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  background: linear-gradient(90deg,
+    #5B2B2A 0%, #5B2B2A 42%,
+    #E08914 42%, #FFC96E 47%, #FFF1C4 50%, #FFC96E 53%, #E08914 58%,
+    #5B2B2A 58%, #5B2B2A 100%);
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: yp-turn-shimmer 1.8s linear infinite;
+}
+body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'][data-yp-label]::after {
+  background-image: linear-gradient(90deg,
+    #F3E2B6 0%, #F3E2B6 42%,
+    #FFD27A 42%, #FFF1C4 47%, #FFFFFF 50%, #FFF1C4 53%, #FFD27A 58%,
+    #F3E2B6 58%, #F3E2B6 100%);
 }
 body[${ATTR}] [class*='_turnStatus'][role='status'] > [class*='_turnStatusClock'] {
   order: 2;
@@ -762,6 +783,8 @@ body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'] > [class
   color: #C9A66B;
   -webkit-text-fill-color: #C9A66B;
 }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
+body[${ATTR}] [class*='_turnStatus'][data-yp-activity='thinking']::before { animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
 body[${ATTR}] [class*='_turnStatus'][data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
 body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
 body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
@@ -778,8 +801,11 @@ body[${ATTR}] [class*='_turnStatus'][data-yp-activity='waiting']::before {
 }
 @keyframes yp-turn-icon-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @keyframes yp-turn-icon-spin { to { transform: rotate(360deg); } }
+@keyframes yp-turn-star-twinkle { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.15); filter: brightness(1.3); } }
+@keyframes yp-turn-shimmer { to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
   body[${ATTR}] [class*='_turnStatus'][role='status']::before { animation: none; }
+  body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after { animation: none; background-position: 0 0; background-size: 100% 100%; }
 }
 
 /* ---- 点睛 ---- */

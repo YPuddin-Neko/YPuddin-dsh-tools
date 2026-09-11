@@ -27,6 +27,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optPasteFile: boolean
   /** 转附件的字数阈值(下限 500,默认 4000)。 */
   pasteFileChars: number
+  /** 「轻量模式」Agent 预设(面向第三方 / 本地模型的精简组装),写进 <DSH_HOME>/.agent-presets/yp-lite;默认开。 */
+  litePresetEnabled: boolean
   /** 原生功能优化子项:禁用启动自动打开浏览器(等效常驻 --no-open,写补丁层覆盖 web-runtime 行);随总开关生效,下次启动生效。 */
   optNoAutoOpen: boolean
   /** 原生功能优化子项:模型与思考强度座(以 priority -100 顶替原生 conversation.input.model:触发钮"模型 · 档位",弹层滑轨调档+模型列表;会话模型 id 已不在目录且 provider 仅剩一模型时调档顺带自愈切正;关闭即注销,原生座回来);随总开关生效。 */
@@ -126,6 +128,7 @@ export const Config: z<ToolsSettings> = z.object({
   optStickBottom: z.boolean().default(true),
   optPasteFile: z.boolean().default(true),
   pasteFileChars: z.number().step(1).min(500).default(4000),
+  litePresetEnabled: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),
   optThinkEffort: z.boolean().default(true),
   imageMaxMb: z.natural().min(0).max(200).default(0),

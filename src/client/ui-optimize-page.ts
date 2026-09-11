@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe'
+  field: 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe' | 'litePresetEnabled'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -166,6 +166,13 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optThinkEffort', label: '思考强度滑块',
         hint: '顶替输入栏原生模型座:一个入口,上面滑块调思考强度、下面选模型;关闭恢复原生模型座。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'litePresetEnabled', label: '轻量模式预设',
+        hint: '给模式下拉加一个「轻量模式」:只留读写、编辑、检索、Shell、待办、提问,提示更短、工具结果裁得更紧。'
+          + '标准模式一句话没说就占约 11k tokens,32k 窗口的本地模型上来就丢 1/3;这个预设是给它们的。'
+          + '文件在 <DSH_HOME>/.agent-presets/yp-lite,删掉文件头那行标记就归你手改。',
         onError: setErr,
       }),
       h(SwitchRow, {

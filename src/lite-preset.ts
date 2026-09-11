@@ -1,0 +1,195 @@
+/**
+ * 「轻量模式」Agent 预设——面向第三方 / 本地模型的精简组装。
+ *
+ * 为什么要有它:官方「标准模式」一句话没说就塞给模型 28 个工具(schema ≈ 8.5k
+ * tokens)+ 约 2k tokens 的系统提示,合计 ≈ 11k tokens 固定开销。DeepSeek V4 是
+ * 128k+ 窗口、又是对着这套脚手架训出来的,无感;一个 32k 窗口的 27B 本地模型上来
+ * 就丢 1/3 上下文,还要在 28 个工具里挑对、参数填对,效果自然差一截。这个预设只留
+ * 读 / 写 / 编辑 / 检索 / Shell / 待办 / 提问,工具结果裁得更紧、压缩早一点触发,
+ * 让小模型把有限的上下文花在任务本身上。
+ *
+ * 怎么接:DSH 的 `agent-presets` 把 `<DSH_HOME>/.agent-presets/<id>/` 当用户预设根
+ * (`agent.cordis.yml` 组装 + `preset.yml` 显示名),发现是不缓存的——文件落地就出现
+ * 在首页的模式下拉里,不用重启。插件负责把这两个文件写进去并随版本更新;文件头一行
+ * `yp-managed` 标记是所有权凭证:用户删掉那行就是接管为手写,插件从此不再覆盖;
+ * 关闭功能时也只删仍带标记的文件。
+ *
+ * 预设里不用 `!!js`(pwsh 行直接不写,这是 macOS 部署),也不放需要 isolate 的
+ * service 行——compaction 那组照抄标准预设的 isolate 声明。**凡标准预设写了 config
+ * 的行,字段集照抄**:插件 Config 里有必填无默认的字段(tool-todo 的
+ * allowParallelInProgress 就是),省掉会在切换时报 "missing required value"。
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/lite-preset
+ */
+
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { ToolsSettings } from './settings.ts'
+
+/** 预设目录名 = 预设 id(下拉里的内部标识;显示名在 preset.yml)。 */
+export const LITE_PRESET_ID = 'yp-lite'
+
+/** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
+const MANAGED_MARK = 'yp-managed: v2'
+const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
+
+const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的精简组装。只留读 / 写 / 编辑 / 检索 / Shell /
+# 待办 / 提问,不带技能目录、计划模式、目标、后台任务、子代理、工作流、网页、产物。
+# 要加回某个能力,照 DSH 自带的标准预设
+# (packages/preset/agent-presets/presets/standard/agent.cordis.yml)抄对应的行即可。
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    prefix: >-
+      You are a coding agent powered by the {{model}} model. Work in small verified
+      steps: inspect before you edit, prefer targeted edits over rewrites, run the
+      relevant check after a change, and report plainly what you did and what you
+      could not verify.
+    suffix: Your working directory is {{cwd}}.
+
+# 工作区里的 AGENTS.md / CLAUDE.md;上限压到 16KB,小模型吃不下 64KB 的项目说明。
+- id: agent-instructions
+  name: '@deepseek-ai/dsh-agent-instructions'
+  config:
+    maxBytes: 16384
+
+- id: tool-bash
+  name: '@deepseek-ai/dsh-tool-bash'
+
+- id: tool-fs
+  name: '@deepseek-ai/dsh-tool-fs'
+
+- id: tool-fs-search
+  name: '@deepseek-ai/dsh-tool-fs-search'
+  config:
+    sampleOverCapGlobResults: false
+
+# 待办:小模型的外置工作记忆;不开并行进行中,一次只盯一件事。
+# (allowParallelInProgress 是必填项,没有默认值——省掉会让整个预设挂载失败)
+- id: tool-todo
+  name: '@deepseek-ai/dsh-tool-todo'
+  config:
+    allowParallelInProgress: false
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+# 压缩与工具结果裁剪:窄窗口下早一点压(0.8→0.7,给输出留头寸)、留多一点近期
+# 对话(0.16→0.2),工具输出超 4KB 就只保留头 2KB + 尾 512B(标准预设是 8K/4K/1K)。
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+      config:
+        thresholdRatio: 0.7
+        retainRatio: 0.2
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 4096
+        headChars: 2048
+        tailChars: 512
+`
+
+const METADATA = `${HEADER}name: 轻量模式
+description: 面向第三方 / 本地模型:只留读写、编辑、检索、Shell、待办、提问,提示更短、工具结果裁得更紧,省上下文。
+order: 2
+`
+
+/** DSH home(与 dsh-util-home-paths 的默认解析一致:DSH_HOME 或 ~/.dsh)。 */
+function dshHome(): string {
+  const env = process.env.DSH_HOME
+  return env !== undefined && env.length > 0 ? env : join(homedir(), '.dsh')
+}
+
+/** 预设目录。 */
+export function litePresetDir(): string {
+  return join(dshHome(), '.agent-presets', LITE_PRESET_ID)
+}
+
+/** 读文件;不存在返回 undefined。 */
+async function readOrUndefined(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 一个文件的收敛:缺失或仍带标记且内容不同 → 重写;用户去掉标记 → 一律不碰。
+ * @returns 'written' | 'kept' | 'user-owned'
+ */
+async function reconcileFile(path: string, content: string): Promise<'written' | 'kept' | 'user-owned'> {
+  const current = await readOrUndefined(path)
+  if (current !== undefined && !current.includes('yp-managed:')) return 'user-owned'
+  if (current === content) return 'kept'
+  await writeFile(path, content, 'utf8')
+  return 'written'
+}
+
+/** 装上(开启时落盘并跟版本;关闭时只删仍归插件的文件)。 */
+async function apply(on: boolean, log: (line: string) => void): Promise<void> {
+  const dir = litePresetDir()
+  const files: [string, string][] = [
+    [join(dir, 'agent.cordis.yml'), COMPOSITION],
+    [join(dir, 'preset.yml'), METADATA],
+  ]
+  if (on) {
+    await mkdir(dir, { recursive: true })
+    for (const [path, content] of files) {
+      const result = await reconcileFile(path, content)
+      if (result === 'written') log(`lite-preset: 写入 ${path}`)
+      else if (result === 'user-owned') log(`lite-preset: ${path} 已被用户接管,不覆盖`)
+    }
+    return
+  }
+  let removed = 0
+  for (const [path] of files) {
+    const current = await readOrUndefined(path)
+    if (current === undefined) continue
+    if (!current.includes('yp-managed:')) {
+      log(`lite-preset: ${path} 已被用户接管,保留`)
+      continue
+    }
+    await rm(path)
+    removed += 1
+  }
+  if (removed === files.length) {
+    // 目录只在两个文件都归我们时才一起删;留了用户文件就不动目录。
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    log('lite-preset: 已移除')
+  }
+}
+
+/**
+ * 安装轻量预设管理。
+ * @param scope - 插件设置作用域(读 `litePresetEnabled`)。
+ * @param log - 日志出口。
+ * @returns 卸载器(只停止监听;文件按当时开关状态留在原地,下次启动再收敛)。
+ */
+export function installLitePreset(scope: SettingsScope<ToolsSettings>, log: (line: string) => void): () => void {
+  let last: boolean | undefined
+  let chain: Promise<void> = Promise.resolve()
+  const sync = (): void => {
+    const on = scope.get().litePresetEnabled !== false
+    if (on === last) return
+    last = on
+    chain = chain.then(() => apply(on, log)).catch((error: unknown) => {
+      log(`lite-preset: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
+  const unwatch = scope.watch(() => { sync() })
+  sync()
+  return () => { unwatch() }
+}

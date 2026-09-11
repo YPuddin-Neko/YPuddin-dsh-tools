@@ -109,6 +109,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'optStickBottom' && typeof value === 'boolean') patch.optStickBottom = value
     else if (key === 'optPasteFile' && typeof value === 'boolean') patch.optPasteFile = value
     else if (key === 'pasteFileChars' && typeof value === 'number') patch.pasteFileChars = value
+    else if (key === 'litePresetEnabled' && typeof value === 'boolean') patch.litePresetEnabled = value
     else if (key === 'optNoAutoOpen' && typeof value === 'boolean') patch.optNoAutoOpen = value
     else if (key === 'optThinkEffort' && typeof value === 'boolean') patch.optThinkEffort = value
     else if (key === 'imageMaxMb' && typeof value === 'number') patch.imageMaxMb = value

@@ -746,7 +746,7 @@ body[${ATTR}] [class*='_turnStatus'][role='status']::before {
   animation: yp-turn-star-twinkle 1s steps(2, end) infinite;
 }
 /* 流光文字:照官方的 background-clip: text 打法,但高光带是硬边的(游戏 UI 的高光
-   都是硬边像素),从右往左扫;亮色木底扫金光,暗色奶油字扫白光。 */
+   都是硬边像素),从右往左扫;色带是棱彩碎片那六色,亮暗两种底色共用。 */
 body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after {
   content: attr(data-yp-label);
   order: 1;
@@ -754,23 +754,26 @@ body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after {
   line-height: 20px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  /* 高光带 = 棱彩碎片的六色轮转(和棱彩星同一组色值),六条硬边色带扫过去 */
   background: linear-gradient(90deg,
-    #5B2B2A 0%, #5B2B2A 42%,
-    #E08914 42%, #FFC96E 47%, #FFF1C4 50%, #FFC96E 53%, #E08914 58%,
-    #5B2B2A 58%, #5B2B2A 100%);
+    #5B2B2A 0%, #5B2B2A 34%,
+    #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
+    #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
+    #5B2B2A 66%, #5B2B2A 100%);
   background-size: 250% 100%;
   background-position: 100% 0;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: yp-turn-shimmer 1.8s linear infinite;
+  animation: yp-turn-shimmer 2.2s linear infinite;
 }
 body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'][data-yp-label]::after {
   background-image: linear-gradient(90deg,
-    #F3E2B6 0%, #F3E2B6 42%,
-    #FFD27A 42%, #FFF1C4 47%, #FFFFFF 50%, #FFF1C4 53%, #FFD27A 58%,
-    #F3E2B6 58%, #F3E2B6 100%);
+    #F3E2B6 0%, #F3E2B6 34%,
+    #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
+    #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
+    #F3E2B6 66%, #F3E2B6 100%);
 }
 body[${ATTR}] [class*='_turnStatus'][role='status'] > [class*='_turnStatusClock'] {
   order: 2;

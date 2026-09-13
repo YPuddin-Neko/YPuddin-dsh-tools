@@ -104,6 +104,9 @@ select.yp-input{cursor:pointer}
 .yp-seat-stop{position:absolute;top:0;transform:translateX(-50%);appearance:none;border:none;background:transparent;padding:1px 4px;border-radius:6px;font:inherit;font-size:11px;line-height:1.4;white-space:nowrap;color:var(--dsw-alias-label-tertiary);cursor:pointer;transition:color .15s}
 .yp-seat-stop:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .yp-seat-stop.is-active{color:rgb(var(--yp-glow));font-weight:600}
+.yp-seat-stops.is-dense .yp-seat-stop:not(.is-active){font-size:0;padding:0;width:12px;height:14px}
+.yp-seat-stops.is-dense .yp-seat-stop:not(.is-active):hover{background:transparent}
+.yp-seat-error{color:var(--dsw-alias-status-error,#c0392b)}
 .yp-seat-model,.yp-seat-back{display:flex;align-items:center;gap:8px;width:100%;margin:6px -6px 0;padding:9px 6px;border:none;border-radius:8px;background:transparent;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;box-sizing:content-box}
 .yp-seat-model{border-top:1px solid var(--dsw-alias-border-l2);border-radius:0}
 .yp-seat-model:hover,.yp-seat-back:hover{background:var(--dsw-alias-interactive-bg-hover)}

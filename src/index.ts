@@ -42,7 +42,7 @@ import { installTerminal } from './terminal.ts'
 import { installPetAssets } from './pet-assets.ts'
 import { installThemeAssets } from './theme-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
-import { installModelProbe } from './model-probe.ts'
+import { installEffortLadderRoute, installModelProbe } from './model-probe.ts'
 import { installSubTune } from './sub-tune.ts'
 import { installLitePreset } from './lite-preset.ts'
 import { installTurnTimes } from './turn-times.ts'
@@ -99,6 +99,7 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installVisionFeature(ctx, scope), 'ypuddin-dsh-tools: vision')
   ctx.effect(() => installNativeOptimize(ctx, scope), 'ypuddin-dsh-tools: native-optimize')
   ctx.effect(() => installModelProbe(ctx, scope), 'ypuddin-dsh-tools: model-probe')
+  ctx.effect(() => installEffortLadderRoute(ctx, scope), 'ypuddin-dsh-tools: effort-ladder')
   ctx.effect(() => installSubTune(scope), 'ypuddin-dsh-tools: sub-tune')
   ctx.effect(() => installLitePreset(scope, line => { ctx.logger.info(line) }), 'ypuddin-dsh-tools: lite-preset')
   ctx.effect(() => installTurnTimes(ctx, scope), 'ypuddin-dsh-tools: turn-times')

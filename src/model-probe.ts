@@ -12,13 +12,29 @@
  *    "关闭/高"两档,走 pi-ai `qwen-chat-template` 格式发 enable_thinking。
  * 都不命中就什么也不写。
  *
+ * 档位梯子(`/ypuddin/effort-ladder`):DSH 的 `reasoningEfforts` 键名锁死在 pi-ai 的
+ * 7 档(off/minimal/low/medium/high/xhigh/max),值才是发给模型的 wire 字符串;而本地
+ * 模型可能报十几档(Solstice 版 Qwen3.8:minimal/low/lmed/medium/mhigh/high/xhigh/
+ * uhigh/amax/swarm/deep-swarm)。多出来的档在 DSH 里没有自己的键,滑块用「借格」
+ * 顶上:选中一个没键的档时,把最近一个键的 wire 值改成它(settings 热应用)再让会话选
+ * 那个键。这条路由给滑块两样东西——GET 返回模型自己报的完整梯子和当前映射,PUT 做
+ * 借格的那次改写。借格是模型级的全局映射:同一模型的其他会话若也停在被借的那一格,
+ * 会跟着变——这是 7 键限制下的代价,UI 里写明。
+ *
  * @module @ypuddin-neko/ypuddin-dsh-tools/model-probe
  */
 
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsPathOp, SettingsScope } from '@deepseek-ai/dsh-settings'
+// Activates the webServer Context merge (route registration).
+import type {} from '@deepseek-ai/dsh-host-webserver'
 import { settingsNamespace } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
+import { denied, readBody, respondJson } from './manage-shared.ts'
+
+/** Web route the slider reads the full effort ladder from / borrows a slot through. */
+export const EFFORT_LADDER_ROUTE_PATH = '/ypuddin/effort-ladder'
 
 const NS_PIAI = settingsNamespace('llm-pi-ai')
 const FETCH_TIMEOUT_MS = 4000
@@ -33,8 +49,12 @@ interface ModelEntry {
 interface PiAiSection {
   providers?: Record<string, { api?: string; baseURL?: string; models?: ModelEntry[] }>
 }
-/** llm-deck `/v1/models` 一行。 */
-interface ServableModel { id: string; instance_id?: string }
+/** llm-deck `/v1/models` 一行(`reasoning` 是它对每个可服务模型报的思考能力)。 */
+interface ServableModel {
+  id: string
+  instance_id?: string
+  reasoning?: { supported?: boolean; toggle?: boolean; efforts?: string[] }
+}
 /** llm-deck `/api/models` 一行(只取所需)。 */
 interface DeckCatalogModel {
   activeInstanceId?: string
@@ -68,7 +88,11 @@ async function probeDeck(root: string, modelId: string): Promise<Detected | unde
   const room = { supportsDeveloperRole: false, supportsStore: false }
   if (caps?.supported !== true) return { reasoningEfforts: {}, compat: room }
   const efforts: Record<string, string | null> = {}
-  for (const effort of caps.efforts ?? []) if (DSH_LEVELS.has(effort)) efforts[effort] = effort
+  const ladder = caps.efforts ?? []
+  for (const effort of ladder) if (DSH_LEVELS.has(effort)) efforts[effort] = effort
+  // 梯子顶端未必叫 max(Solstice 叫 deep-swarm):max 空着就指向最顶那一档,滑块才有拉满格。
+  const top = ladder[ladder.length - 1]
+  if (efforts.max === undefined && top !== undefined && !Object.values(efforts).includes(top)) efforts.max = top
   if (Object.keys(efforts).length === 0) return { reasoningEfforts: {}, compat: room }
   return {
     reasoningEfforts: caps.supportsToggle === true ? { off: null, ...efforts } : efforts,
@@ -97,7 +121,28 @@ async function detect(baseURL: string, modelId: string): Promise<Detected | unde
   }
 }
 
-/** 一轮扫描:只看没写 reasoningEfforts 的 openai-completions 条目,且每个 (baseURL,id) 只探一次。 */
+
+/**
+ * 已有映射的 llm-deck 条目只补一件事:梯子顶端没被任何键指着、且 `max` 空着 → 加
+ * `max: <梯顶>`。不碰任何已写的键;映射里有不在梯子上的值(用户手写的自定义 wire)
+ * 就当作用户自己的安排,整条跳过。幂等:补过一次条件即不再成立。
+ */
+async function topUpMax(ctx: Context, providerKey: string, baseURL: string, models: ModelEntry[], index: number): Promise<void> {
+  const entry = models[index]
+  const mapping = entry?.reasoningEfforts
+  if (entry === undefined || mapping === undefined || mapping === false || mapping.max !== undefined) return
+  let found: EffortLadder | undefined
+  try { found = await ladderOf(baseURL, entry.id) } catch { return }
+  const top = found?.ladder[found.ladder.length - 1]
+  if (found === undefined || top === undefined) return
+  const values = Object.values(mapping).filter((v): v is string => typeof v === 'string')
+  if (values.includes(top) || values.some(v => !found.ladder.includes(v))) return
+  const next = models.map((m, i) => (i === index ? { ...m, reasoningEfforts: { ...mapping, max: top } } : m))
+  await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', providerKey, 'models'], value: next }])
+  ctx.logger.info(`model-probe: ${providerKey}/${entry.id} 梯顶 "${top}" 没有键,补 max → ${top}`)
+}
+
+/** 一轮扫描:没写 reasoningEfforts 的 openai-completions 条目做全量探测;已有映射的只看要不要补 max。 */
 async function probeOnce(ctx: Context): Promise<void> {
   const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
   const providers = pi?.providers ?? {}
@@ -106,7 +151,11 @@ async function probeOnce(ctx: Context): Promise<void> {
     const models = provider.models ?? []
     for (let index = 0; index < models.length; index += 1) {
       const entry = models[index]
-      if (entry === undefined || entry.reasoningEfforts !== undefined) continue
+      if (entry === undefined) continue
+      if (entry.reasoningEfforts !== undefined) {
+        await topUpMax(ctx, key, provider.baseURL, models, index)
+        continue
+      }
       const found = await detect(provider.baseURL, entry.id)
       if (found === undefined) continue
       // settings 路径不支持数组下标(字符串下标会把 models 变对象),整段重写 models。
@@ -131,6 +180,107 @@ async function probeOnce(ctx: Context): Promise<void> {
       ctx.logger.info(`model-probe: ${key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
     }
   }
+}
+
+
+/** 模型自己报的完整档位梯子(按强弱排)与能否关闭。 */
+interface EffortLadder { ladder: string[]; toggle: boolean }
+
+/** llm-deck:/v1/models 直接带 reasoning;老版本没有就退回 /api/models 的能力表。 */
+async function ladderOf(baseURL: string, modelId: string): Promise<EffortLadder | undefined> {
+  const root = baseURL.replace(/\/v1\/?$/, '').replace(/\/$/, '')
+  const servable = ((await fetchJson(`${root}/v1/models`) as { data?: ServableModel[] }).data ?? [])
+    .find(m => m.id === modelId)
+  if (servable === undefined) return undefined
+  const direct = servable.reasoning
+  if (direct?.supported === true && (direct.efforts?.length ?? 0) > 0) {
+    return { ladder: [...direct.efforts ?? []], toggle: direct.toggle === true }
+  }
+  if (servable.instance_id === undefined) return undefined
+  const caps = ((await fetchJson(`${root}/api/models`) as { models?: DeckCatalogModel[] }).models ?? [])
+    .find(m => m.activeInstanceId === servable.instance_id)?.reasoningCapabilities
+  if (caps?.supported !== true || (caps.efforts?.length ?? 0) === 0) return undefined
+  return { ladder: [...caps.efforts ?? []], toggle: caps.supportsToggle === true }
+}
+
+function findEntry(ctx: Context, provider: string, model: string): { key: string; baseURL: string; models: ModelEntry[]; index: number } | undefined {
+  const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
+  const route = pi?.providers?.[provider]
+  if (route?.api !== 'openai-completions' || route.baseURL === undefined) return undefined
+  const models = route.models ?? []
+  const index = models.findIndex(m => m.id === model)
+  if (index === -1) return undefined
+  return { key: provider, baseURL: route.baseURL, models, index }
+}
+
+/**
+ * GET ?provider=&model= → `{ ladder, toggle, mapping }`;非 llm-deck / 不认识的模型给空梯子。
+ * PUT {provider, model, key, wire} → 把该模型 `reasoningEfforts[key]` 改成 wire(借格),回新映射。
+ */
+async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: ServerResponse, scope: SettingsScope<ToolsSettings>): Promise<void> {
+  if (scope.get().optThinkEffort !== true) { respondJson(res, 404, { error: 'optThinkEffort disabled' }); return }
+  if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
+  if (req.method === 'GET') {
+    const params = new URL(req.url ?? '', 'http://localhost').searchParams
+    const provider = params.get('provider') ?? ''
+    const model = params.get('model') ?? ''
+    const entry = findEntry(ctx, provider, model)
+    if (entry === undefined) { respondJson(res, 200, { ladder: [], toggle: false, mapping: {} }); return }
+    const mapping = entry.models[entry.index]?.reasoningEfforts
+    let found: EffortLadder | undefined
+    try { found = await ladderOf(entry.baseURL, model) } catch { found = undefined }
+    respondJson(res, 200, {
+      ladder: found?.ladder ?? [],
+      toggle: found?.toggle ?? false,
+      mapping: mapping === undefined || mapping === false ? {} : mapping,
+    })
+    return
+  }
+  if (req.method !== 'PUT') { res.writeHead(405, { allow: 'GET, PUT' }); res.end(); return }
+  let body: { provider?: unknown; model?: unknown; key?: unknown; wire?: unknown }
+  try {
+    body = JSON.parse(await readBody(req, 4096)) as typeof body
+  } catch {
+    respondJson(res, 400, { error: '请求体不是 JSON' }); return
+  }
+  const { provider, model, key, wire } = body
+  if (typeof provider !== 'string' || typeof model !== 'string' || typeof key !== 'string' || typeof wire !== 'string') {
+    respondJson(res, 400, { error: 'provider / model / key / wire 缺失' }); return
+  }
+  if (!DSH_LEVELS.has(key)) { respondJson(res, 400, { error: `key 必须是 pi-ai 的档位键之一(不含 off)` }); return }
+  const entry = findEntry(ctx, provider, model)
+  if (entry === undefined) { respondJson(res, 404, { error: '模型不在 llm-pi-ai 配置里' }); return }
+  const current = entry.models[entry.index]
+  if (current === undefined || current.reasoningEfforts === undefined || current.reasoningEfforts === false) {
+    respondJson(res, 409, { error: '模型未声明思考档位,先让探测补齐或手写 reasoningEfforts' }); return
+  }
+  let found: EffortLadder | undefined
+  try { found = await ladderOf(entry.baseURL, model) } catch { found = undefined }
+  if (found === undefined || !found.ladder.includes(wire)) { respondJson(res, 400, { error: `模型没有报过档位 "${wire}"` }); return }
+  const mapping = { ...current.reasoningEfforts, [key]: wire }
+  const next = entry.models.map((m, i) => (i === entry.index ? { ...m, reasoningEfforts: mapping } : m))
+  const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', entry.key, 'models'], value: next }]
+  await ctx.settings.mutate(NS_PIAI, ops)
+  ctx.logger.info(`effort-ladder: ${provider}/${model} 借格 ${key} → ${wire}`)
+  respondJson(res, 200, { mapping })
+}
+
+/**
+ * Register the effort-ladder route (feature-gated by the slider switch).
+ * @param ctx - plugin context carrying webServer and settings.
+ * @param scope - the toolbox settings scope.
+ * @returns the route registration disposer.
+ */
+export function installEffortLadderRoute(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
+  return ctx.webServer.register({
+    kind: 'exact',
+    path: EFFORT_LADDER_ROUTE_PATH,
+    handler: (req, res) => {
+      handleEffortLadder(ctx, req, res, scope).catch((error: unknown) => {
+        respondJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+      })
+    },
+  })
 }
 
 /** 安装:开关开着就启动扫一遍 + 监听 llm-pi-ai 变化对新条目补探。 */

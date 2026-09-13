@@ -9,6 +9,12 @@
  * 会话存的模型 id 可能已不在目录(换过 llm-deck 实例、改过 id):该 provider
  * 目录里若只剩一个模型,滑块借其档位元数据工作,提交时顺手把会话切到它。
  *
+ * 档位比 DSH 的 7 键多的模型(本地 Solstice 版 Qwen3.8 报 11 档):弹层打开时向
+ * `/ypuddin/effort-ladder` 要模型自己报的完整梯子和当前键→wire 映射,停靠点按梯子
+ * 生成——有键的档直接选键;没键的档「借格」:先把最近一个有键档的 wire 值改成它
+ * (PUT,settings 热应用),再让会话选那个键。借格是模型级映射,同模型其他会话若也
+ * 停在被借的格会跟着变,弹层里写明。梯子拿不到就退回目录给的 pi-ai 档。
+ *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/model-seat
  */
 
@@ -23,6 +29,8 @@ type ReasoningInfo = { efforts: readonly EffortInfo[]; defaultEffort?: string }
 type DirectoryModel = { id: string; name?: string; reasoning?: ReasoningInfo }
 type DirectoryGroup = { id: string; name?: string; models: readonly DirectoryModel[] }
 type Selection = { provider: string; model: string; reasoningEffort?: string }
+/** `/ypuddin/effort-ladder` 的回答:模型自己报的梯子 + 当前 pi-ai 键 → wire 映射。 */
+type Ladder = { ladder: string[]; toggle: boolean; mapping: Record<string, string | null> }
 type DirectoryState = {
   current: Selection | null
   routable: boolean | null
@@ -63,13 +71,61 @@ const LEVEL_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const LEVEL_LABEL: Record<string, string> = {
   off: '关闭', minimal: '超小杯', low: '小杯', medium: '中杯', high: '大杯', xhigh: '超大杯', max: '特大杯',
 }
+/**
+ * 梯子模式里那些 pi-ai 没有对应键的档位名 → 中文(接着杯型梗往上下补格)。
+ * 这些名字是模型自己报的,不同后端拼写不同;没收录的原样显示,不硬编码兜底。
+ * 刻意不与上面六个杯名重名,免得同一条梯子上出现两个"特大杯"。
+ */
+const WIRE_LABEL: Record<string, string> = {
+  lmed: '小中杯', mhigh: '中大杯', uhigh: '巨大杯', amax: '桶装',
+  swarm: '蜂群', 'deep-swarm': '深度蜂群',
+}
+
 /** 已知档位 → 星露谷材料等级(皮肤用)。 */
 const LEVEL_TIER: Record<string, string> = {
   minimal: 'copper', low: 'silver', medium: 'gold', high: 'iridium', xhigh: 'radioactive', max: 'prismatic',
 }
 
-/** 一个滑轨停靠点;`effort` 为 undefined 表示"交还 provider 默认"。 */
-type Stop = { effort: string | undefined; label: string }
+/** 一个滑轨停靠点;`effort` 为 undefined 表示"交还 provider 默认";`wire` 只在梯子模式有(发给模型的档位字串)。 */
+type Stop = { effort: string | undefined; label: string; wire?: string }
+
+/** pi-ai 的六个非关闭键,由弱到强;借格时只在这六个里挑。 */
+const ON_KEYS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+/** 六级材料链,梯子模式下没名字对应的档按名次插进去。 */
+const TIER_LADDER = ['copper', 'silver', 'gold', 'iridium', 'radioactive', 'prismatic']
+
+/**
+ * 梯子模式的停靠点:模型报的每一档一个点。有键的档(映射里某个键的 wire 正是它)
+ * 直接用那个键;没键的档借用**梯子上最近的有键档**的键(距离相同取更强的那个)。
+ * 只有梯子确实比键多时才启用;梯子上一个有键档都没有(映射全对不上)也不启用。
+ */
+function ladderStopsOf(reasoning: ReasoningInfo, ladder: Ladder): Stop[] | undefined {
+  const keys = new Set(reasoning.efforts.map(effort => effort.id))
+  const onKeys = ON_KEYS.filter(key => keys.has(key))
+  if (ladder.ladder.length <= onKeys.length) return undefined
+  const anchors = new Map<string, string>()
+  for (const key of onKeys) {
+    const wire = ladder.mapping[key]
+    if (typeof wire === 'string' && ladder.ladder.includes(wire) && !anchors.has(wire)) anchors.set(wire, key)
+  }
+  if (anchors.size === 0) return undefined
+  const keyFor = (index: number): string => {
+    const own = anchors.get(ladder.ladder[index] ?? '')
+    if (own !== undefined) return own
+    let best: { key: string; distance: number; rank: number } | undefined
+    ladder.ladder.forEach((wire, rank) => {
+      const key = anchors.get(wire)
+      if (key === undefined) return
+      const distance = Math.abs(rank - index)
+      if (best === undefined || distance < best.distance || (distance === best.distance && rank > best.rank)) best = { key, distance, rank }
+    })
+    return best?.key ?? onKeys[onKeys.length - 1] ?? 'max'
+  }
+  return [
+    ...(keys.has('off') ? [{ effort: 'off', label: LEVEL_LABEL.off ?? '关闭' }] : []),
+    ...ladder.ladder.map((wire, index) => ({ effort: keyFor(index), label: WIRE_LABEL[wire] ?? LEVEL_LABEL[wire] ?? wire, wire })),
+  ]
+}
 
 /** 档位 → 滑轨停靠点序列:已知档按梯度排,无适配层默认时补一个"默认"档。 */
 function stopsOf(reasoning: ReasoningInfo): Stop[] {
@@ -348,6 +404,9 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const [drag, setDrag] = useState<number | null>(null)
   /** 已提交、等待 host 回执的停靠点;RPC 往返期间钉住滑块不回跳。 */
   const [pending, setPending] = useState<number | null>(null)
+  /** 每个 provider/model 的梯子;null = 问过了没有(非 llm-deck 或档位不比键多)。 */
+  const [ladders, setLadders] = useState<Record<string, Ladder | null>>({})
+  const [borrowError, setBorrowError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   /**
    * 窄列紧凑标记。DSH 0.1.5 的原生右侧栏一展开,对话列可能只剩 ~400px,而这个
@@ -388,17 +447,40 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   useEffect(() => { if (!open) { setPane('root'); setDrag(null) } }, [open])
 
   const current = state.current
+  const ladderKey = current === null ? '' : `${current.provider}/${current.model}`
+  useEffect(() => {
+    if (!open || current === null || Object.hasOwn(ladders, ladderKey)) return
+    const key = ladderKey
+    let cancelled = false
+    void fetch(`/ypuddin/effort-ladder?provider=${encodeURIComponent(current.provider)}&model=${encodeURIComponent(current.model)}`)
+      .then(async (res) => (res.ok ? await res.json() as Ladder : null))
+      .catch(() => null)
+      .then((value) => {
+        if (cancelled) return
+        setLadders(prev => ({ ...prev, [key]: value !== null && value.ladder.length > 0 ? value : null }))
+      })
+    return () => { cancelled = true }
+  }, [open, ladderKey])
   const group = current === null ? undefined : state.groups.find(g => g.id === current.provider)
   const exact = current === null ? undefined : group?.models.find(m => m.id === current.model)
   // 会话模型已不在目录:provider 只剩一个模型就拿它顶上(提交时自愈)。
   const target = exact ?? (group !== undefined && group.models.length === 1 ? group.models[0] : undefined)
   const stale = current !== null && exact === undefined && state.status !== 'loading'
   const reasoning = target?.reasoning
-  const stops = reasoning === undefined ? [] : stopsOf(reasoning)
+  const ladder = ladders[ladderKey] ?? undefined
+  const ladderStops = reasoning === undefined || ladder === undefined ? undefined : ladderStopsOf(reasoning, ladder)
+  const stops = ladderStops ?? (reasoning === undefined ? [] : stopsOf(reasoning))
   const effective = current !== null && stops.some(stop => stop.effort === current.reasoningEffort)
     ? current.reasoningEffort
     : reasoning?.defaultEffort
-  const storeIndex = stops.findIndex(stop => stop.effort === effective)
+  // 梯子模式下同一个键可能挂着多个档,当前档看键现在指向的 wire。
+  const storeIndex = ladderStops !== undefined && ladder !== undefined && effective !== undefined
+    ? (() => {
+        const wire = ladder.mapping[effective]
+        const byWire = stops.findIndex(stop => stop.wire !== undefined && stop.wire === wire)
+        return byWire !== -1 ? byWire : stops.findIndex(stop => stop.effort === effective)
+      })()
+    : stops.findIndex(stop => stop.effort === effective)
   const busy = state.status === 'selecting'
   const last = stops.length - 1
 
@@ -428,9 +510,31 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     const stop = stops[Math.max(0, Math.min(last, index))]
     setDrag(null)
     if (stop === undefined || busy || current === null || target === undefined) return
-    if (stop.effort === effective && !stale) return
+    const selection: Selection = { provider: current.provider, model: target.id, ...(stop.effort === undefined ? {} : { reasoningEffort: stop.effort }) }
+    // 梯子模式:这一档没自己的键 → 先把借用键的 wire 改成它(settings 热应用),再选键。
+    const borrow = stop.wire !== undefined && stop.effort !== undefined && ladder !== undefined && ladder.mapping[stop.effort] !== stop.wire
+    if (!borrow && stop.effort === effective && !stale) return
     setPending(index)
-    select({ provider: current.provider, model: target.id, ...(stop.effort === undefined ? {} : { reasoningEffort: stop.effort }) })
+    if (!borrow) { select(selection); return }
+    const key = ladderKey
+    void fetch('/ypuddin/effort-ladder', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: current.provider, model: target.id, key: stop.effort, wire: stop.wire }),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${String(res.status)}`)
+        const next = await res.json() as { mapping: Record<string, string | null> }
+        setLadders(prev => {
+          const known = prev[key]
+          return known === undefined || known === null ? prev : { ...prev, [key]: { ...known, mapping: next.mapping } }
+        })
+        select(selection)
+      })
+      .catch((error: unknown) => {
+        setPending(null)
+        setBorrowError(error instanceof Error ? error.message : String(error))
+      })
   }
   const snap = (raw: string): void => { commitEffort(Math.round(Number(raw) * last)) }
   const chooseModel = (providerId: string, model: DirectoryModel): void => {
@@ -450,6 +554,14 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const tierOf = (index: number): string => {
     const stop = stops[index]
     if (stop === undefined || stop.effort === undefined || stop.effort === 'off') return 'off'
+    // 梯子模式:档名本身是 pi-ai 级名就用它的星,否则按在梯子上的名次插进六级链。
+    if (stop.wire !== undefined) {
+      const named = LEVEL_TIER[stop.wire]
+      if (named !== undefined) return named
+      const rank = onStops.indexOf(stop)
+      const span = Math.max(1, onStops.length - 1)
+      return TIER_LADDER[Math.round(rank * (TIER_LADDER.length - 1) / span)] ?? 'gold'
+    }
     const named = LEVEL_TIER[stop.effort]
     if (named !== undefined) return named
     const rank = onStops.indexOf(stop)
@@ -510,14 +622,21 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
               if (event.key === 'End') { event.preventDefault(); commitEffort(last) }
             },
           })),
-        h('div', { className: 'yp-seat-stops' }, ...stops.map((stop, index) => h('button', {
-          key: stop.effort ?? 'default',
+        // 档位多到挤不下(梯子模式常见 12 格)时只显示当前档的文案,其余留圆点。
+        h('div', { className: `yp-seat-stops${stops.length > 8 ? ' is-dense' : ''}` }, ...stops.map((stop, index) => h('button', {
+          key: stop.wire ?? stop.effort ?? 'default',
           type: 'button',
           className: `yp-seat-stop${index === shownIndex ? ' is-active' : ''}`,
           style: { left: centerOf(index) },
           disabled: busy,
+          title: stop.wire !== undefined && stop.wire !== stop.effort ? `${stop.wire}(借用 DSH 的「${LEVEL_LABEL[stop.effort ?? ''] ?? stop.effort ?? ''}」格)` : undefined,
           onClick: () => { commitEffort(index) },
-        }, stop.label))))
+        }, stop.label))),
+        // 这一档骑在别人的键上就说清楚:键是模型级共享的,同模型其他会话停在该键会跟着变。
+        shown?.wire !== undefined && shown.effort !== undefined && shown.wire !== shown.effort
+          ? h('p', { className: 'yp-seat-note' }, `「${shown.label}」借用 DSH 的「${LEVEL_LABEL[shown.effort] ?? shown.effort}」格(发出去的是 ${shown.wire});同模型其他停在该格的会话会跟着变。`)
+          : null,
+        borrowError !== null ? h('p', { className: 'yp-seat-note yp-seat-error' }, `借格失败:${borrowError}`) : null)
     : h('p', { className: 'yp-seat-note' }, current === null ? '尚未选择模型。' : '当前模型未提供思考强度档位。')
 
   const rootPane = h('div', { className: 'yp-seat-pane' },

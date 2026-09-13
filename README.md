@@ -109,6 +109,18 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 ## 思考强度的档位文案:星巴克杯型
 
+### 档位比 DSH 的键多的模型(梯子模式)
+
+DSH 的 `reasoningEfforts` **键名锁死在 pi-ai 那七个**(`off/minimal/low/medium/high/xhigh/max`),键的**值**才是发给模型的 wire 字符串。而本地模型可以报更多档——例如 `Solstice-AI-Qwen3.8-27B-Q4e` 报 11 档:`minimal / low / lmed / medium / mhigh / high / xhigh / uhigh / amax / swarm / deep-swarm`。多出来的档在 DSH 里没有自己的键,于是滑块走**梯子模式**:
+
+- 弹层打开时问一次 `/ypuddin/effort-ladder`(GET,宿主侧路由),拿模型自己报的完整梯子(llm-deck 的 `/v1/models` 直接带 `reasoning.efforts`,老版本退回 `/api/models` 的能力表)和当前键→wire 映射;**梯子不比键多、或端点不认识就原样退回七档**;
+- 停靠点按梯子生成,一档一个点(上例是 关闭 + 11 档 = 12 格)。有自己键的档直接选键;没键的档**借格**——先 PUT 把最近一个有键档的 wire 值改成它(`settings.mutate` 热应用、受 schema 校验),再让会话选那个键,实测 wire 上发出的就是 `reasoning_effort: "mhigh"` 这类原值;
+- **借格是模型级映射**:同一模型的其他会话若也停在被借的那一格,会跟着变——七键限制下的固有代价,弹层里明写(「中大杯」借用 DSH 的「中杯」格…);
+- 超过 8 格时标签自动收起、只留当前档那一个,其余留圆点(12 格挤不下);星露谷皮的品质星按在梯子上的名次插进六级材料链;
+- 梯子里 pi-ai 没有的档位名给了中文:`lmed` 小中杯、`mhigh` 中大杯、`uhigh` 巨大杯、`amax` 桶装、`swarm` 蜂群、`deep-swarm` 深度蜂群;没收录的原样显示模型报的名字。
+
+**模型能力自动探测**顺带多做一件事:已有映射的 llm-deck 条目,若梯顶那档没有任何键指着且 `max` 空着,补一个 `max: <梯顶>`(上例即 `max: deep-swarm`),这样滑块天然有"拉满"格。只补这一处、幂等、不碰用户手写的键;映射里出现不在梯子上的值(用户自定义 wire)就整条跳过。
+
 pi-ai 七档 `off / minimal / low / medium / high / xhigh / max` 显示为 **关闭 / 超小杯 / 小杯 / 中杯 / 大杯 / 超大杯 / 特大杯**——罗永浩那个"我要中杯""这是中杯""这是大杯""这是超大杯"的梗。默认档 medium 正好是「中杯」。`off` 留「关闭」不玩梗,不喝就是不喝;`max` 是 Trenta 那档,叫「特大杯」。触发钮 hover 与子代理下拉都附原始档位名兜底(`中杯 = medium`)。
 
 ## 工作台顶替原生右侧栏(0.1.5+)

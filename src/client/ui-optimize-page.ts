@@ -165,7 +165,8 @@ export function UiOptimizePage(props: Props) {
     h('div', { className: 'yp-fields' },
       h(SwitchRow, {
         store: props.store, field: 'optThinkEffort', label: '思考强度滑块',
-        hint: '顶替输入栏原生模型座:一个入口,上面滑块调思考强度、下面选模型;关闭恢复原生模型座。',
+        hint: '顶替输入栏原生模型座:一个入口,上面滑块调思考强度、下面选模型;关闭恢复原生模型座。'
+          + '模型报的档位多于 DSH 的七个键时,滑块按模型自己的梯子出格,多出来的档借用最近的键(弹层里会说明借了哪一格)。',
         onError: setErr,
       }),
       h(SwitchRow, {

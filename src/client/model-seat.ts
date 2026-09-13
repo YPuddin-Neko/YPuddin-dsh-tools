@@ -13,7 +13,8 @@
  * `/ypuddin/effort-ladder` 要模型自己报的完整梯子和当前键→wire 映射,停靠点按梯子
  * 生成——有键的档直接选键;没键的档「借格」:先把最近一个有键档的 wire 值改成它
  * (PUT,settings 热应用),再让会话选那个键。借格是模型级映射,同模型其他会话若也
- * 停在被借的格会跟着变,弹层里写明。梯子拿不到就退回目录给的 pi-ai 档。
+ * 停在被借的格会跟着变——这层来龙去脉只放在每格的 hover 提示里,滑块下面不挂常驻说明。
+ * 梯子模式每档一色(见 TIER_LADDER);梯子拿不到就退回目录给的 pi-ai 档。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/model-seat
  */
@@ -91,8 +92,16 @@ type Stop = { effort: string | undefined; label: string; wire?: string }
 
 /** pi-ai 的六个非关闭键,由弱到强;借格时只在这六个里挑。 */
 const ON_KEYS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
-/** 六级材料链,梯子模式下没名字对应的档按名次插进去。 */
-const TIER_LADDER = ['copper', 'silver', 'gold', 'iridium', 'radioactive', 'prismatic']
+/**
+ * 梯子模式的色阶:一档一色,11 档各不相同(星露谷皮把它们渲染成对应颜色的品质星)。
+ * 金属链(铜/银/金/铱/放射/棱彩)不够长,中间用游戏宝石本体色补:祖母绿、海蓝宝、
+ * 紫水晶、红宝石;蓝宝石那一档游戏里没有(冰晶泪太浅、与海蓝宝撞色),按同一套
+ * 三色结构自配了一档纯蓝。排序按色相铺开而非材料贵贱——目的就是相邻两档不撞色。
+ */
+const TIER_LADDER = [
+  'copper', 'silver', 'gold', 'emerald', 'aquamarine', 'sapphire',
+  'amethyst', 'ruby', 'iridium', 'radioactive', 'prismatic',
+]
 
 /**
  * 梯子模式的停靠点:模型报的每一档一个点。有键的档(映射里某个键的 wire 正是它)
@@ -234,10 +243,14 @@ function hash2(a: number, b: number): number {
 }
 
 /**
- * 星露谷皮的夜空(像素风,2px 一格):远/近两层星各自闪烁、一道缓缓漂移的
- * 极光带、每隔几秒划过的流星、左端一弯像素月;把手后面拉满时拖彗尾、拖动时
- * 拖星尘。全部裁在把手左侧(已点亮的天),底色渐变由 CSS 填充层负责。
- * 轨道内芯在 slider 盒里缩进 4px、把手半径 18px,原点坐标据此换算。
+ * 星露谷皮的滑轨填充:夜空。**整片天随档位变**,不只是露出多少——
+ *   月相:关闭档只有一牙,越往上越圆,顶档满月带光晕;
+ *   星星:远近两层的密度随档位涨(低档稀疏冷清、高档满天);
+ *   极光:低档几乎没有,中段起两条错相的带子越来越宽越亮;
+ *   星云:过了六成才浮出来的紫红色尘带,顶档最浓;
+ *   流星:低档偶尔一条,高档三条轮着划。
+ * 全部按 2px 像素格画、透明度量化成 3 档,保持颗粒感;相位只依赖轨道绝对坐标和
+ * 时间,knob 移动时图案原地不动(拖动时天不会跟着平移)。
  */
 function paintSky(context: CanvasRenderingContext2D, width: number, height: number, time: number, fx: FxState): void {
   const inset = 4
@@ -250,31 +263,51 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
   const rows = Math.ceil(height / cell)
   const px = (cx: number, cy: number, color: string): void => { context.fillStyle = color; context.fillRect(cx * cell, cy * cell, cell, cell) }
   const level = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 3) / 3
+  // 档位强度:0=关闭档的冷清夜,1=顶档的满天。曲线略微前重,低档之间也能看出差别。
+  const lift = Math.max(0, Math.min(1, fx.position))
+  const warm = Math.pow(lift, 0.75)
   context.save()
   context.beginPath()
   context.rect(0, 0, origin, height)
   context.clip()
-  // 极光带:两条错相的正弦带,青/紫交替,量化到 3 档透明度,整体极慢向左漂。
+  // 星云:过六成才出现的紫红尘带,低频噪声堆出来,顶档最浓。
+  if (warm > 0.58) {
+    const nebula = (warm - 0.58) / 0.42
+    for (let cx = 0; cx < cols; cx += 1) {
+      for (let cy = 0; cy < rows; cy += 1) {
+        const n = Math.sin(cx / 13 + cy / 5 + time * 0.00018) * 0.5 + Math.sin(cx / 6.5 - cy / 8 - time * 0.00011) * 0.5
+        const a = level((n - 0.45) * 0.8 * nebula)
+        if (a <= 0) continue
+        px(cx, cy, ((cx + cy) & 3) === 0 ? `rgba(196,120,230,${String(a * 0.5)})` : `rgba(128,72,190,${String(a * 0.45)})`)
+      }
+    }
+  }
+  // 极光:两条错相的正弦带,青/紫交替;低档几乎不可见,越往上越宽越亮。
+  const auroraWidth = 0.8 + 2.2 * warm
+  const auroraGain = 0.06 + 0.4 * warm
   for (let cx = 0; cx < cols; cx += 1) {
-    const wave = Math.sin(cx / 9 + time * 0.00035) * 1.6 + Math.sin(cx / 4.2 - time * 0.0006) * 0.7
+    const wave = Math.sin(cx / 9 + time * 0.00035) * (1 + warm) + Math.sin(cx / 4.2 - time * 0.0006) * 0.7
     const center = rows / 2 + wave
     for (let cy = 0; cy < rows; cy += 1) {
       const d = Math.abs(cy - center)
-      if (d > 2.2) continue
-      const a = level((1 - d / 2.2) * 0.34)
+      if (d > auroraWidth) continue
+      const a = level((1 - d / auroraWidth) * auroraGain)
       if (a <= 0) continue
       const teal = ((cx + Math.floor(time / 900)) & 3) < 2
       px(cx, cy, teal ? `rgba(70,200,190,${String(a)})` : `rgba(150,95,225,${String(a)})`)
     }
   }
-  // 远层星(1 格,密而暗,慢闪)/ 近层星(2 格十字,亮,快闪),位置与相位由格子哈希决定。
+  // 远层星(1 格,密而暗,慢闪)/ 近层星(2 格十字,亮,快闪):密度随档位涨,
+  // 位置与相位由格子哈希决定(帧间稳定,不会闪烁乱跳)。
+  const farCut = 0.012 + 0.075 * warm
+  const nearCut = 0.997 - 0.022 * warm
   for (let cx = 0; cx < cols; cx += 1) {
     for (let cy = 0; cy < rows; cy += 1) {
       const h1 = hash2(cx, cy)
-      if (h1 < 0.055) {
+      if (h1 < farCut) {
         const tw = level(0.35 + 0.65 * Math.max(0, Math.sin(time * 0.0019 + h1 * 40)))
-        if (tw > 0) px(cx, cy, `rgba(210,220,255,${String(tw * 0.75)})`)
-      } else if (h1 > 0.985) {
+        if (tw > 0) px(cx, cy, `rgba(210,220,255,${String(tw * (0.45 + 0.3 * warm))})`)
+      } else if (h1 > nearCut) {
         const tw = level(0.4 + 0.6 * Math.max(0, Math.sin(time * 0.0031 + h1 * 90)))
         if (tw <= 0) continue
         const gold = hash2(cy, cx) > 0.5
@@ -287,13 +320,36 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
       }
     }
   }
-  // 像素月:左端 4x4 一弯,只在天被点亮到那里时出现。
-  const moon = [[1, 0], [2, 0], [0, 1], [3, 1], [0, 2], [3, 2], [1, 3], [2, 3]]
-  for (const [mx, my] of moon) px(3 + mx, 2 + my, 'rgba(255,240,180,.9)')
-  px(4, 3, 'rgba(255,240,180,.35)'); px(5, 3, 'rgba(255,240,180,.35)'); px(4, 4, 'rgba(255,240,180,.35)'); px(5, 4, 'rgba(255,240,180,.35)')
-  // 流星:两条错时的,从右上向左下划过整条天,带 6 格渐隐尾。
-  for (let k = 0; k < 2; k += 1) {
-    const period = 3400 + k * 1900
+  // 像素月:8x8 圆盘按档位盈亏——关闭档一牙月牙,顶档满月加一圈光晕。
+  // 阴影球从左压过来,phase 越大压得越少(跟游戏里月相一路变圆同一个意思)。
+  const mx0 = 3
+  const my0 = 1
+  const moonR = 3.6
+  // 阴影球离月心越远,月亮越圆:低档 -1.4(几乎全遮,只剩左缘一牙)→ 顶档 7.2(满月)。
+  const shadow = 8.6 * warm - 1.4
+  for (let cy = -4; cy <= 4; cy += 1) {
+    for (let cx = -4; cx <= 4; cx += 1) {
+      const d = Math.sqrt(cx * cx + cy * cy)
+      if (d > moonR) continue
+      const lit = Math.sqrt((cx - shadow) * (cx - shadow) + cy * cy) > moonR
+      if (!lit) continue
+      const edge = d > moonR - 1
+      px(mx0 + 4 + cx, my0 + 4 + cy, edge ? 'rgba(255,240,180,.7)' : 'rgba(255,246,205,.95)')
+    }
+  }
+  if (warm > 0.9) {
+    for (let cy = -5; cy <= 5; cy += 1) {
+      for (let cx = -5; cx <= 5; cx += 1) {
+        const d = Math.sqrt(cx * cx + cy * cy)
+        if (d <= moonR || d > moonR + 1.6) continue
+        px(mx0 + 4 + cx, my0 + 4 + cy, 'rgba(255,240,180,.18)')
+      }
+    }
+  }
+  // 流星:条数与频次随档位涨(低档一条慢慢来,顶档三条轮着划),6 格渐隐尾。
+  const showers = warm > 0.72 ? 3 : warm > 0.34 ? 2 : 1
+  for (let k = 0; k < showers; k += 1) {
+    const period = (5200 - 2400 * warm) + k * 1900
     const t = ((time + k * 1300) % period) / period
     if (t > 0.42) continue
     const head = (1 - t / 0.42) * (cols + 10) - 4
@@ -554,11 +610,10 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const tierOf = (index: number): string => {
     const stop = stops[index]
     if (stop === undefined || stop.effort === undefined || stop.effort === 'off') return 'off'
-    // 梯子模式:档名本身是 pi-ai 级名就用它的星,否则按在梯子上的名次插进六级链。
+    // 梯子模式:按名次直接取色阶,一档一色;档数超过色阶长度才按比例压缩(会有重色)。
     if (stop.wire !== undefined) {
-      const named = LEVEL_TIER[stop.wire]
-      if (named !== undefined) return named
       const rank = onStops.indexOf(stop)
+      if (onStops.length <= TIER_LADDER.length) return TIER_LADDER[rank] ?? 'gold'
       const span = Math.max(1, onStops.length - 1)
       return TIER_LADDER[Math.round(rank * (TIER_LADDER.length - 1) / span)] ?? 'gold'
     }
@@ -629,13 +684,14 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           className: `yp-seat-stop${index === shownIndex ? ' is-active' : ''}`,
           style: { left: centerOf(index) },
           disabled: busy,
-          title: stop.wire !== undefined && stop.wire !== stop.effort ? `${stop.wire}(借用 DSH 的「${LEVEL_LABEL[stop.effort ?? ''] ?? stop.effort ?? ''}」格)` : undefined,
+          title: stop.wire === undefined
+            ? undefined
+            : stop.wire === stop.effort
+              ? stop.wire
+              : `${stop.wire} — 借用 DSH 的「${LEVEL_LABEL[stop.effort ?? ''] ?? stop.effort ?? ''}」格(模型级共享)`,
           onClick: () => { commitEffort(index) },
         }, stop.label))),
-        // 这一档骑在别人的键上就说清楚:键是模型级共享的,同模型其他会话停在该键会跟着变。
-        shown?.wire !== undefined && shown.effort !== undefined && shown.wire !== shown.effort
-          ? h('p', { className: 'yp-seat-note' }, `「${shown.label}」借用 DSH 的「${LEVEL_LABEL[shown.effort] ?? shown.effort}」格(发出去的是 ${shown.wire});同模型其他停在该格的会话会跟着变。`)
-          : null,
+        // 借格的来龙去脉只放在每格的 hover 提示里:滑块下面挂一段常驻说明太吵。
         borrowError !== null ? h('p', { className: 'yp-seat-note yp-seat-error' }, `借格失败:${borrowError}`) : null)
     : h('p', { className: 'yp-seat-note' }, current === null ? '尚未选择模型。' : '当前模型未提供思考强度档位。')
 

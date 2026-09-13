@@ -266,13 +266,26 @@ def main() -> None:
             .resize((64, 64), Image.NEAREST).save(out / "star-copper.png")
         recolor({"edge": (24, 66, 20), "main": (128, 232, 72), "shade": (62, 158, 44)}) \
             .resize((64, 64), Image.NEAREST).save(out / "star-radioactive.png")
+        # 宝石色阶:模型报的档位多于 DSH 七键时(梯子模式)一档一色,六级金属链不够用。
+        # 色值取自 springobjects 里各宝石本体的主色/暗部(祖母绿/海蓝宝/冰晶泪/紫水晶/
+        # 红宝石),配上金属链就是 11 级各不相同的星,16px 下按色相就能分辨。
+        for gem, pal in (
+            ("emerald", {"edge": (0, 24, 40), "main": (15, 179, 58), "shade": (0, 95, 46)}),
+            ("aquamarine", {"edge": (0, 62, 86), "main": (43, 197, 226), "shade": (29, 121, 147)}),
+            # 蓝宝石是自配的:游戏里没有纯蓝宝石(冰晶泪太浅、和海蓝宝撞色),
+            # 按同一套三色结构照游戏饱和度调了一档纯蓝填梯子的空位。
+            ("sapphire", {"edge": (10, 26, 84), "main": (60, 124, 255), "shade": (30, 72, 180)}),
+            ("amethyst", {"edge": (35, 13, 82), "main": (128, 52, 253), "shade": (85, 35, 182)}),
+            ("ruby", {"edge": (104, 0, 0), "main": (247, 64, 64), "shade": (165, 0, 0)}),
+        ):
+            recolor(pal).resize((64, 64), Image.NEAREST).save(out / f"star-{gem}.png")
         prism = Image.new("RGBA", (48, 8))
         for i, (main, shade) in enumerate((((255, 72, 72), (196, 32, 40)), ((255, 160, 48), (206, 104, 16)),
                                            ((255, 232, 104), (222, 178, 32)), ((104, 226, 104), (44, 160, 60)),
                                            ((80, 164, 255), (28, 104, 208)), ((204, 104, 255), (140, 40, 214)))):
             prism.paste(recolor({"edge": (43, 14, 58), "main": main, "shade": shade}), (8 * i, 0))
         prism.resize((192, 32), Image.NEAREST).save(out / "star-prismatic-strip.png")
-        print("slider-groove.png, star-silver/gold/iridium/copper/radioactive.png, star-prismatic-strip.png")
+        print("slider-groove.png, star-silver/gold/iridium/copper/radioactive + 宝石五色, star-prismatic-strip.png")
 
     # composer 左下两钮(0.1.3 起原生共用 css.add,只有 aria-label 区分):
     # 指令=遗失的书(102,指令手册)、添加附件=食谱卷轴(447,白纸+文字行+木轴,

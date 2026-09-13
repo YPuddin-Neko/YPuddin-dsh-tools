@@ -77,8 +77,8 @@ const LEVEL_LABEL: Record<string, string> = {
  * 刻意不与上面六个杯名重名,免得同一条梯子上出现两个"特大杯"。
  */
 const WIRE_LABEL: Record<string, string> = {
-  lmed: '小中杯', mhigh: '中大杯', uhigh: '巨大杯', amax: '桶装',
-  swarm: '蜂群', 'deep-swarm': '深度蜂群',
+  lmed: '小中杯', mhigh: '中大杯', uhigh: '巨大杯', amax: '巨无霸杯',
+  swarm: '协同思考', 'deep-swarm': '深度协同思考',
 }
 
 /** 已知档位 → 星露谷材料等级(皮肤用)。 */

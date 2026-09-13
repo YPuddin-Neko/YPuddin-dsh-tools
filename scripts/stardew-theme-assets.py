@@ -240,7 +240,16 @@ def main() -> None:
     if cursors_src.exists():
         sheet = Image.open(cursors_src).convert("RGBA")
         # 凹槽 6x6(1px 酱红边 + 4px 米色芯)→ 8x 后 48x48,border-image 切 8 / 4px
-        sheet.crop((403, 383, 409, 389)).resize((48, 48), Image.NEAREST).save(out / "slider-groove.png")
+        # 凹槽:中心 4x4 抹平成同一色再放大。原图那 4x4 的最右一列本来就更暗
+        # (165,140,114 对 189,172,143),九宫 border-image 会把它拉伸成右侧一大片
+        # 深色——槽子看着像"高档位那半截没点亮"。边框一圈原样保留。
+        groove = sheet.crop((403, 383, 409, 389)).convert("RGBA")
+        gpx = groove.load()
+        inner = gpx[1, 2]
+        for gy in range(1, 5):
+            for gx in range(1, 5):
+                gpx[gx, gy] = inner
+        groove.resize((48, 48), Image.NEAREST).save(out / "slider-groove.png")
         # 品质星:银/金/紫铱 8x8 → 8x 后 64x64;把手按档位换星,关闭档用银星压暗
         for name, box in (("star-silver.png", (338, 400, 346, 408)),
                           ("star-gold.png", (346, 400, 354, 408)),

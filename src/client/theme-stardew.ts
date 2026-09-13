@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 27
+const ASSET_VERSION = 28
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -536,6 +536,9 @@ body[${ATTR}] .yp-seat-track {
   background: none;
   box-shadow: none;
   border: 4px solid transparent;
+  /* 素材那 4x4 中心的最右一列本来更暗(165,140,114 对 189,172,143),九宫拉伸会把
+     它摊成右侧一大片深色——生成脚本已把中心抹平,这里照常 fill(去掉 fill 会让
+     两端的透明角露出底色,反而破了边框)。 */
   border-image: url('${ASSET}/slider-groove.png') 8 fill / 4px stretch;
   image-rendering: pixelated;
 }

@@ -639,7 +639,9 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           // data-tier 给皮肤用:off=关闭档,1/2/3=非关闭档里的最低/中间/最高(星露谷皮
           // 据此挑银/金/紫铱品质星当刻度);默认皮忽略。
           ...stops.map((stop, index) => h('svg', {
-            key: `dot:${stop.effort ?? 'default'}`,
+            // key 必须唯一:梯子模式下多个档共用同一个 pi-ai 键,用 effort 当 key 会重复,
+            // React 对不上账 → 换模型后旧刻度残留在轨道里(12 档切 4 档留下 5 个孤儿点)。
+            key: `dot:${String(index)}:${stop.wire ?? stop.effort ?? 'default'}`,
             className: `yp-seat-dot${index <= shownIndex ? ' is-passed' : ''}${index === shownIndex ? ' is-under' : ''}`,
             style: { left: centerOf(index) },
             'data-tier': tierOf(index),
@@ -682,7 +684,12 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           key: stop.wire ?? stop.effort ?? 'default',
           type: 'button',
           className: `yp-seat-stop${index === shownIndex ? ' is-active' : ''}`,
-          style: { left: centerOf(index) },
+          // 首尾两格改成靠边对齐:居中(-50%)会让长文案越过面板边缘被裁掉。
+          style: index === 0
+            ? { left: '0px', transform: 'none' }
+            : index === last
+              ? { left: '100%', transform: 'translateX(-100%)' }
+              : { left: centerOf(index) },
           disabled: busy,
           title: stop.wire === undefined
             ? undefined

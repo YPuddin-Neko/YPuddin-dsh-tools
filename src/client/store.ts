@@ -24,7 +24,7 @@ const CLIENT_VERSION: string = pkg.version
 export type ToolsSettings = {
   enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
   visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean; imageMaxMb: number
-  optRailAnim: boolean; optStickBottom: boolean; optPasteFile: boolean; pasteFileChars: number; litePresetEnabled: boolean; optNoAutoOpen: boolean; optThinkEffort: boolean
+  optRailAnim: boolean; optStickBottom: boolean; optPasteFile: boolean; optArchiveDelete: boolean; pasteFileChars: number; litePresetEnabled: boolean; optNoAutoOpen: boolean; optThinkEffort: boolean
   llmIdleTimeoutSec: number; themeEnabled: boolean; themeActive: string; themePixelFont: boolean; themeCursor: boolean
   modelProbe: boolean; subProvider: string; subModel: string; subEffort: string
   pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean

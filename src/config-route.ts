@@ -108,6 +108,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'optRailAnim' && typeof value === 'boolean') patch.optRailAnim = value
     else if (key === 'optStickBottom' && typeof value === 'boolean') patch.optStickBottom = value
     else if (key === 'optPasteFile' && typeof value === 'boolean') patch.optPasteFile = value
+    else if (key === 'optArchiveDelete' && typeof value === 'boolean') patch.optArchiveDelete = value
     else if (key === 'pasteFileChars' && typeof value === 'number') patch.pasteFileChars = value
     else if (key === 'litePresetEnabled' && typeof value === 'boolean') patch.litePresetEnabled = value
     else if (key === 'optNoAutoOpen' && typeof value === 'boolean') patch.optNoAutoOpen = value

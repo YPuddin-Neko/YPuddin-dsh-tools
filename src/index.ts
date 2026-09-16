@@ -36,6 +36,7 @@ import { installMcp } from './mcp.ts'
 import { installSkills } from './skills.ts'
 import { installGit } from './git.ts'
 import { installWorkbench } from './workbench.ts'
+import { installArchiveDelete } from './archive-delete.ts'
 import { installTerminal } from './terminal.ts'
 import { installPetAssets } from './pet-assets.ts'
 import { installThemeAssets } from './theme-assets.ts'
@@ -63,6 +64,7 @@ export type { ConfigTier } from './config-route.ts'
 export { viableTargets, projectEscalationParameters, normalizeEscalationArguments } from './sandbox-escalation.ts'
 export { listVisionCatalog, messagesHaveImage, validateVisionSettings } from './vision.ts'
 export { resolveRelPath, isWithinRoot, WORKBENCH_ROUTE_PATH } from './workbench.ts'
+export { encodeSessionSegment, ARCHIVE_DELETE_ROUTE_PATH } from './archive-delete.ts'
 export { validateMemorySettings, MEMORY_ROUTE_PATH } from './memory.ts'
 export { validThemeRel, THEME_ASSET_ROUTE_PATH } from './theme-assets.ts'
 export { TURN_TIMES_ROUTE_PATH } from './turn-times.ts'
@@ -105,6 +107,7 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installSkills(ctx, scope), 'ypuddin-dsh-tools: skills')
   ctx.effect(() => installGit(ctx, scope), 'ypuddin-dsh-tools: git')
   ctx.effect(() => installWorkbench(ctx, scope), 'ypuddin-dsh-tools: workbench')
+  ctx.effect(() => installArchiveDelete(ctx, scope), 'ypuddin-dsh-tools: archive-delete')
   ctx.effect(() => installTerminal(ctx, scope), 'ypuddin-dsh-tools: terminal')
   ctx.effect(() => installPetAssets(ctx, scope), 'ypuddin-dsh-tools: pet-assets')
   ctx.effect(() => installThemeAssets(ctx, scope), 'ypuddin-dsh-tools: theme-assets')

@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe' | 'litePresetEnabled'
+  field: 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optArchiveDelete' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe' | 'litePresetEnabled'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -189,6 +189,11 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optStickBottom', label: '贴底跟随守卫',
         hint: '发消息后视图停在新消息偏上、要手动往下滑时,自动补齐到底部。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optArchiveDelete', label: '已归档会话可删除',
+        hint: 'DSH 自带的「已归档会话」页只能取消归档;开启后每行多一个「删除」,从硬盘删掉该会话目录并回收磁盘(两步确认,不可恢复;正在运行的会话拒绝删除)。',
         onError: setErr,
       }),
       h(SwitchRow, {

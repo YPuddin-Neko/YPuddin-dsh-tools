@@ -517,6 +517,9 @@ body[${ATTR}][data-ds-dark-theme] .yp-wb-termmenu { border-image: url('${ASSET}/
 body[${ATTR}] .yp-wb-termmenu-item { border-radius: 0; }
 body[${ATTR}] .yp-wb-termmenu-item:hover { background: rgba(224, 137, 20, .16); }
 body[${ATTR}] .yp-wb-termrename { border-radius: 0; }
+/* 原生已归档页里插件补的「删除」钮:方角、木色描边,按下(armed)整块警示红 */
+body[${ATTR}] .yp-arch-del { border-radius: 0; border: 1px solid #A3352A; color: #A3352A; }
+body[${ATTR}] .yp-arch-del[data-armed] { background: #A3352A; color: #FFF2D6; }
 
 /* ---- 思考强度滑块 → 凹槽轨道(选项菜单滑块本尊)+ 品质星把手(关闭=暗星、
    低=银、中=金、最高=紫铱,滑到哪档星升到哪个品质)+ 夜空填充(原创像素夜空

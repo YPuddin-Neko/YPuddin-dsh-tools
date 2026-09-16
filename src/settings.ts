@@ -25,6 +25,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optStickBottom: boolean
   /** 原生功能优化子项:超长粘贴自动转 .txt 附件(附件只给模型一行句柄+只读路径,不挤占上下文);随总开关生效。 */
   optPasteFile: boolean
+  /** 原生功能优化子项:给 DSH 原生「已归档会话」页每行补一个「删除」(从硬盘删掉会话目录、回收磁盘;原生只有取消归档);随总开关生效。 */
+  optArchiveDelete: boolean
   /** 转附件的字数阈值(下限 500,默认 4000)。 */
   pasteFileChars: number
   /** 「轻量模式」Agent 预设(面向第三方 / 本地模型的精简组装),写进 <DSH_HOME>/.agent-presets/yp-lite;默认开。 */
@@ -125,6 +127,7 @@ export const Config: z<ToolsSettings> = z.object({
   optRailAnim: z.boolean().default(true),
   optStickBottom: z.boolean().default(true),
   optPasteFile: z.boolean().default(true),
+  optArchiveDelete: z.boolean().default(true),
   pasteFileChars: z.number().step(1).min(500).default(4000),
   litePresetEnabled: z.boolean().default(true),
   optNoAutoOpen: z.boolean().default(false),

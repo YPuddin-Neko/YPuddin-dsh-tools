@@ -24,6 +24,8 @@ import { PluginsPage } from './plugins-page.ts'
 import { McpPage } from './mcp-page.ts'
 import { SkillsPage } from './skills-page.ts'
 import { installUiOptimize } from './ui-optimize.ts'
+import { installArchiveDelete } from './archive-delete.ts'
+import type { ArchiveSessionsFace, ArchiveWorkspacesFace } from './archive-delete.ts'
 import { installPasteToFile } from './paste-file.ts'
 import { UiOptimizePage } from './ui-optimize-page.ts'
 import { installGitUi } from './git-ui.ts'
@@ -102,6 +104,7 @@ export function apply(ctx: Context): void {
     currentId: (): string | undefined => sessionsOf()?.list?.getSnapshot().current,
   }
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
+  ctx.effect(() => installArchiveDelete(store, () => sessionsOf() as ArchiveSessionsFace | undefined, () => ctx.get('workspaces') as ArchiveWorkspacesFace | undefined), 'ypuddin-dsh-tools: archive-delete')
   ctx.effect(() => installPasteToFile(store), 'ypuddin-dsh-tools: paste-file')
   const sessionSource: GitSessionSource & { sidebarRight: () => { isExpanded(): boolean; toggleExpanded(): void } | undefined } = {
     get: () => sessionsOf()?.list?.getSnapshot().current,

@@ -607,7 +607,25 @@ body[${ATTR}] .yp-seat-trigger[data-tier='iridium'] .yp-seat-trigger-effort::bef
 body[${ATTR}] .yp-seat-trigger[data-tier='radioactive'] .yp-seat-trigger-effort::before { background-image: url('${ASSET}/star-radioactive.png'); }
 body[${ATTR}] .yp-seat-trigger[data-tier='prismatic'] .yp-seat-trigger-effort::before { background: url('${ASSET}/star-prismatic-strip.png') 0 0 / 72px 12px no-repeat; animation: yp-sv-prism-12 1.2s steps(6) infinite; }
 body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob { transform: translate(-50%, -50%); transition: none; filter: brightness(1.15) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
+body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob[data-tier='off'] { filter: saturate(0) brightness(.7) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
 body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-fill { transition: none; }
+/* 预加载全部星图:把手每档一张 PNG,靠 data-tier 换 background-image。第一次拖到
+   某档时浏览器才去取那张图,取回前把手是空的——一趟拖过 11 档就空闪十来下。
+   座位一挂载就把它们全挂在这个 1px 伪元素上,换图时命中内存缓存,一帧不空。 */
+body[${ATTR}] .yp-seat::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  background-image: url('${ASSET}/star-copper.png'), url('${ASSET}/star-silver.png'), url('${ASSET}/star-gold.png'),
+    url('${ASSET}/star-emerald.png'), url('${ASSET}/star-aquamarine.png'), url('${ASSET}/star-sapphire.png'),
+    url('${ASSET}/star-amethyst.png'), url('${ASSET}/star-ruby.png'), url('${ASSET}/star-iridium.png'),
+    url('${ASSET}/star-radioactive.png'), url('${ASSET}/star-prismatic-strip.png');
+}
 body[${ATTR}] .yp-seat-rider {
   display: block;
   position: absolute;

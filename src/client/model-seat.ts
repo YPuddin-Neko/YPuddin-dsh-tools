@@ -729,10 +729,9 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
             viewBox: '0 0 8 8',
             'aria-hidden': true,
           }, h('circle', { cx: 4, cy: 4, r: 3 }))),
-          // knob 也带 data-tier:星露谷皮把它换成对应品质的星(滑到哪档星升到哪个品质)。
-          // 星色只在提交后变:跟着拖会沿途连换十来种颜色,看着就是在闪;
-          // 拖动中的位置反馈交给滑轨填充和下面那行档位文案,足够了。
-          h('svg', { className: 'yp-seat-knob', 'data-tier': tierOf(restIndex), width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
+          // knob 也带 data-tier:星露谷皮把它换成对应品质的星,拖到哪档星就是哪档的色
+          // (每档一张图,皮肤那边预加载全部星图,换图才不会空一帧)。
+          h('svg', { className: 'yp-seat-knob', 'data-tier': tierOf(shownIndex), width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
             h('circle', { cx: 12, cy: 12, r: 11 })),
           // 伴生层:默认皮 display:none;星露谷皮在拉满档绕着星眨小闪光。
           h('span', { className: 'yp-seat-rider', 'aria-hidden': true }),

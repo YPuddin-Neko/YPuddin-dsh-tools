@@ -746,6 +746,29 @@ body[${ATTR}] [class*='_rightbarCol'] :is([class*='_statusLine'], [class*='_stat
   border-radius: 0;
 }
 
+/* ---- 会话顶部「对话 / 轨迹」页签(0.1.6 header._tabs > button._tab[role=tab]):原生是文字 +
+   底下一道 2px 橙线。改成游戏菜单页签:每个页签一枚迷你木框,选中压深、橙字、加粗,原生
+   下划线(::after)收掉;上面给侧栏 _tab 写的"顶部橙线"规则在这里也要抵消 ---- */
+body[${ATTR}] header[class*='_header'] [class*='_tabs'] { gap: 10px; padding-bottom: 2px; }
+body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab'] {
+  min-height: 26px;
+  padding: 0 9px;
+  border: 6px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  border-radius: 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font-weight: 500;
+}
+body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab']::after,
+body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab']::before { display: none; }
+body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab']:hover { background: rgba(224, 137, 20, .1); }
+body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab'][aria-selected='true'] {
+  border-top-color: transparent;
+  background: rgba(224, 137, 20, .18);
+  color: #E08914;
+  font-weight: 700;
+}
 /* ---- 轨迹页(0.1.6 新增 ui-trajectory:工具条 + 泳道图 + 事件账本)。原生是圆角药丸
    与平色条,和木框对话区并排不像一家。锚点:工具条用 :has(_searchInput) 认,账本行用
    trajectory 自己的 data-trajectory-row-key 认,泳道用 _plot 下的 _lanes/_span ---- */

@@ -733,6 +733,71 @@ body[${ATTR}] [class*='_rightbarCol'] [class*='_lineTarget'] {
 body[${ATTR}] [class*='_rightbarCol'] :is([class*='_statusLine'], [class*='_status'], [class*='_note']) {
   border-radius: 0;
 }
+
+/* ---- 轨迹页(0.1.6 新增 ui-trajectory:工具条 + 泳道图 + 事件账本)。原生是圆角药丸
+   与平色条,和木框对话区并排不像一家。锚点:工具条用 :has(_searchInput) 认,账本行用
+   trajectory 自己的 data-trajectory-row-key 认,泳道用 _plot 下的 _lanes/_span ---- */
+/* 工具条:时长 / 轮次 / 调用 三钮做成迷你木框按钮;按下(aria-pressed / aria-checked)
+   压深并换橙字——和滑块触发钮同一套 */
+/* ⚠️只认 button:_toggleIcon / _actionIcon / _controlTrack 这些子元素同前缀,子串会一起套框 */
+body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) :is(button[class*='_toggle'], button[class*='_action'], button[class*='_control']) {
+  min-height: 22px;
+  padding: 0 3px;
+  border: 5px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 5px stretch;
+  border-radius: 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+}
+body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) :is(button[aria-pressed='true'], button[aria-checked='true']) {
+  color: #E08914;
+  background: rgba(224, 137, 20, .16);
+}
+body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) [class*='_search']:has(> [class*='_searchInput']) {
+  border: 8px solid transparent;
+  border-image: url('${ASSET}/textbox.png') 48 64 48 / 8px 8px 6px stretch;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) [role='toolbar']:has([class*='_searchInput']) [class*='_search']:has(> [class*='_searchInput']) {
+  border-image: url('${ASSET}/textbox.png') 48 64 48 fill / 8px 8px 6px stretch;
+}
+/* 泳道图:色条去圆角、描一圈暗边成像素条;轮次分界线改木色虚线 */
+body[${ATTR}] [class*='_plot'] [class*='_lanes'] [class*='_span'] {
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px rgba(68, 18, 28, .55);
+}
+body[${ATTR}] [class*='_plot'] [class*='_turnBoundaries'] > * {
+  border-left: 2px dashed rgba(122, 74, 43, .6);
+  background: none;
+}
+body[${ATTR}] [class*='_plot'] [class*='_labels'] { color: var(--dsw-alias-label-tertiary); }
+/* 事件账本:行加虚线分隔,悬停 / 选中用像素橙;种类标签做成方角小牌,按游戏配色分角色 */
+body[${ATTR}] tr[data-trajectory-row-key] > td { border-bottom: 1px dotted rgba(122, 74, 43, .28); }
+body[${ATTR}] tr[data-trajectory-row-key]:hover > td { background: rgba(224, 137, 20, .1); }
+body[${ATTR}] tr[data-trajectory-row-key][aria-selected='true'] > td {
+  background: rgba(224, 137, 20, .18);
+  box-shadow: inset 2px 0 0 #E08914;
+}
+body[${ATTR}] tr[data-trajectory-row-key] [class*='_kindTag'] {
+  border-radius: 0;
+  border: 1px solid rgba(68, 18, 28, .6);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .14);
+  font-weight: 600;
+  letter-spacing: .5px;
+}
+body[${ATTR}] tr[data-kind='user'] [class*='_kindTag'] { background: #FFD284; color: #44121C; }
+body[${ATTR}] tr[data-kind='message'] [class*='_kindTag'] { background: #FA9305; color: #3A1512; }
+body[${ATTR}] tr[data-kind='context'] [class*='_kindTag'] { background: #3E8E49; color: #FFF2D6; }
+body[${ATTR}] tr[data-kind='system'] [class*='_kindTag'] { background: #C08542; color: #FFF2D6; }
+body[${ATTR}] tr[data-kind='tool'] [class*='_kindTag'], body[${ATTR}] tr[data-kind='subtool'] [class*='_kindTag'] { background: #4A7BB7; color: #FFF2D6; }
+body[${ATTR}] tr[data-kind='compacted'] [class*='_kindTag'] { background: #8A6A40; color: #FFF2D6; }
+body[${ATTR}] tr[data-trajectory-row-key] [class*='_turnLabel'] {
+  border-radius: 0;
+  background: rgba(122, 74, 43, .3);
+  color: var(--dsw-alias-label-primary);
+}
 /* 侧栏里的图标钮与工具钮:方角 + 悬停木色 */
 body[${ATTR}] [class*='_rightbarCol'] :is([class*='_iconButton'], [class*='_tool'], [class*='_action']) {
   border-radius: 0;

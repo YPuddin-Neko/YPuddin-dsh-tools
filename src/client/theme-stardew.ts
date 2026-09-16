@@ -567,11 +567,23 @@ body[${ATTR}] .yp-seat-dot.is-passed { background: #e8d9a0; }
 body[${ATTR}] .yp-seat-knob {
   width: 32px !important;
   height: 32px !important;
+  /* 位置吸附到整像素:像素画在半像素位上会被最近邻重采样,拖动时边缘发虚发抖。
+     round() 不支持的浏览器忽略本行,退回基础规则的 left。 */
+  left: round(calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r))), 1px);
   background: url('${ASSET}/star-silver.png') center / 32px 32px no-repeat;
   image-rendering: pixelated;
   filter: drop-shadow(0 2px 0 rgba(60, 20, 30, .35));
-  transition: left .16s steps(6), filter .2s;
+  /* 点档位时平滑滑过去(原来是 6 级阶梯跳,用户要的是自然过渡);曲线与填充层同一条。 */
+  transition: left .22s cubic-bezier(.22, 1, .36, 1), filter .2s;
 }
+/* 换档反馈:轻微弹一下再落回;棱彩帧动画照跑。 */
+@keyframes yp-sv-knob-pop {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  40% { transform: translate(-50%, -50%) scale(1.16); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+body[${ATTR}] .yp-seat-knob.is-pop { animation: yp-sv-knob-pop .2s ease-out; }
+body[${ATTR}] .yp-seat-knob[data-tier='prismatic'].is-pop { animation: yp-sv-prism 1.2s steps(6) infinite, yp-sv-knob-pop .2s ease-out; }
 body[${ATTR}] .yp-seat-knob circle { display: none; }
 body[${ATTR}] .yp-seat-knob[data-tier='off'] { filter: saturate(0) brightness(.62) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
 body[${ATTR}] .yp-seat-knob[data-tier='copper'] { background-image: url('${ASSET}/star-copper.png'); }
@@ -659,7 +671,7 @@ body[${ATTR}] .yp-seat-check { color: #E08914; }
 @keyframes yp-sv-prism-12 { to { background-position-x: -72px; } }
 @keyframes yp-sv-sparkle { to { background-position-x: -32px; } }
 @media (prefers-reduced-motion: reduce) {
-  body[${ATTR}] .yp-seat-rider::before, body[${ATTR}] .yp-seat-rider::after, body[${ATTR}] .yp-seat-knob[data-tier='prismatic'] { animation: none; }
+  body[${ATTR}] .yp-seat-rider::before, body[${ATTR}] .yp-seat-rider::after, body[${ATTR}] .yp-seat-knob[data-tier='prismatic'], body[${ATTR}] .yp-seat-knob.is-pop { animation: none; }
 }
 
 /* ---- 原生右侧栏(0.1.5 新增:ui-sidebar-right + ui-dockkit + 文件树/文本预览)。

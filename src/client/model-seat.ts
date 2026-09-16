@@ -161,6 +161,12 @@ function glowAt(position: number): string {
 
 /** canvas 动效状态(由 React 状态同步进 ref,渲染循环只读它)。 */
 type FxState = { position: number; dragging: boolean; top: boolean }
+/**
+ * 夜空用的状态:`edge` 是填充右缘的位置(拖动时贴着指针,松手/点档位时随时间缓动,
+ * 与 CSS 那层填充的过渡对齐),`intensity` 是驱动天色/星密度/极光的强度(总是缓动,
+ * 时间常数比 edge 长一点,把手到位后天空再"沉"下来)。两者都由 FxCanvas 逐帧平滑。
+ */
+type SkyState = FxState & { edge: number; intensity: number }
 
 /**
  * 像素辐射:多频能量波沿轨道绝对坐标向左传播(相位只依赖 x 与时间,knob 移动
@@ -250,25 +256,40 @@ function hash2(a: number, b: number): number {
  *   极光:低档几乎没有,高档三条错相带子来回扫;
  *   星云:过四成浮出,越往上越浓;
  *   银河:过七成才有的斜向尘带,顶档带亮核并随呼吸脉动;
- *   流星:一条 → 四条,周期从 6 秒缩到 1.6 秒;
- *   顶档另有星尘从右向左飘。
- * 全部按 2px 像素格画、透明度量化成 3 档,保持颗粒感;相位只依赖轨道绝对坐标和
- * 时间,knob 移动时图案原地不动(拖动时天不会跟着平移)。
+ *   流星:一条 → 四条;顶档另有星尘从右向左飘。
+ * 全部按 2px 像素格画保持颗粒感;相位只依赖轨道绝对坐标和时间,knob 移动时图案
+ * 原地不动(拖动时天不会跟着平移)。
+ *
+ * **一切都是连续函数,拖动时没有任何东西"凭空出没"**:第一版让星星密度、极光条数、
+ * 流星周期直接吃拖动位置,把手每挪 1px 就换一套阈值,整片天重掷骰子——录屏逐帧
+ * 差分显示拖动时每帧有上千像素在整条夜空里翻,就是用户说的"一直在闪"。现在:
+ *   - 星星固定存在、各有一个点亮门槛,强度越过门槛时按 smoothstep 渐显;
+ *   - 流星四条固定周期(不随档位变,否则相位跳变=瞬移),按强度调亮度;
+ *   - 极光第三条、日冕、星尘、棱彩星色都按连续权重淡入;
+ *   - 强度本身由 FxCanvas 随时间平滑逼近目标(点档位时天空是"缓缓变过去")。
  */
-function paintSky(context: CanvasRenderingContext2D, width: number, height: number, time: number, fx: FxState): void {
+function paintSky(context: CanvasRenderingContext2D, width: number, height: number, time: number, fx: SkyState): void {
   const inset = 4
   const r = 18
-  const origin = r + fx.position * (width + 2 * inset - 2 * r) - inset
+  const origin = r + fx.edge * (width + 2 * inset - 2 * r) - inset
   context.clearRect(0, 0, width, height)
   if (width < 40 || origin <= 4) return
   const cell = 2
   const cols = Math.ceil(width / cell)
   const rows = Math.ceil(height / cell)
   const px = (cx: number, cy: number, color: string): void => { context.fillStyle = color; context.fillRect(cx * cell, cy * cell, cell, cell) }
-  const level = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 3) / 3
-  const lift = Math.max(0, Math.min(1, fx.position))
+  const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
+  // 透明度只做 24 级细量化(颗粒感来自 2px 格子,不靠粗量化):3 档量化会让星云/极光的
+  // 权重连续上升时成片像素同时跨过阈值整块亮起,星星的每次呼吸也变成硬切——那都是闪。
+  const soft = (v: number): number => Math.round(clamp01(v) * 24) / 24
+  const smoothstep = (edge0: number, edge1: number, v: number): number => {
+    const t = clamp01((v - edge0) / (edge1 - edge0))
+    return t * t * (3 - 2 * t)
+  }
+  const lift = clamp01(fx.intensity)
   const warm = Math.pow(lift, 0.72)
-  const top = lift > 0.92
+  // 顶档程度:0.86→0.97 之间渐入,拖到顶格附近来回不会翻。
+  const topness = smoothstep(0.86, 0.97, lift)
   context.save()
   context.beginPath()
   context.rect(0, 0, origin, height)
@@ -285,10 +306,10 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
   context.fillStyle = `rgba(${String(wash[0])},${String(wash[1])},${String(wash[2])},0.62)`
   context.fillRect(0, 0, origin, height)
 
-  // 银河:过七成才有的斜向尘带,顶档亮核随呼吸脉动。
-  if (warm > 0.66) {
-    const galaxy = (warm - 0.66) / 0.34
-    const pulse = top ? 0.75 + 0.25 * Math.sin(time * 0.0026) : 1
+  // 银河:过六成渐显的斜向尘带,顶档亮核随呼吸脉动。
+  const galaxy = smoothstep(0.62, 0.96, warm)
+  if (galaxy > 0) {
+    const pulse = 1 - topness * 0.25 * (0.5 - 0.5 * Math.sin(time * 0.0026))
     for (let cx = 0; cx < cols; cx += 1) {
       const center = rows / 2 + Math.sin(cx / 22 + 0.6) * 1.4 - (cx / cols - 0.5) * 2.2
       for (let cy = 0; cy < rows; cy += 1) {
@@ -296,31 +317,34 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
         if (d > 3.4) continue
         const grain = hash2(cx * 3 + 11, cy * 7 + 3)
         if (grain < 0.58) continue
-        const a = level((1 - d / 3.4) * 0.55 * galaxy * pulse * grain)
+        const a = soft((1 - d / 3.4) * 0.55 * galaxy * pulse * grain)
         if (a <= 0) continue
         px(cx, cy, grain > 0.88 ? `rgba(255,246,220,${String(a)})` : `rgba(178,158,232,${String(a * 0.7)})`)
       }
     }
   }
 
-  // 星云:过四成浮出的紫红尘带,低频噪声堆出来。
-  if (warm > 0.38) {
-    const nebula = (warm - 0.38) / 0.62
+  // 星云:过三成渐显的紫红尘带,低频噪声堆出来。
+  const nebula = smoothstep(0.34, 0.96, warm)
+  if (nebula > 0) {
     for (let cx = 0; cx < cols; cx += 1) {
       for (let cy = 0; cy < rows; cy += 1) {
         const n = Math.sin(cx / 13 + cy / 5 + time * 0.00018) * 0.5 + Math.sin(cx / 6.5 - cy / 8 - time * 0.00011) * 0.5
-        const a = level((n - 0.45) * 0.9 * nebula)
+        const a = soft((n - 0.45) * 0.9 * nebula)
         if (a <= 0) continue
         px(cx, cy, ((cx + cy) & 3) === 0 ? `rgba(226,130,255,${String(a * 0.42)})` : `rgba(150,80,214,${String(a * 0.36)})`)
       }
     }
   }
 
-  // 极光:两条(高档三条)错相正弦带,青/紫交替;宽度与亮度随档位猛涨。
+  // 极光:两条错相正弦带 + 第三条按权重渐入,青/紫交替(交替相位只随位置慢慢漂,
+  // 不再每 0.7 秒整条翻色);宽度与亮度随档位连续涨。
   const auroraWidth = 0.5 + 3.4 * warm
   const auroraGain = 0.03 + 0.38 * warm
-  const bands = warm > 0.7 ? 3 : 2
-  for (let band = 0; band < bands; band += 1) {
+  const bandWeights = [1, 1, smoothstep(0.6, 0.86, warm)]
+  for (let band = 0; band < 3; band += 1) {
+    const weight = bandWeights[band] ?? 0
+    if (weight <= 0) continue
     const drift = 0.00035 + band * 0.00022
     for (let cx = 0; cx < cols; cx += 1) {
       const wave = Math.sin(cx / (9 - band) + time * drift + band * 2) * (1 + warm * 1.6)
@@ -329,33 +353,39 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
       for (let cy = 0; cy < rows; cy += 1) {
         const d = Math.abs(cy - center)
         if (d > auroraWidth) continue
-        const a = level((1 - d / auroraWidth) * auroraGain)
+        const a = soft((1 - d / auroraWidth) * auroraGain * weight)
         if (a <= 0) continue
-        const teal = ((cx + band * 2 + Math.floor(time / 700)) & 3) < 2
+        const teal = ((cx + band * 2 + Math.floor(time / 1400)) & 3) < 2
         px(cx, cy, teal ? `rgba(70,220,205,${String(a)})` : `rgba(165,105,245,${String(a)})`)
       }
     }
   }
 
-  // 星星:远层(1 格暗)/ 近层(带十字光芒、亮);密度、亮度、闪速一起随档位涨,
-  // 顶档近层星按位置走棱彩色相轮转。
-  const farCut = 0.008 + 0.085 * warm
-  const nearCut = 0.998 - 0.032 * warm
-  const twinkle = 0.6 + 1.8 * warm
+  // 星星:远层(1 格暗)/ 近层(带十字光芒、亮)。候选集固定(格子哈希),每颗有自己的
+  // 点亮门槛 birth∈[0,1];density 越过门槛就渐显——拖动时星星是"亮起来",不是"冒出来"。
+  const FAR_MAX = 0.095
+  const NEAR_MAX = 0.036
+  const density = 0.1 + 0.9 * warm
+  const twinkle = 0.7 + 0.6 * warm
+  const prism = ['255,90,90', '255,170,60', '255,235,110', '110,230,110', '90,175,255', '210,110,255']
   for (let cx = 0; cx < cols; cx += 1) {
     for (let cy = 0; cy < rows; cy += 1) {
       const h1 = hash2(cx, cy)
-      if (h1 < farCut) {
-        const tw = level(0.35 + 0.65 * Math.max(0, Math.sin(time * 0.0019 * twinkle + h1 * 40)))
-        if (tw > 0) px(cx, cy, `rgba(210,220,255,${String(tw * (0.4 + 0.45 * warm))})`)
-      } else if (h1 > nearCut) {
-        const tw = level(0.4 + 0.6 * Math.max(0, Math.sin(time * 0.0031 * twinkle + h1 * 90)))
-        if (tw <= 0) continue
-        const hue = top ? (Math.floor((time / 160 + h1 * 30) % 6)) : -1
-        const prism = ['255,90,90', '255,170,60', '255,235,110', '110,230,110', '90,175,255', '210,110,255']
+      if (h1 < FAR_MAX) {
+        const vis = smoothstep(h1 / FAR_MAX - 0.14, h1 / FAR_MAX + 0.04, density)
+        if (vis <= 0) continue
+        const tw = soft((0.55 + 0.45 * Math.sin(time * 0.0009 * twinkle + h1 * 40)) * vis)
+        if (tw > 0.04) px(cx, cy, `rgba(210,220,255,${String(tw * (0.4 + 0.45 * warm))})`)
+      } else if (h1 > 1 - NEAR_MAX) {
+        const birth = (1 - h1) / NEAR_MAX
+        const vis = smoothstep(birth - 0.14, birth + 0.04, density)
+        if (vis <= 0) continue
+        const tw = soft((0.6 + 0.4 * Math.sin(time * 0.0014 * twinkle + h1 * 90)) * vis)
+        if (tw <= 0.04) continue
+        const hue = topness > 0.5 ? Math.floor((time / 420 + h1 * 30) % 6) : -1
         const core = hue >= 0 ? `rgba(${prism[hue] ?? '255,248,220'},${String(tw)})` : (hash2(cy, cx) > 0.5 ? `rgba(255,222,120,${String(tw)})` : `rgba(255,248,220,${String(tw)})`)
         px(cx, cy, core)
-        if (tw >= 0.66) {
+        if (tw >= 0.7) {
           const arm = hue >= 0 ? `rgba(${prism[hue] ?? '255,248,220'},${String(tw * 0.5)})` : `rgba(255,240,190,${String(tw * 0.45)})`
           px(cx + 1, cy, arm); px(cx - 1, cy, arm); px(cx, cy + 1, arm); px(cx, cy - 1, arm)
         }
@@ -379,40 +409,45 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
       px(moonCx + cx, moonCy + cy, edge ? 'rgba(255,240,180,.7)' : 'rgba(255,246,205,.95)')
     }
   }
-  // 满月日冕:顶档专属,一圈随呼吸胀缩的光晕。
-  if (top) {
+  // 满月日冕:顶档渐入,一圈随呼吸胀缩的光晕。
+  if (topness > 0) {
     const corona = moonR + 1.2 + 0.9 * (0.5 + 0.5 * Math.sin(time * 0.0022))
     for (let cy = -6; cy <= 6; cy += 1) {
       for (let cx = -6; cx <= 6; cx += 1) {
         const d = Math.sqrt(cx * cx + cy * cy)
         if (d <= moonR || d > corona) continue
-        px(moonCx + cx, moonCy + cy, `rgba(255,240,180,${String(level((1 - (d - moonR) / 2.2) * 0.4))})`)
+        const a = soft((1 - (d - moonR) / 2.2) * 0.4 * topness)
+        if (a <= 0.02) continue
+        px(moonCx + cx, moonCy + cy, `rgba(255,240,180,${String(a)})`)
       }
     }
   }
 
-  // 流星:一条 → 四条,周期 6s → 1.6s,6 格渐隐尾。
-  const showers = 1 + Math.floor(warm * 3.2)
-  for (let k = 0; k < showers; k += 1) {
-    const period = (6000 - 4400 * warm) + k * 1100
+  // 流星:四条固定周期(周期若随档位变,相位跳变=流星瞬移),按档位权重渐亮;6 格渐隐尾。
+  for (let k = 0; k < 4; k += 1) {
+    const weight = k === 0 ? 1 : smoothstep(k * 0.27 - 0.06, k * 0.27 + 0.18, warm)
+    if (weight <= 0) continue
+    const period = 5200 + k * 900
     const t = ((time + k * 1300) % period) / period
     if (t > 0.42) continue
     const head = (1 - t / 0.42) * (cols + 10) - 4
     const hy = 1 + t * 14 + k * 2
     for (let tail = 0; tail < 6; tail += 1) {
-      const a = level((1 - tail / 6) * 0.9)
+      const a = soft((1 - tail / 6) * 0.9 * weight)
       if (a <= 0) continue
       px(Math.round(head + tail * 1.4), Math.round(hy - tail * 0.35), `rgba(255,250,230,${String(a)})`)
     }
   }
 
-  // 顶档星尘:一层从右向左飘的细碎金点,给拉满一个"在动"的整体感。
-  if (top) {
+  // 顶档星尘:一层从右向左飘的细碎金点,按顶档程度渐入。
+  if (topness > 0) {
     for (let i = 0; i < 26; i += 1) {
       const seed = hash2(i * 31 + 7, 13)
       const x = (cols + 6) - ((time * (0.014 + seed * 0.02) + seed * cols) % (cols + 12))
       const y = 1 + Math.floor(seed * (rows - 2))
-      px(Math.round(x), y, `rgba(255,235,170,${String(level(0.35 + 0.4 * seed))})`)
+      const a = soft((0.35 + 0.4 * seed) * topness)
+      if (a <= 0) continue
+      px(Math.round(x), y, `rgba(255,235,170,${String(a)})`)
     }
   }
 
@@ -426,12 +461,12 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
   context.fillRect(Math.max(0, origin - 14), 0, 14, height)
   context.globalCompositeOperation = 'source-over'
 
-  // 把手后的星尘/彗尾:拖动时拉长且亮,拉满时常驻淡金。
-  const trailLen = fx.dragging ? 14 : fx.top ? 9 : 0
+  // 把手后的星尘/彗尾:拖动时拉长且亮,拉满时常驻淡金(长度随顶档程度渐入)。
+  const trailLen = fx.dragging ? 14 : Math.round(9 * topness)
   if (trailLen > 0) {
     const oc = Math.floor(origin / cell)
     for (let i = 1; i <= trailLen; i += 1) {
-      const a = level((1 - i / trailLen) * (fx.dragging ? 0.9 : 0.55))
+      const a = soft((1 - i / trailLen) * (fx.dragging ? 0.9 : 0.55))
       if (a <= 0) continue
       const jitter = Math.round(Math.sin(time * 0.02 + i * 1.7) * (i > 3 ? 1 : 0))
       px(oc - i, Math.floor(rows / 2) + jitter, fx.top ? `rgba(255,225,140,${String(a)})` : `rgba(255,250,230,${String(a)})`)
@@ -445,6 +480,11 @@ function FxCanvas(props: { fx: FxState }): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fxRef = useRef<FxState>(props.fx)
   fxRef.current = props.fx
+  const drawRef = useRef<((time: number) => void) | null>(null)
+  // reduced-motion 下没有 rAF 循环,位置变了也要补画一帧(否则天空停在打开时的那一档)。
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) drawRef.current?.(performance.now())
+  }, [props.fx.position, props.fx.top])
   useEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return undefined
@@ -463,10 +503,29 @@ function FxCanvas(props: { fx: FxState }): ReactNode {
       canvas.height = Math.max(1, Math.round(height * ratio))
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
+    // 夜空的两个缓动量。edge:拖动时贴指针,否则按 τ≈70ms 指数逼近(和 CSS 那层填充
+    // 的 .22s cubic-bezier(.22,1,.36,1) 大致同步,两层边缘不再错位);intensity:总是按
+    // τ=160ms 逼近,点档位时天色/星密度是"缓缓变过去",拖动时也不会每帧重掷骰子。
+    let edge = -1
+    let intensity = -1
+    let lastTime = 0
+    const smoothed = (time: number): SkyState => {
+      const fx = fxRef.current
+      const target = Math.max(0, Math.min(1, fx.position))
+      if (edge < 0 || reduced.matches) { edge = target; intensity = target }
+      const dt = lastTime === 0 ? 16 : Math.min(100, Math.max(0, time - lastTime))
+      lastTime = time
+      edge = fx.dragging ? target : edge + (target - edge) * (1 - Math.exp(-dt / 70))
+      intensity += (target - intensity) * (1 - Math.exp(-dt / 160))
+      if (Math.abs(target - edge) < 0.0005) edge = target
+      if (Math.abs(target - intensity) < 0.0005) intensity = target
+      return { ...fx, edge, intensity }
+    }
     const draw = (time: number): void => {
-      if (document.body.hasAttribute('data-yp-stardew')) paintSky(context, width, height, time, fxRef.current)
+      if (document.body.hasAttribute('data-yp-stardew')) paintSky(context, width, height, time, smoothed(time))
       else paintFx(context, width, height, time, fxRef.current, document.body.hasAttribute('data-ds-dark-theme'))
     }
+    drawRef.current = draw
     const loop = (time: number): void => {
       draw(time)
       frame = window.requestAnimationFrame(loop)
@@ -625,13 +684,25 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     if (storeIndex === pending || state.status === 'error') setPending(null)
   }, [state, pending])
 
-  if (!enabled) return null
-
   const restIndex = pending ?? (storeIndex === -1 ? 0 : storeIndex)
   const position = stops.length > 1 ? (drag ?? restIndex / last) : 0
   const shownIndex = drag === null ? restIndex : Math.round(drag * last)
   const shown = stops[shownIndex]
   const atTop = last > 0 && shownIndex === last
+  // 把手换档时弹一下(星露谷皮的 .is-pop 动画):档位由 shownIndex 决定,拖动中经过
+  // 每一档都会弹,像游戏里物品升品质的反馈;200ms 后摘掉类名,下次换档再加即重放。
+  const shownKey = shown?.wire ?? shown?.effort ?? ''
+  const [pop, setPop] = useState(false)
+  const lastShownRef = useRef(shownKey)
+  useEffect(() => {
+    if (lastShownRef.current === shownKey) return
+    lastShownRef.current = shownKey
+    setPop(true)
+    const timer = setTimeout(() => { setPop(false) }, 200)
+    return () => { clearTimeout(timer) }
+  }, [shownKey])
+
+  if (!enabled) return null
 
   const modelLabel = current === null
     ? (state.status === 'loading' ? '加载中…' : '选择模型')
@@ -731,7 +802,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           }, h('circle', { cx: 4, cy: 4, r: 3 }))),
           // knob 也带 data-tier:星露谷皮把它换成对应品质的星,拖到哪档星就是哪档的色
           // (每档一张图,皮肤那边预加载全部星图,换图才不会空一帧)。
-          h('svg', { className: 'yp-seat-knob', 'data-tier': tierOf(shownIndex), width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
+          h('svg', { className: `yp-seat-knob${pop ? ' is-pop' : ''}`, 'data-tier': tierOf(shownIndex), width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
             h('circle', { cx: 12, cy: 12, r: 11 })),
           // 伴生层:默认皮 display:none;星露谷皮在拉满档绕着星眨小闪光。
           h('span', { className: 'yp-seat-rider', 'aria-hidden': true }),

@@ -105,6 +105,8 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 实测固定开销 **≈ 8.3k tokens(标准 ≈ 10.8k,省 23%)**;技能目录 / 目标 / 工作流各自还会往系统提示加段落,装的技能越多目录越长。各工具 schema 开销(chars/3.6 估算):`workflow` 1143、`bash` 922、子代理两把各 ≈ 430、目标三件 ≈ 660、`skill` 122、网页两件 ≈ 210——技能和网页几乎免费,最贵的是工作流;给窄窗口本地模型再瘦身,删 `delegation` 组(工作流)最划算,删掉文件头标记后手改即可。本插件宿主侧注册的 `browser` / `read_image` 任何预设都带,不在预设控制范围内。
 
+工作流引擎那一行**按宿主实际装的包写**:DSH 0.1.6 删了 `dsh-workflow-worker-thread`、标准预设换成 `dsh-workflow-ptc`(PTC 运行时由宿主组合提供,预设不用管),而预设文件引用一个宿主没有的包会整个加载失败。插件写文件前看 `<DSH_HOME>/profiles/node_modules/@deepseek-ai/` 里哪个在(升级后残留的悬空链接算不在),两个都摸不到就按当前上游写 ptc。
+
 文件头一行 `yp-managed: vN` 是所有权标记:插件只覆盖仍带标记的文件,想手改就删掉那行;关闭功能只删仍归插件的文件。⚠️预设 yml 里凡标准预设写了 config 的行字段集要照抄——插件 Config 有必填无默认的字段(`tool-todo.allowParallelInProgress`),省掉会在切换时报 `missing required value`。只有**空会话**能切预设。
 
 ## 思考强度的档位文案:星巴克杯型

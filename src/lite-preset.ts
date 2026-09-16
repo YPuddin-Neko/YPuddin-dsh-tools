@@ -30,7 +30,7 @@
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import type { SettingsScope } from '@deepseek-ai/dsh-settings'
 import type { ToolsSettings } from './settings.ts'
 
@@ -38,10 +38,28 @@ import type { ToolsSettings } from './settings.ts'
 export const LITE_PRESET_ID = 'yp-lite'
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v3'
+const MANAGED_MARK = 'yp-managed: v4'
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
-const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的精简组装。保留读 / 写 / 编辑 / 检索 / Shell / 待办 /
+/**
+ * 工作流引擎行。DSH 0.1.6 删掉了 `dsh-workflow-worker-thread`,标准预设换成
+ * `dsh-workflow-ptc`(PTC 运行时由宿主组合提供,预设不用管);0.1.5 只有前者。
+ * 预设文件引用一个宿主没有的包会整个加载失败,所以按宿主实际装了哪个来写。
+ */
+type WorkflowEngine = 'ptc' | 'worker-thread'
+
+const WORKFLOW_ROWS: Record<WorkflowEngine, string> = {
+  ptc: `    - id: workflow-ptc
+      name: '@deepseek-ai/dsh-workflow-ptc'
+      config:
+        provider: spawn`,
+  'worker-thread': `    - id: workflow-worker-thread
+      name: '@deepseek-ai/dsh-workflow-worker-thread'
+      config:
+        provider: spawn`,
+}
+
+const composition = (engine: WorkflowEngine): string => `${HEADER}# 轻量模式:面向第三方 / 本地模型的精简组装。保留读 / 写 / 编辑 / 检索 / Shell / 待办 /
 # 提问 / 技能 / 目标 / 网页 / 计划模式 / 子代理(派出去等结果的 one-shot 形态)/ 工作流;
 # 不带后台代理管理三件套(list_agents、send_message、interrupt_agent)、后台任务 jobs、
 # ralph、产物。要增删某个能力,照 DSH 自带的标准预设
@@ -173,10 +191,7 @@ const COMPOSITION = `${HEADER}# 轻量模式:面向第三方 / 本地模型的�
   isolate:
     workflowEngine: true
   config:
-    - id: workflow-worker-thread
-      name: '@deepseek-ai/dsh-workflow-worker-thread'
-      config:
-        provider: spawn
+${WORKFLOW_ROWS[engine]}
 
     - id: tool-workflow
       name: '@deepseek-ai/dsh-tool-workflow'
@@ -221,6 +236,19 @@ export function litePresetDir(): string {
   return join(dshHome(), '.agent-presets', LITE_PRESET_ID)
 }
 
+/**
+ * 宿主装的是哪个工作流引擎:看 profile 链接农场 `<DSH_HOME>/profiles/node_modules/@deepseek-ai/`
+ * 里哪个包在(stat 会跟符号链接,升级后残留的悬空链接算不在)。两个都摸不到就按当前
+ * 上游(ptc)写——预设文件里只能写一个名字,宁可押新版。
+ */
+async function detectWorkflowEngine(): Promise<WorkflowEngine> {
+  const farm = join(dshHome(), 'profiles', 'node_modules', '@deepseek-ai')
+  const present = async (pkg: string): Promise<boolean> => stat(join(farm, pkg)).then(() => true, () => false)
+  if (await present('dsh-workflow-ptc')) return 'ptc'
+  if (await present('dsh-workflow-worker-thread')) return 'worker-thread'
+  return 'ptc'
+}
+
 /** 读文件;不存在返回 undefined。 */
 async function readOrUndefined(path: string): Promise<string | undefined> {
   try {
@@ -245,12 +273,14 @@ async function reconcileFile(path: string, content: string): Promise<'written' |
 /** 装上(开启时落盘并跟版本;关闭时只删仍归插件的文件)。 */
 async function apply(on: boolean, log: (line: string) => void): Promise<void> {
   const dir = litePresetDir()
+  const engine = await detectWorkflowEngine()
   const files: [string, string][] = [
-    [join(dir, 'agent.cordis.yml'), COMPOSITION],
+    [join(dir, 'agent.cordis.yml'), composition(engine)],
     [join(dir, 'preset.yml'), METADATA],
   ]
   if (on) {
     await mkdir(dir, { recursive: true })
+    log(`lite-preset: 工作流引擎按宿主取 ${engine === 'ptc' ? 'dsh-workflow-ptc' : 'dsh-workflow-worker-thread'}`)
     for (const [path, content] of files) {
       const result = await reconcileFile(path, content)
       if (result === 'written') log(`lite-preset: 写入 ${path}`)

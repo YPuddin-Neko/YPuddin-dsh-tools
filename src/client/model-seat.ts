@@ -243,12 +243,15 @@ function hash2(a: number, b: number): number {
 }
 
 /**
- * 星露谷皮的滑轨填充:夜空。**整片天随档位变**,不只是露出多少——
- *   月相:关闭档只有一牙,越往上越圆,顶档满月带光晕;
- *   星星:远近两层的密度随档位涨(低档稀疏冷清、高档满天);
- *   极光:低档几乎没有,中段起两条错相的带子越来越宽越亮;
- *   星云:过了六成才浮出来的紫红色尘带,顶档最浓;
- *   流星:低档偶尔一条,高档三条轮着划。
+ * 星露谷皮的滑轨填充:夜空。**整片天随档位换样子**,不是只换露出多少——
+ *   底色:深海蓝黑 → 靛蓝 → 紫罗兰 → 品红紫,一路暖过去(这一项最容易一眼看出来);
+ *   月相:一牙月牙盈到满月,顶档加日冕环;
+ *   星星:密度、亮度、闪烁速度一起涨,顶档星色走棱彩轮转;
+ *   极光:低档几乎没有,高档三条错相带子来回扫;
+ *   星云:过四成浮出,越往上越浓;
+ *   银河:过七成才有的斜向尘带,顶档带亮核并随呼吸脉动;
+ *   流星:一条 → 四条,周期从 6 秒缩到 1.6 秒;
+ *   顶档另有星尘从右向左飘。
  * 全部按 2px 像素格画、透明度量化成 3 档,保持颗粒感;相位只依赖轨道绝对坐标和
  * 时间,knob 移动时图案原地不动(拖动时天不会跟着平移)。
  */
@@ -263,93 +266,135 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
   const rows = Math.ceil(height / cell)
   const px = (cx: number, cy: number, color: string): void => { context.fillStyle = color; context.fillRect(cx * cell, cy * cell, cell, cell) }
   const level = (v: number): number => Math.round(Math.max(0, Math.min(1, v)) * 3) / 3
-  // 档位强度:0=关闭档的冷清夜,1=顶档的满天。曲线略微前重,低档之间也能看出差别。
   const lift = Math.max(0, Math.min(1, fx.position))
-  const warm = Math.pow(lift, 0.75)
+  const warm = Math.pow(lift, 0.72)
+  const top = lift > 0.92
   context.save()
   context.beginPath()
   context.rect(0, 0, origin, height)
   context.clip()
-  // 星云:过六成才出现的紫红尘带,低频噪声堆出来,顶档最浓。
-  if (warm > 0.58) {
-    const nebula = (warm - 0.58) / 0.42
+
+  // 底色:四个锚点按档位插值,半透明压在 CSS 渐变之上——换一档整条天的色温就变一次。
+  const anchors: [number, number, number][] = [[10, 14, 34], [26, 24, 74], [52, 26, 94], [86, 30, 112]]
+  const span = (anchors.length - 1) * warm
+  const lowIndex = Math.min(anchors.length - 2, Math.floor(span))
+  const mix = span - lowIndex
+  const a0 = anchors[lowIndex] ?? anchors[0]
+  const a1 = anchors[lowIndex + 1] ?? a0
+  const wash = a0.map((v, i) => Math.round(v + ((a1[i] ?? v) - v) * mix))
+  context.fillStyle = `rgba(${String(wash[0])},${String(wash[1])},${String(wash[2])},0.62)`
+  context.fillRect(0, 0, origin, height)
+
+  // 银河:过七成才有的斜向尘带,顶档亮核随呼吸脉动。
+  if (warm > 0.66) {
+    const galaxy = (warm - 0.66) / 0.34
+    const pulse = top ? 0.75 + 0.25 * Math.sin(time * 0.0026) : 1
     for (let cx = 0; cx < cols; cx += 1) {
+      const center = rows / 2 + Math.sin(cx / 22 + 0.6) * 1.4 - (cx / cols - 0.5) * 2.2
       for (let cy = 0; cy < rows; cy += 1) {
-        const n = Math.sin(cx / 13 + cy / 5 + time * 0.00018) * 0.5 + Math.sin(cx / 6.5 - cy / 8 - time * 0.00011) * 0.5
-        const a = level((n - 0.45) * 0.8 * nebula)
+        const d = Math.abs(cy - center)
+        if (d > 3.4) continue
+        const grain = hash2(cx * 3 + 11, cy * 7 + 3)
+        if (grain < 0.58) continue
+        const a = level((1 - d / 3.4) * 0.55 * galaxy * pulse * grain)
         if (a <= 0) continue
-        px(cx, cy, ((cx + cy) & 3) === 0 ? `rgba(196,120,230,${String(a * 0.5)})` : `rgba(128,72,190,${String(a * 0.45)})`)
+        px(cx, cy, grain > 0.88 ? `rgba(255,246,220,${String(a)})` : `rgba(178,158,232,${String(a * 0.7)})`)
       }
     }
   }
-  // 极光:两条错相的正弦带,青/紫交替;低档几乎不可见,越往上越宽越亮。
-  const auroraWidth = 0.8 + 2.2 * warm
-  const auroraGain = 0.06 + 0.4 * warm
-  for (let cx = 0; cx < cols; cx += 1) {
-    const wave = Math.sin(cx / 9 + time * 0.00035) * (1 + warm) + Math.sin(cx / 4.2 - time * 0.0006) * 0.7
-    const center = rows / 2 + wave
-    for (let cy = 0; cy < rows; cy += 1) {
-      const d = Math.abs(cy - center)
-      if (d > auroraWidth) continue
-      const a = level((1 - d / auroraWidth) * auroraGain)
-      if (a <= 0) continue
-      const teal = ((cx + Math.floor(time / 900)) & 3) < 2
-      px(cx, cy, teal ? `rgba(70,200,190,${String(a)})` : `rgba(150,95,225,${String(a)})`)
+
+  // 星云:过四成浮出的紫红尘带,低频噪声堆出来。
+  if (warm > 0.38) {
+    const nebula = (warm - 0.38) / 0.62
+    for (let cx = 0; cx < cols; cx += 1) {
+      for (let cy = 0; cy < rows; cy += 1) {
+        const n = Math.sin(cx / 13 + cy / 5 + time * 0.00018) * 0.5 + Math.sin(cx / 6.5 - cy / 8 - time * 0.00011) * 0.5
+        const a = level((n - 0.45) * 0.9 * nebula)
+        if (a <= 0) continue
+        px(cx, cy, ((cx + cy) & 3) === 0 ? `rgba(226,130,255,${String(a * 0.42)})` : `rgba(150,80,214,${String(a * 0.36)})`)
+      }
     }
   }
-  // 远层星(1 格,密而暗,慢闪)/ 近层星(2 格十字,亮,快闪):密度随档位涨,
-  // 位置与相位由格子哈希决定(帧间稳定,不会闪烁乱跳)。
-  const farCut = 0.012 + 0.075 * warm
-  const nearCut = 0.997 - 0.022 * warm
+
+  // 极光:两条(高档三条)错相正弦带,青/紫交替;宽度与亮度随档位猛涨。
+  const auroraWidth = 0.5 + 3.4 * warm
+  const auroraGain = 0.03 + 0.38 * warm
+  const bands = warm > 0.7 ? 3 : 2
+  for (let band = 0; band < bands; band += 1) {
+    const drift = 0.00035 + band * 0.00022
+    for (let cx = 0; cx < cols; cx += 1) {
+      const wave = Math.sin(cx / (9 - band) + time * drift + band * 2) * (1 + warm * 1.6)
+        + Math.sin(cx / 4.2 - time * 0.0006) * 0.7
+      const center = rows / 2 + wave + (band - 1) * 1.2
+      for (let cy = 0; cy < rows; cy += 1) {
+        const d = Math.abs(cy - center)
+        if (d > auroraWidth) continue
+        const a = level((1 - d / auroraWidth) * auroraGain)
+        if (a <= 0) continue
+        const teal = ((cx + band * 2 + Math.floor(time / 700)) & 3) < 2
+        px(cx, cy, teal ? `rgba(70,220,205,${String(a)})` : `rgba(165,105,245,${String(a)})`)
+      }
+    }
+  }
+
+  // 星星:远层(1 格暗)/ 近层(带十字光芒、亮);密度、亮度、闪速一起随档位涨,
+  // 顶档近层星按位置走棱彩色相轮转。
+  const farCut = 0.008 + 0.085 * warm
+  const nearCut = 0.998 - 0.032 * warm
+  const twinkle = 0.6 + 1.8 * warm
   for (let cx = 0; cx < cols; cx += 1) {
     for (let cy = 0; cy < rows; cy += 1) {
       const h1 = hash2(cx, cy)
       if (h1 < farCut) {
-        const tw = level(0.35 + 0.65 * Math.max(0, Math.sin(time * 0.0019 + h1 * 40)))
-        if (tw > 0) px(cx, cy, `rgba(210,220,255,${String(tw * (0.45 + 0.3 * warm))})`)
+        const tw = level(0.35 + 0.65 * Math.max(0, Math.sin(time * 0.0019 * twinkle + h1 * 40)))
+        if (tw > 0) px(cx, cy, `rgba(210,220,255,${String(tw * (0.4 + 0.45 * warm))})`)
       } else if (h1 > nearCut) {
-        const tw = level(0.4 + 0.6 * Math.max(0, Math.sin(time * 0.0031 + h1 * 90)))
+        const tw = level(0.4 + 0.6 * Math.max(0, Math.sin(time * 0.0031 * twinkle + h1 * 90)))
         if (tw <= 0) continue
-        const gold = hash2(cy, cx) > 0.5
-        const core = gold ? `rgba(255,222,120,${String(tw)})` : `rgba(255,248,220,${String(tw)})`
+        const hue = top ? (Math.floor((time / 160 + h1 * 30) % 6)) : -1
+        const prism = ['255,90,90', '255,170,60', '255,235,110', '110,230,110', '90,175,255', '210,110,255']
+        const core = hue >= 0 ? `rgba(${prism[hue] ?? '255,248,220'},${String(tw)})` : (hash2(cy, cx) > 0.5 ? `rgba(255,222,120,${String(tw)})` : `rgba(255,248,220,${String(tw)})`)
         px(cx, cy, core)
         if (tw >= 0.66) {
-          const arm = gold ? `rgba(255,222,120,${String(tw * 0.45)})` : `rgba(255,248,220,${String(tw * 0.45)})`
+          const arm = hue >= 0 ? `rgba(${prism[hue] ?? '255,248,220'},${String(tw * 0.5)})` : `rgba(255,240,190,${String(tw * 0.45)})`
           px(cx + 1, cy, arm); px(cx - 1, cy, arm); px(cx, cy + 1, arm); px(cx, cy - 1, arm)
         }
       }
     }
   }
-  // 像素月:8x8 圆盘按档位盈亏——关闭档一牙月牙,顶档满月加一圈光晕。
-  // 阴影球从左压过来,phase 越大压得越少(跟游戏里月相一路变圆同一个意思)。
-  const mx0 = 3
-  const my0 = 1
+
+  // 像素月:阴影球离月心越远月亮越圆——低档 -1.4(只剩左缘一牙)→ 顶档 7.2(满月)。
+  // 圆心按轨道中线算(写死行号会随轨道高度偏上/偏下——24px 轨道上实测偏上 2px)。
+  const moonCx = 7
+  const moonCy = Math.round(rows / 2)
   const moonR = 3.6
-  // 阴影球离月心越远,月亮越圆:低档 -1.4(几乎全遮,只剩左缘一牙)→ 顶档 7.2(满月)。
   const shadow = 8.6 * warm - 1.4
   for (let cy = -4; cy <= 4; cy += 1) {
     for (let cx = -4; cx <= 4; cx += 1) {
       const d = Math.sqrt(cx * cx + cy * cy)
       if (d > moonR) continue
-      const lit = Math.sqrt((cx - shadow) * (cx - shadow) + cy * cy) > moonR
-      if (!lit) continue
+      const litMoon = Math.sqrt((cx - shadow) * (cx - shadow) + cy * cy) > moonR
+      if (!litMoon) continue
       const edge = d > moonR - 1
-      px(mx0 + 4 + cx, my0 + 4 + cy, edge ? 'rgba(255,240,180,.7)' : 'rgba(255,246,205,.95)')
+      px(moonCx + cx, moonCy + cy, edge ? 'rgba(255,240,180,.7)' : 'rgba(255,246,205,.95)')
     }
   }
-  if (warm > 0.9) {
-    for (let cy = -5; cy <= 5; cy += 1) {
-      for (let cx = -5; cx <= 5; cx += 1) {
+  // 满月日冕:顶档专属,一圈随呼吸胀缩的光晕。
+  if (top) {
+    const corona = moonR + 1.2 + 0.9 * (0.5 + 0.5 * Math.sin(time * 0.0022))
+    for (let cy = -6; cy <= 6; cy += 1) {
+      for (let cx = -6; cx <= 6; cx += 1) {
         const d = Math.sqrt(cx * cx + cy * cy)
-        if (d <= moonR || d > moonR + 1.6) continue
-        px(mx0 + 4 + cx, my0 + 4 + cy, 'rgba(255,240,180,.18)')
+        if (d <= moonR || d > corona) continue
+        px(moonCx + cx, moonCy + cy, `rgba(255,240,180,${String(level((1 - (d - moonR) / 2.2) * 0.4))})`)
       }
     }
   }
-  // 流星:条数与频次随档位涨(低档一条慢慢来,顶档三条轮着划),6 格渐隐尾。
-  const showers = warm > 0.72 ? 3 : warm > 0.34 ? 2 : 1
+
+  // 流星:一条 → 四条,周期 6s → 1.6s,6 格渐隐尾。
+  const showers = 1 + Math.floor(warm * 3.2)
   for (let k = 0; k < showers; k += 1) {
-    const period = (5200 - 2400 * warm) + k * 1900
+    const period = (6000 - 4400 * warm) + k * 1100
     const t = ((time + k * 1300) % period) / period
     if (t > 0.42) continue
     const head = (1 - t / 0.42) * (cols + 10) - 4
@@ -360,6 +405,27 @@ function paintSky(context: CanvasRenderingContext2D, width: number, height: numb
       px(Math.round(head + tail * 1.4), Math.round(hy - tail * 0.35), `rgba(255,250,230,${String(a)})`)
     }
   }
+
+  // 顶档星尘:一层从右向左飘的细碎金点,给拉满一个"在动"的整体感。
+  if (top) {
+    for (let i = 0; i < 26; i += 1) {
+      const seed = hash2(i * 31 + 7, 13)
+      const x = (cols + 6) - ((time * (0.014 + seed * 0.02) + seed * cols) % (cols + 12))
+      const y = 1 + Math.floor(seed * (rows - 2))
+      px(Math.round(x), y, `rgba(255,235,170,${String(level(0.35 + 0.4 * seed))})`)
+    }
+  }
+
+  // 右缘渐隐:硬裁会在把手前留一条笔直竖线——星形把手有缺口遮不住,那条线在
+  // 非拉满档特别扎眼。用 destination-out 的横向渐变把最后 14px 擦成渐隐。
+  context.globalCompositeOperation = 'destination-out'
+  const fade = context.createLinearGradient(Math.max(0, origin - 14), 0, origin, 0)
+  fade.addColorStop(0, 'rgba(0,0,0,0)')
+  fade.addColorStop(1, 'rgba(0,0,0,1)')
+  context.fillStyle = fade
+  context.fillRect(Math.max(0, origin - 14), 0, 14, height)
+  context.globalCompositeOperation = 'source-over'
+
   // 把手后的星尘/彗尾:拖动时拉长且亮,拉满时常驻淡金。
   const trailLen = fx.dragging ? 14 : fx.top ? 9 : 0
   if (trailLen > 0) {
@@ -464,6 +530,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const [ladders, setLadders] = useState<Record<string, Ladder | null>>({})
   const [borrowError, setBorrowError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  /** 上一份非空档位表:切模型的空窗期顶着用,避免滑轨闪没。 */
+  const lastStopsRef = useRef<Stop[]>([])
   /**
    * 窄列紧凑标记。DSH 0.1.5 的原生右侧栏一展开,对话列可能只剩 ~400px,而这个
    * 座位比它顶替掉的原生模型座宽,会把 composer 的控件行挤到第二排。用 composer
@@ -504,8 +572,10 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
 
   const current = state.current
   const ladderKey = current === null ? '' : `${current.provider}/${current.model}`
+  // 梯子一挂载就拉,不等弹层打开:借了格的模型(键 xhigh 指着 wire high)在梯子到位前
+  // 只能按键名显示,触发钮会写着「超大杯」、点开却是「大杯」。每个模型一页只拉一次。
   useEffect(() => {
-    if (!open || current === null || Object.hasOwn(ladders, ladderKey)) return
+    if (current === null || Object.hasOwn(ladders, ladderKey)) return
     const key = ladderKey
     let cancelled = false
     void fetch(`/ypuddin/effort-ladder?provider=${encodeURIComponent(current.provider)}&model=${encodeURIComponent(current.model)}`)
@@ -516,7 +586,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         setLadders(prev => ({ ...prev, [key]: value !== null && value.ladder.length > 0 ? value : null }))
       })
     return () => { cancelled = true }
-  }, [open, ladderKey])
+  }, [ladderKey])
   const group = current === null ? undefined : state.groups.find(g => g.id === current.provider)
   const exact = current === null ? undefined : group?.models.find(m => m.id === current.model)
   // 会话模型已不在目录:provider 只剩一个模型就拿它顶上(提交时自愈)。
@@ -525,7 +595,16 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const reasoning = target?.reasoning
   const ladder = ladders[ladderKey] ?? undefined
   const ladderStops = reasoning === undefined || ladder === undefined ? undefined : ladderStopsOf(reasoning, ladder)
-  const stops = ladderStops ?? (reasoning === undefined ? [] : stopsOf(reasoning))
+  const freshStops = ladderStops ?? (reasoning === undefined ? [] : stopsOf(reasoning))
+  // 换模型 / 提交档位这一瞬,目录可能还没给出新模型的档位元数据(stops 空),
+  // 直接渲染就会让整条滑轨被"未提供档位"那行顶掉再回来——看着就是闪一下。
+  // 忙碌期间沿用上一份非空档位表顶着,等目录就位再换。
+  if (freshStops.length > 1) lastStopsRef.current = freshStops
+  const stops = freshStops.length > 1
+    ? freshStops
+    : (state.status === 'selecting' || state.status === 'loading') && lastStopsRef.current.length > 1
+        ? lastStopsRef.current
+        : freshStops
   const effective = current !== null && stops.some(stop => stop.effort === current.reasoningEffort)
     ? current.reasoningEffort
     : reasoning?.defaultEffort
@@ -651,7 +730,9 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
             'aria-hidden': true,
           }, h('circle', { cx: 4, cy: 4, r: 3 }))),
           // knob 也带 data-tier:星露谷皮把它换成对应品质的星(滑到哪档星升到哪个品质)。
-          h('svg', { className: 'yp-seat-knob', 'data-tier': tierOf(shownIndex), width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
+          // 星色只在提交后变:跟着拖会沿途连换十来种颜色,看着就是在闪;
+          // 拖动中的位置反馈交给滑轨填充和下面那行档位文案,足够了。
+          h('svg', { className: 'yp-seat-knob', 'data-tier': tierOf(restIndex), width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': true },
             h('circle', { cx: 12, cy: 12, r: 11 })),
           // 伴生层:默认皮 display:none;星露谷皮在拉满档绕着星眨小闪光。
           h('span', { className: 'yp-seat-rider', 'aria-hidden': true }),
@@ -752,7 +833,14 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       className: `yp-seat-trigger${open ? ' is-open' : ''}`,
       'data-tier': stops.length > 1 ? tierOf(restIndex) : undefined,
       disabled,
-      title: !available ? '子代理会话不可选模型' : (resolveError !== undefined && directory === undefined ? `模型目录未就绪:${resolveError}` : (effortLabel !== undefined && shown?.effort !== undefined ? `模型与思考强度(${effortLabel} = ${shown.effort})` : '模型与思考强度')),
+      // 只在"点了没反应"时解释原因;正常态不挂 title——钮面上已经写着模型和档位,
+      // 再弹个 tip 纯属噪音,梯子模式下它显示的还是借用的键名(与实际 wire 不符)。
+      ...!available
+        ? { title: '子代理会话不可选模型' }
+        : resolveError !== undefined && directory === undefined
+          ? { title: `模型目录未就绪:${resolveError}` }
+          : {},
+      'aria-label': effortLabel === undefined ? '模型与思考强度' : `模型与思考强度:${modelLabel} ${effortLabel}`,
       'aria-haspopup': 'true',
       'aria-expanded': open,
       onClick: () => { setOpen(value => !value) },

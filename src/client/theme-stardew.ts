@@ -36,7 +36,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 28
+const ASSET_VERSION = 29
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -550,6 +550,16 @@ body[${ATTR}] .yp-seat-fill {
   transition: clip-path .16s steps(6);
 }
 body[${ATTR}] .yp-seat-fill::after { content: none; }
+/* 填充右缘改成渐隐:原本 clip-path 是一刀直切,星形把手的缺口遮不住那条竖线
+   (非拉满档尤其扎眼)。换成跟着 --yp-p 走的遮罩,最后 14px 淡出;canvas 那层
+   用 destination-out 做了同样的收尾,两层一起消失才不留边。 */
+body[${ATTR}] .yp-seat-fill {
+  clip-path: none;
+  --yp-edge: calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--yp-edge) - 14px), transparent var(--yp-edge));
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--yp-edge) - 14px), transparent var(--yp-edge));
+  transition: -webkit-mask-image .22s cubic-bezier(.22, 1, .36, 1), mask-image .22s cubic-bezier(.22, 1, .36, 1);
+}
 body[${ATTR}] .yp-seat-fx { display: block; mix-blend-mode: normal; }
 body[${ATTR}] .yp-seat-dot { width: 4px !important; height: 4px !important; background: #5a1e26; filter: none; }
 body[${ATTR}] .yp-seat-dot circle { display: none; }

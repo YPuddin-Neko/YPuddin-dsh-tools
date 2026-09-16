@@ -203,6 +203,8 @@ DSH 0.1.5 的原生右侧栏(文件树 + 文本预览)功能有限,而工作台�
 
 **真 PTY 交互终端**(xterm 渲染,内联进 bundle;零原生依赖——宿主用系统 python3 的 `pty.fork` 起你的登录 shell,颜色/交互程序/提示符主题全都真实)。多终端标签、+ 新建、× 关闭;shell 工作目录=当前会话工作区;输出走 SSE(断线重连回放最近 256KB),输入按帧合并;**面板拖宽/切换回来自动重排尺寸**(xterm FitAddon + fd3 控制管道 `TIOCSWINSZ`+`SIGWINCH`,不需要 node-pty)。
 
+**shell 由宿主决定、进程由宿主持有**(0.92.0,对齐 0.1.6 原生终端侧栏的三件事):「+ 新终端」点开是宿主已安装 shell 的选单(`GET ?op=shells` = `/etc/shells` ∩ 可执行,`$SHELL` 排第一;`create` 只接受这份名单里的路径,浏览器给不出的字串到不了 `exec`);**双击页签改名**(`PUT rename`,名字存宿主侧);**关掉工作台或刷新页面只是断开观看,shell 照跑**——下次打开终端页先 `GET ?op=list` 把还活着的 shell 全部接回(环形缓冲回放屏幕、名字照旧),只有页签上的 × 才结束进程。默认页签名 = shell 名 + 序号(`zsh 1` / `bash 1`)。
+
 **Nerd Font 提示符图标**(powerlevel10k 之类的  分支 /  三角分隔):字体栈优先用浏览器本机已装的 Nerd Font(MesloLGS NF / JetBrainsMono NF 等按名回落),没有就通过 `@font-face` 从**宿主机直供**其安装的 `MesloLGS NF`(`GET ?op=font`,固定候选路径、无浏览器输入进文件系统)——远程浏览器(手机等)也能渲染出真图标而不是空方框;开终端前会等字体就绪(封顶 2.5s)再让 xterm 量格宽,宿主一个 Nerd Font 都没有时按普通等宽字体降级。**限制**:仅 macOS/Linux 宿主;DSH 退出时所有终端随之结束。
 
 > 仍然不做的:Office 三件套预览、拖拽分栏/底部双工作台。需要它们直接装 better-sidebar,与本插件可共存。

@@ -5,6 +5,13 @@
  * strip; each shell starts in the CURRENT session's workspace, and panel
  * resizes reach the pty live (`op=resize` over the host's fd-3 control pipe).
  *
+ * Shells belong to the host, not to this page: closing the workbench or
+ * reloading only detaches the viewer, and the next visit asks `?op=list` and
+ * re-attaches every live shell (the host ring replays its screen). Only the
+ * tab's × kills the process. The 「+」 button offers the host's installed
+ * shells (`?op=shells`); double-clicking a tab renames it (kept host-side, so
+ * the name survives reloads too).
+ *
  * Prompt glyphs (powerlevel10k / Nerd Font icons) need a Nerd Font in the
  * browser: the font stack prefers locally installed ones by name, and an
  * `@font-face` fallback downloads the HOST's installed font over
@@ -124,15 +131,20 @@ export function buildTermPanel(deps: {
   newBtn.type = 'button'
   newBtn.className = 'yp-wb-btn'
   newBtn.textContent = '+ 新终端'
-  newBtn.title = '在当前会话的工作区开一个 shell(尺寸取当前面板大小)'
+  newBtn.title = '在当前会话的工作区开一个 shell;点开选 shell,双击页签改名'
   strip.appendChild(newBtn)
+  // shell 选单:挂在面板上的小浮层,列表来自宿主 ?op=shells(只在第一次点开时拉一次)
+  const menu = document.createElement('div')
+  menu.className = 'yp-wb-termmenu'
+  menu.hidden = true
+  let shells: { path: string; name: string; default: boolean }[] | undefined
   const body = document.createElement('div')
   body.className = 'yp-wb-termbody'
   const empty = document.createElement('div')
   empty.className = 'yp-wb-empty'
   empty.textContent = '还没有终端。点「+ 新终端」在当前会话的工作区开一个 shell。'
   body.appendChild(empty)
-  el.append(strip, body)
+  el.append(strip, menu, body)
 
   const instances: TermInstance[] = []
   let active: TermInstance | undefined
@@ -176,6 +188,38 @@ export function buildTermPanel(deps: {
     }
   }
 
+  /** Inline rename: the label becomes an input; Enter / blur commits, Escape cancels. */
+  const beginRename = (inst: TermInstance, label: HTMLSpanElement): void => {
+    if (!inst.alive || inst.tab.querySelector('input') !== null) return
+    const input = document.createElement('input')
+    input.className = 'yp-wb-termrename'
+    input.value = inst.title
+    input.maxLength = 60
+    input.setAttribute('aria-label', '终端名')
+    label.replaceWith(input)
+    input.focus()
+    input.select()
+    let done = false
+    const finish = (commit: boolean): void => {
+      if (done) return
+      done = true
+      const next = input.value.trim()
+      input.replaceWith(label)
+      if (!commit || next.length === 0 || next === inst.title) return
+      inst.title = next
+      label.textContent = next
+      void tput({ op: 'rename', id: inst.id, title: next }).catch((err: unknown) => {
+        deps.setStatus(err instanceof Error ? err.message : String(err))
+      })
+    }
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true) }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false) }
+      e.stopPropagation()
+    })
+    input.addEventListener('blur', () => { finish(true) })
+  }
+
   const closeOne = (inst: TermInstance, killRemote: boolean): void => {
     inst.stream?.close()
     inst.term.dispose()
@@ -188,7 +232,89 @@ export function buildTermPanel(deps: {
     if (instances.length === 0) body.appendChild(empty)
   }
 
-  const create = async (): Promise<void> => {
+  /** Wire the SSE viewer of a host shell into an instance (ring replays the screen first). */
+  const attachStream = (inst: TermInstance): void => {
+    inst.stream?.close()
+    const stream = new EventSource(`${TERMINAL_ROUTE}?op=stream&id=${encodeURIComponent(inst.id)}`)
+    inst.stream = stream
+    stream.addEventListener('data', (event) => { inst.term.write(b64Bytes((event as MessageEvent<string>).data)) })
+    stream.addEventListener('exit', () => {
+      inst.alive = false
+      inst.term.write('\r\n\x1b[2m[进程已退出,标签可关闭]\x1b[0m\r\n')
+      stream.close()
+    })
+    stream.onerror = () => {
+      if (inst.alive) inst.term.write('\r\n\x1b[2m[输出流断开,重连中…]\x1b[0m\r\n')
+    }
+  }
+
+  /**
+   * Build the xterm + tab for a host-side shell (freshly created or re-attached
+   * after a reload). No stream yet — callers attach once the id is final.
+   */
+  const mount = (id: string, title: string, fontSize: number): TermInstance => {
+    empty.remove()
+    const container = document.createElement('div')
+    container.className = 'yp-wb-termhost'
+    body.appendChild(container)
+    const term = new Terminal({
+      fontSize,
+      fontFamily: TERM_FONT_STACK,
+      customGlyphs: true,
+      cursorBlink: true,
+      scrollback: 4000,
+      theme: {
+        background: cssVar('--dsw-alias-bg-layer-1', '#111418'),
+        foreground: cssVar('--dsw-alias-label-primary', '#d7dae0'),
+        cursor: cssVar('--dsw-alias-label-primary', '#d7dae0'),
+      },
+    })
+    const fit = new FitAddon()
+    term.loadAddon(fit)
+    term.open(container)
+    try { fit.fit() } catch { /* hidden container; refit on activation */ }
+    const inst: TermInstance = { id, title, term, fit, container, tab: document.createElement('button'), stream: undefined, alive: true }
+    inst.tab.type = 'button'
+    inst.tab.className = 'yp-wb-termtab'
+    inst.tab.title = '双击改名'
+    const label = document.createElement('span')
+    label.className = 'yp-wb-termlabel'
+    label.textContent = inst.title
+    const close = document.createElement('span')
+    close.className = 'yp-wb-termclose'
+    close.textContent = '×'
+    close.title = '关闭终端(结束进程)'
+    inst.tab.append(label, close)
+    inst.tab.addEventListener('click', (e) => {
+      if (e.target === close) { closeOne(inst, true); return }
+      activate(inst)
+    })
+    inst.tab.addEventListener('dblclick', (e) => {
+      if (e.target === close) return
+      beginRename(inst, label)
+    })
+    strip.insertBefore(inst.tab, newBtn)
+    instances.push(inst)
+    // Keystrokes coalesce for a frame so a paste is one PUT, not hundreds.
+    let pending = ''
+    let flushTimer: ReturnType<typeof setTimeout> | undefined
+    const flush = (): void => {
+      flushTimer = undefined
+      const data = pending
+      pending = ''
+      if (data.length === 0 || !inst.alive) return
+      void tput({ op: 'input', id: inst.id, data }).catch((err: unknown) => {
+        deps.setStatus(err instanceof Error ? err.message : String(err))
+      })
+    }
+    term.onData((data) => {
+      pending += data
+      flushTimer ??= setTimeout(flush, 8)
+    })
+    return inst
+  }
+
+  const create = async (shell?: string): Promise<void> => {
     const sessionId = deps.getSessionId()
     if (sessionId === undefined) { deps.setStatus('没有活跃会话,无法开终端'); return }
     newBtn.disabled = true
@@ -196,72 +322,23 @@ export function buildTermPanel(deps: {
       // Resolve the Nerd Font BEFORE xterm measures its cell metrics — a font
       // swap after open would leave stale glyph widths.
       await ensureTermFont()
-      empty.remove()
-      counter++
-      const container = document.createElement('div')
-      container.className = 'yp-wb-termhost'
-      body.appendChild(container)
-      const term = new Terminal({
-        fontSize: deps.getFontSize?.() ?? 12.5,
-        fontFamily: TERM_FONT_STACK,
-        customGlyphs: true,
-        cursorBlink: true,
-        scrollback: 4000,
-        theme: {
-          background: cssVar('--dsw-alias-bg-layer-1', '#111418'),
-          foreground: cssVar('--dsw-alias-label-primary', '#d7dae0'),
-          cursor: cssVar('--dsw-alias-label-primary', '#d7dae0'),
-        },
-      })
-      const fit = new FitAddon()
-      term.loadAddon(fit)
-      term.open(container)
-      fit.fit()
-      const created = await tput<{ id: string }>({ op: 'create', sessionId, cols: term.cols, rows: term.rows })
-      const inst: TermInstance = { id: created.id, title: `终端 ${String(counter)}`, term, fit, container, tab: document.createElement('button'), stream: undefined, alive: true }
-      inst.tab.type = 'button'
-      inst.tab.className = 'yp-wb-termtab'
-      const label = document.createElement('span')
-      label.textContent = inst.title
-      const close = document.createElement('span')
-      close.className = 'yp-wb-termclose'
-      close.textContent = '×'
-      close.title = '关闭终端'
-      inst.tab.append(label, close)
-      inst.tab.addEventListener('click', (e) => {
-        if (e.target === close) { closeOne(inst, true); return }
-        activate(inst)
-      })
-      strip.insertBefore(inst.tab, newBtn)
-      instances.push(inst)
-
-      const stream = new EventSource(`${TERMINAL_ROUTE}?op=stream&id=${encodeURIComponent(inst.id)}`)
-      inst.stream = stream
-      stream.addEventListener('data', (event) => { inst.term.write(b64Bytes((event as MessageEvent<string>).data)) })
-      stream.addEventListener('exit', () => {
-        inst.alive = false
-        inst.term.write('\r\n\x1b[2m[进程已退出,标签可关闭]\x1b[0m\r\n')
-        stream.close()
-      })
-      stream.onerror = () => {
-        if (inst.alive) inst.term.write('\r\n\x1b[2m[输出流断开,重连中…]\x1b[0m\r\n')
-      }
-      // Keystrokes coalesce for a frame so a paste is one PUT, not hundreds.
-      let pending = ''
-      let flushTimer: ReturnType<typeof setTimeout> | undefined
-      const flush = (): void => {
-        flushTimer = undefined
-        const data = pending
-        pending = ''
-        if (data.length === 0 || !inst.alive) return
-        void tput({ op: 'input', id: inst.id, data }).catch((err: unknown) => {
-          deps.setStatus(err instanceof Error ? err.message : String(err))
+      // Mount first so the pty is sized from a real fit of this panel; the id is
+      // provisional until the host answers.
+      const inst = mount('pending', '…', deps.getFontSize?.() ?? 12.5)
+      let created: { id: string; title: string; shell: string }
+      try {
+        created = await tput<{ id: string; title: string; shell: string }>({
+          op: 'create', sessionId, cols: inst.term.cols, rows: inst.term.rows, ...(shell === undefined ? {} : { shell }),
         })
+      } catch (err) {
+        closeOne(inst, false)
+        throw err
       }
-      term.onData((data) => {
-        pending += data
-        flushTimer ??= setTimeout(flush, 8)
-      })
+      inst.id = created.id
+      inst.title = created.title
+      const label = inst.tab.querySelector<HTMLSpanElement>('.yp-wb-termlabel')
+      if (label !== null) label.textContent = created.title
+      attachStream(inst)
       activate(inst)
       deps.setStatus('')
     } catch (err) {
@@ -271,7 +348,52 @@ export function buildTermPanel(deps: {
     }
   }
 
-  newBtn.addEventListener('click', () => { void create() })
+  /** Re-attach every live host shell not already mounted (first show, and after a reload). */
+  const attachExisting = async (): Promise<number> => {
+    let rows: { id: string; title: string; shell: string }[] = []
+    try {
+      const res = await fetch(`${TERMINAL_ROUTE}?op=list`, { credentials: 'same-origin' })
+      if (res.ok) rows = ((await res.json()) as { terminals: typeof rows }).terminals
+    } catch { /* host unreachable: behave like "no terminals" */ }
+    if (rows.length === 0) return 0
+    await ensureTermFont()
+    const size = deps.getFontSize?.() ?? 12.5
+    for (const row of rows) {
+      if (instances.some(inst => inst.id === row.id)) continue
+      attachStream(mount(row.id, row.title, size))
+    }
+    return rows.length
+  }
+
+  const showMenu = async (): Promise<void> => {
+    if (shells === undefined) {
+      try {
+        const res = await fetch(`${TERMINAL_ROUTE}?op=shells`, { credentials: 'same-origin' })
+        shells = res.ok ? ((await res.json()) as { shells: typeof shells }).shells ?? [] : []
+      } catch {
+        shells = []
+      }
+    }
+    if (shells === undefined || shells.length <= 1) { void create(); return }
+    menu.replaceChildren(...shells.map((one) => {
+      const item = document.createElement('button')
+      item.type = 'button'
+      item.className = 'yp-wb-termmenu-item'
+      item.textContent = one.default ? `${one.name}(默认)` : one.name
+      item.title = one.path
+      item.addEventListener('click', () => { menu.hidden = true; void create(one.path) })
+      return item
+    }))
+    menu.hidden = false
+    const away = (e: MouseEvent): void => {
+      if (menu.contains(e.target as Node) || e.target === newBtn) return
+      menu.hidden = true
+      document.removeEventListener('mousedown', away, true)
+    }
+    document.addEventListener('mousedown', away, true)
+  }
+
+  newBtn.addEventListener('click', () => { if (menu.hidden) void showMenu(); else menu.hidden = true })
 
   return {
     el,
@@ -280,7 +402,13 @@ export function buildTermPanel(deps: {
       // (the panel may have been resized while another page was showing).
       if (!shown) {
         shown = true
-        if (instances.length === 0) void create()
+        // Reload / reopen: pick up the shells still running on the host; only
+        // when there is none does the first visit open a fresh one.
+        void attachExisting().then((n) => {
+          if (n === 0 && instances.length === 0) return create()
+          activate(instances[instances.length - 1])
+          return undefined
+        })
       } else {
         active?.term.focus()
         setTimeout(() => { refit(active) }, 0)
@@ -296,9 +424,11 @@ export function buildTermPanel(deps: {
       refit(active)
     },
     dispose: () => {
+      // Detach only: shells stay alive on the host (the tab's × is what kills),
+      // so closing the workbench or reloading the page keeps commands running.
       if (refitTimer !== undefined) clearTimeout(refitTimer)
       resizeWatch?.disconnect()
-      for (const inst of [...instances]) closeOne(inst, true)
+      for (const inst of [...instances]) closeOne(inst, false)
       el.remove()
     },
   }

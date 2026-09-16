@@ -731,6 +731,25 @@ body[data-yp-wb-dragging] { transition: none; }
 .yp-wb-termtab[data-active="true"] { background: var(--dsw-alias-interactive-bg-active, rgba(128,128,128,.13)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-termclose { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--dsw-alias-label-tertiary, #8a919e); }
 .yp-wb-termclose:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.16)); color: var(--dsw-alias-label-primary, #1f2329); }
+.yp-wb-termpanel { position: relative; }
+.yp-wb-termmenu {
+  position: absolute; top: 34px; right: 6px; z-index: 5;
+  display: flex; flex-direction: column; min-width: 150px; padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.2)); border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-3, #fff); box-shadow: 0 6px 18px rgba(0,0,0,.18);
+}
+.yp-wb-termmenu[hidden] { display: none; }
+.yp-wb-termmenu-item {
+  appearance: none; border: none; background: transparent; text-align: left; cursor: pointer;
+  font: inherit; font-size: 12px; padding: 6px 10px; border-radius: 5px;
+  color: var(--dsw-alias-label-primary, #1f2329); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.yp-wb-termmenu-item:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.1)); }
+.yp-wb-termrename {
+  width: 96px; font: inherit; font-size: 12px; padding: 1px 4px; border-radius: 4px;
+  border: 1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.35)); background: var(--dsw-alias-bg-layer-3, #fff);
+  color: var(--dsw-alias-label-primary, #1f2329); outline: none;
+}
 .yp-wb-termbody { flex: 1; min-height: 0; position: relative; background: var(--dsw-alias-bg-layer-1, #111418); }
 .yp-wb-termhost { position: absolute; inset: 0; padding: 6px 4px 6px 8px; }
 

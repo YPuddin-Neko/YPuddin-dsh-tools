@@ -505,6 +505,18 @@ body[${ATTR}] .yp-card {
   border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
   border-radius: 0;
 }
+/* 工作台终端的 shell 选单与页签改名框:同一套迷你木框 / 方角 */
+body[${ATTR}] .yp-wb-termmenu {
+  border: 7px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-wb-termmenu { border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch; background: var(--dsw-alias-bg-layer-3); }
+body[${ATTR}] .yp-wb-termmenu-item { border-radius: 0; }
+body[${ATTR}] .yp-wb-termmenu-item:hover { background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-wb-termrename { border-radius: 0; }
 
 /* ---- 思考强度滑块 → 凹槽轨道(选项菜单滑块本尊)+ 品质星把手(关闭=暗星、
    低=银、中=金、最高=紫铱,滑到哪档星升到哪个品质)+ 夜空填充(原创像素夜空

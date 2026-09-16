@@ -8,10 +8,15 @@
  * arrive live over the bridge's fd-3 control pipe (TIOCSWINSZ + SIGWINCH) —
  * zero native dependencies either way.
  *
- * Transport: PUT ops (`create` / `input` / `resize` / `kill`) plus one GET SSE
- * stream per viewer carrying base64 chunks (terminal bytes are binary-ish; SSE
- * frames are text). A ring buffer replays the recent screen to
- * late/reconnecting viewers. GET `?op=font` additionally serves the host's
+ * Transport: PUT ops (`create` / `input` / `resize` / `rename` / `kill`) plus one
+ * GET SSE stream per viewer carrying base64 chunks (terminal bytes are
+ * binary-ish; SSE frames are text). A ring buffer replays the recent screen to
+ * late/reconnecting viewers. Shells outlive their viewers: GET `?op=list`
+ * enumerates the live ones (id / title / shell / session) so a reloaded page
+ * re-attaches instead of orphaning them; GET `?op=shells` lists the host's
+ * installed shells (`/etc/shells` ∩ executable, `$SHELL` first) so the tab strip
+ * can offer a picker — `create` only accepts a shell from that list.
+ * GET `?op=font` additionally serves the host's
  * installed Nerd Font (candidate list below) so remote browsers without one
  * render prompt glyphs (powerlevel10k etc.) instead of tofu. The route sits
  * behind the workbench toggle and the toolbox trust tiers, and every terminal
@@ -27,7 +32,9 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { basename } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -87,12 +94,51 @@ async function serveFont(res: ServerResponse): Promise<void> {
 
 interface TerminalRecord {
   proc: ChildProcessWithoutNullStreams
+  /** Session whose workspace the shell started in (list filter / display). */
+  sessionId: string
+  /** Tab title; user-renamable, kept host-side so a reload shows the same name. */
+  title: string
+  /** Absolute shell path the process runs. */
+  shell: string
+  createdAt: number
   ring: Buffer[]
   ringBytes: number
   viewers: Set<ServerResponse>
   alive: boolean
   /** exit code (or -1 on signal) once dead. */
   exitCode?: number
+}
+
+/** Longest accepted tab title (after trimming; control chars stripped). */
+const MAX_TITLE_CHARS = 60
+
+/**
+ * Installed shells the picker may offer and `create` may run: `/etc/shells`
+ * entries that exist and are executable, with the host's own `$SHELL` first.
+ * Browser input never becomes a path on its own — it must match one of these.
+ * Cached after the first read (the file changes about never).
+ */
+let shellsCache: Promise<string[]> | undefined
+async function installedShells(): Promise<string[]> {
+  shellsCache ??= (async () => {
+    const own = process.env.SHELL !== undefined && process.env.SHELL.length > 0 ? process.env.SHELL : '/bin/zsh'
+    let listed: string[] = []
+    try {
+      listed = (await readFile('/etc/shells', 'utf8')).split('\n').map(line => line.trim()).filter(line => line.startsWith('/'))
+    } catch { /* no /etc/shells: only $SHELL */ }
+    const candidates = [own, ...listed.filter(path => path !== own)]
+    const usable: string[] = []
+    for (const path of candidates) {
+      // Paths ride inside a `sh -c` string below; refuse anything that would need quoting.
+      if (/[\s'"\\$`]/.test(path)) continue
+      try {
+        await access(path, fsConstants.X_OK)
+        usable.push(path)
+      } catch { /* not installed */ }
+    }
+    return usable.length > 0 ? usable : [own]
+  })()
+  return shellsCache
 }
 
 /** Clamp one dimension to sane pty bounds. */
@@ -166,10 +212,9 @@ const PTY_BRIDGE = [
  * itself); later sizes arrive over the fd-3 control pipe. The inner command
  * travels as an argv element (never through a shell string).
  */
-function spawnShell(cwd: string, cols: number, rows: number): ChildProcessWithoutNullStreams {
-  const shell = process.env.SHELL !== undefined && process.env.SHELL.length > 0 ? process.env.SHELL : '/bin/zsh'
-  // cols/rows are clamped integers; the shell path comes from the host's own
-  // environment — neither is browser-controlled text.
+function spawnShell(cwd: string, cols: number, rows: number, shell: string): ChildProcessWithoutNullStreams {
+  // cols/rows are clamped integers; the shell path was matched against
+  // installedShells() (no quoting characters) — neither is free browser text.
   const inner = `stty cols ${String(cols)} rows ${String(rows)} 2>/dev/null; exec ${shell} -il`
   return spawn('python3', ['-c', PTY_BRIDGE, inner], {
     cwd,
@@ -230,14 +275,25 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
     terminals.delete(id)
   }
 
-  const create = async (sessionId: string, cols: number, rows: number): Promise<{ id: string }> => {
+  /** Tab title from browser text: trimmed, control chars stripped, bounded; undefined when empty. */
+  const cleanTitle = (value: unknown): string | undefined => {
+    if (typeof value !== 'string') return undefined
+    const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_TITLE_CHARS)
+    return cleaned.length > 0 ? cleaned : undefined
+  }
+
+  const create = async (sessionId: string, cols: number, rows: number, shellWanted: string | undefined, titleWanted: unknown): Promise<{ id: string; title: string; shell: string }> => {
     if (process.platform === 'win32') throw new Error('终端功能不支持 Windows 宿主')
     if (terminals.size >= MAX_TERMINALS) throw new Error(`终端数已达上限(${String(MAX_TERMINALS)}),先关闭一些`)
     const cwd = await resolveSessionCwd(ctx, sessionId)
     if (cwd === undefined) throw new Error('会话没有工作区目录')
+    const shells = await installedShells()
+    const shell = shellWanted === undefined ? shells[0] ?? '/bin/zsh' : shells.find(path => path === shellWanted)
+    if (shell === undefined) throw new Error('不在宿主已安装 shell 列表里')
     const id = randomUUID()
-    const proc = spawnShell(cwd, cols, rows)
-    const record: TerminalRecord = { proc, ring: [], ringBytes: 0, viewers: new Set(), alive: true }
+    const proc = spawnShell(cwd, cols, rows, shell)
+    const title = cleanTitle(titleWanted) ?? `${basename(shell)} ${String([...terminals.values()].filter(t => t.shell === shell).length + 1)}`
+    const record: TerminalRecord = { proc, sessionId, title, shell, createdAt: Date.now(), ring: [], ringBytes: 0, viewers: new Set(), alive: true }
     terminals.set(id, record)
     proc.stdout.on('data', (chunk: Buffer) => { push(record, chunk) })
     proc.stderr.on('data', (chunk: Buffer) => { push(record, chunk) })
@@ -252,8 +308,9 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
       closeViewers(record)
       terminals.delete(id)
     })
-    return { id }
+    return { id, title, shell }
   }
+
 
   const handler = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (scope.get().workbenchEnabled !== true) { respondJson(res, 404, { error: 'workbench disabled' }); return }
@@ -263,6 +320,21 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
       const url = new URL(req.url ?? '/', 'http://localhost')
       if (url.searchParams.get('op') === 'font') {
         await serveFont(res)
+        return
+      }
+      if (url.searchParams.get('op') === 'shells') {
+        const shells = await installedShells()
+        respondJson(res, 200, { shells: shells.map((path, index) => ({ path, name: basename(path), default: index === 0 })) })
+        return
+      }
+      if (url.searchParams.get('op') === 'list') {
+        // Live shells survive page reloads; the client re-attaches by id instead of
+        // orphaning them. Newest last so tabs come back in creation order.
+        const rows = [...terminals.entries()]
+          .filter(([, record]) => record.alive)
+          .sort((a, b) => a[1].createdAt - b[1].createdAt)
+          .map(([id, record]) => ({ id, title: record.title, shell: record.shell, sessionId: record.sessionId, createdAt: record.createdAt }))
+        respondJson(res, 200, { terminals: rows })
         return
       }
       // SSE viewer: replay the ring, then live chunks + heartbeats.
@@ -292,14 +364,14 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
     }
     try {
       const body = JSON.parse(await readBody(req, MAX_MANAGE_BODY_BYTES)) as {
-        op?: unknown; sessionId?: unknown; id?: unknown; data?: unknown; cols?: unknown; rows?: unknown
+        op?: unknown; sessionId?: unknown; id?: unknown; data?: unknown; cols?: unknown; rows?: unknown; shell?: unknown; title?: unknown
       }
       if (body.op === 'create') {
         if (typeof body.sessionId !== 'string' || body.sessionId.length === 0 || body.sessionId.length > 200) {
           respondJson(res, 400, { error: 'sessionId 缺失' })
           return
         }
-        respondJson(res, 200, await create(body.sessionId, dim(body.cols, 100, 500), dim(body.rows, 30, 200)))
+        respondJson(res, 200, await create(body.sessionId, dim(body.cols, 100, 500), dim(body.rows, 30, 200), typeof body.shell === 'string' ? body.shell : undefined, body.title))
         return
       }
       const id = typeof body.id === 'string' ? body.id : ''
@@ -322,6 +394,14 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
         if (control === undefined) { respondJson(res, 400, { error: '该终端不支持改尺寸' }); return }
         control.write(`R ${String(cols)} ${String(rows)}\n`)
         respondJson(res, 200, { ok: true })
+        return
+      }
+      if (body.op === 'rename') {
+        if (record === undefined) { respondJson(res, 404, { error: '终端不存在或已退出' }); return }
+        const title = cleanTitle(body.title)
+        if (title === undefined) { respondJson(res, 400, { error: '名字不能为空' }); return }
+        record.title = title
+        respondJson(res, 200, { ok: true, title })
         return
       }
       if (body.op === 'kill') {

@@ -53,8 +53,6 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   skillsEnabled: boolean
   /** Git 工具: branch selector above the composer + commit graph, backed by the git route; off by default. */
   gitEnabled: boolean
-  /** 会话归档: manage DSH's archived sessions (list/release/preview/delete); off by default. */
-  archivedEnabled: boolean
   /** 文件工作台: right-side workspace file panel (tree/edit/preview), session-scoped; off by default. */
   workbenchEnabled: boolean
   /** 工作台浏览器新标签默认模式: proxy (host reverse-proxy) / direct (sandboxed iframe) / unlock (no sandbox). */
@@ -141,7 +139,6 @@ export const Config: z<ToolsSettings> = z.object({
   mcpEnabled: z.boolean().default(false),
   skillsEnabled: z.boolean().default(false),
   gitEnabled: z.boolean().default(false),
-  archivedEnabled: z.boolean().default(false),
   workbenchEnabled: z.boolean().default(false),
   workbenchWebMode: z.union([z.const('proxy'), z.const('direct'), z.const('unlock')]).default('proxy'),
   workbenchTermFontSize: z.number().min(9).max(22).default(12.5),

@@ -25,12 +25,11 @@ export function FeatureCard(props: Props) {
   const mcpOn = snapshot.value?.mcpEnabled === true
   const skillsOn = snapshot.value?.skillsEnabled === true
   const gitOn = snapshot.value?.gitEnabled === true
-  const archivedOn = snapshot.value?.archivedEnabled === true
   const workbenchOn = snapshot.value?.workbenchEnabled === true
   const petOn = snapshot.value?.petEnabled === true
   const memoryOn = snapshot.value?.memoryEnabled === true
   const themeOn = snapshot.value?.themeEnabled === true
-  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'visionEnabled' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'archivedEnabled' | 'workbenchEnabled' | 'petEnabled' | 'memoryEnabled' | 'themeEnabled', next: boolean) => {
+  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'visionEnabled' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'workbenchEnabled' | 'petEnabled' | 'memoryEnabled' | 'themeEnabled', next: boolean) => {
     setSaving(field)
     try { await props.store.save({ [field]: next }) } finally { setSaving(undefined) }
   }
@@ -55,7 +54,6 @@ export function FeatureCard(props: Props) {
         createElement(FeatureChip, { label: 'MCP 管理', checked: mcpOn, disabled: busy('mcpEnabled'), onChange: (value) => { void toggle('mcpEnabled', value) } }),
         createElement(FeatureChip, { label: 'Skills 管理', checked: skillsOn, disabled: busy('skillsEnabled'), onChange: (value) => { void toggle('skillsEnabled', value) } }),
         createElement(FeatureChip, { label: 'Git 工具', checked: gitOn, disabled: busy('gitEnabled'), onChange: (value) => { void toggle('gitEnabled', value) } }),
-        createElement(FeatureChip, { label: '会话归档', checked: archivedOn, disabled: busy('archivedEnabled'), onChange: (value) => { void toggle('archivedEnabled', value) } }),
         createElement(FeatureChip, { label: '文件工作台', checked: workbenchOn, disabled: busy('workbenchEnabled'), onChange: (value) => { void toggle('workbenchEnabled', value) } }),
         createElement(FeatureChip, { label: '记忆', checked: memoryOn, disabled: busy('memoryEnabled'), onChange: (value) => { void toggle('memoryEnabled', value) } }),
         createElement(FeatureChip, { label: '主题', checked: themeOn, disabled: busy('themeEnabled'), onChange: (value) => { void toggle('themeEnabled', value) } }),

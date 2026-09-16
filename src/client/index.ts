@@ -28,7 +28,6 @@ import { installPasteToFile } from './paste-file.ts'
 import { UiOptimizePage } from './ui-optimize-page.ts'
 import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
-import { ArchivedPage, setArchivedSessionsRefresh } from './archived-page.ts'
 import { installWorkbench } from './workbench.ts'
 import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
@@ -68,11 +67,6 @@ export function apply(ctx: Context): void {
     refresh?: () => void | Promise<void>
   }
   const sessionsOf = (): SessionsService | undefined => ctx.get('sessions') as SessionsService | undefined
-  // Fallback for archive-page deletes the host could not announce live (the
-  // session was not in memory, so no `host/session-removed` frame fired): a
-  // one-off list re-pull keeps this client's summary store from serving the
-  // dead session until reconnect. See archived-page.ts for the full story.
-  setArchivedSessionsRefresh(() => { void sessionsOf()?.refresh?.() })
   /**
    * Subscribe to the session list, surviving the 0.1.2 boot order: when the
    * service is not up yet at install time, poll until it appears (bounded),
@@ -255,7 +249,6 @@ export function apply(ctx: Context): void {
   gatedSection(() => store.getSnapshot().value?.pluginsEnabled === true, { id: 'ypuddin-plugins', order: 32, label: '插件管理' }, PluginsPage)
   gatedSection(() => store.getSnapshot().value?.mcpEnabled === true, { id: 'ypuddin-mcp', order: 33, label: 'MCP 管理' }, McpPage)
   gatedSection(() => store.getSnapshot().value?.skillsEnabled === true, { id: 'ypuddin-skills', order: 34, label: 'Skills 管理' }, SkillsPage)
-  gatedSection(() => store.getSnapshot().value?.archivedEnabled === true, { id: 'ypuddin-archived', order: 36, label: '会话归档' }, ArchivedPage)
   gatedSection(() => store.getSnapshot().value?.workbenchEnabled === true, { id: 'ypuddin-workbench', order: 37, label: '工作台设置' }, WorkbenchPage)
   gatedSection(() => store.getSnapshot().value?.memoryEnabled === true, { id: 'ypuddin-memory', order: 38, label: '记忆设置' }, MemoryPage)
   gatedSection(() => store.getSnapshot().value?.themeEnabled === true, { id: 'ypuddin-theme', order: 39, label: '主题设置' }, ThemePage)

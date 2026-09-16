@@ -28,7 +28,7 @@ export type ToolsSettings = {
   llmIdleTimeoutSec: number; themeEnabled: boolean; themeActive: string; themePixelFont: boolean; themeCursor: boolean
   modelProbe: boolean; subProvider: string; subModel: string; subEffort: string
   pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean
-  archivedEnabled: boolean; workbenchEnabled: boolean; petEnabled: boolean
+  workbenchEnabled: boolean; petEnabled: boolean
   workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number; browserExecutable: string; agentBrowserEnabled: boolean; agentBrowserPip: boolean
   petSize: number; petOpacity: number; petShowBadge: boolean; petGaze: boolean; petBlink: boolean; petWag: boolean
   memoryEnabled: boolean; mem0Url: string; mem0ApiKey: string; memoryUserId: string; memoryAgentId: string; memoryToolEnabled: boolean

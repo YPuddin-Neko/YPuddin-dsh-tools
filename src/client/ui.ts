@@ -116,14 +116,19 @@ select.yp-input{cursor:pointer}
    收起来,结果只剩一个名字,用户看到的就是"其他强度名字消失了"。 */
 .yp-seat-error{color:var(--dsw-alias-status-error,#c0392b)}
 .yp-seat-model,.yp-seat-back{display:flex;align-items:center;gap:8px;width:100%;margin:6px -6px 0;padding:9px 6px;border:none;border-radius:8px;background:transparent;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;box-sizing:content-box}
-.yp-seat-model{justify-self:center;display:flex;flex-direction:column;align-items:center;gap:1px;max-width:100%;margin:0;padding:5px 12px;border:none;border-radius:12px;background:transparent;font:inherit;color:inherit;cursor:pointer;transition:background .15s}
+.yp-seat-model{justify-self:center;display:flex;flex-direction:column;align-items:center;gap:1px;width:fit-content;max-width:100%;margin:0;padding:5px 12px;border:none;border-radius:12px;background:transparent;font:inherit;color:inherit;cursor:pointer;transition:background .15s}
 .yp-seat-model:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .yp-seat-model-effort{display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:600;color:rgb(var(--yp-glow));line-height:1.3}
 .yp-seat-model-effort .yp-seat-chev{font-size:12px;opacity:.8}
 .yp-seat-model:hover,.yp-seat-back:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .yp-seat-back{margin-top:-6px;margin-bottom:4px;font-weight:600}
 .yp-seat-model-label{flex:none;color:var(--dsw-alias-label-tertiary)}
-.yp-seat-model-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+.yp-seat-model-name{max-width:180px;overflow:hidden;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
+/* 名字超过上限就左右往返滚动(不截断成省略号):滚动距离 --yp-scroll 和时长
+   --yp-scroll-dur 由组件量出 scrollWidth - clientWidth 后写在元素上。 */
+.yp-seat-model-name-in{display:inline-block}
+.yp-seat-model-name[data-scroll] .yp-seat-model-name-in{animation:yp-name-scroll var(--yp-scroll-dur,6s) ease-in-out infinite alternate}
+@keyframes yp-name-scroll{from{transform:none}to{transform:translateX(var(--yp-scroll,0px))}}
 .yp-seat-chev{flex:none;color:var(--dsw-alias-label-tertiary);font-size:15px;line-height:1}
 .yp-seat-groups{max-height:min(320px,50vh);margin:0 -6px;overflow:auto}
 .yp-seat-group+.yp-seat-group{margin-top:6px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2)}

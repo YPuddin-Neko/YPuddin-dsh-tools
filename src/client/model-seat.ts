@@ -591,6 +591,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  /** 模型名的外框;名字比框宽就开左右往返滚动(定宽上限见 CSS)。 */
+  const nameRef = useRef<HTMLSpanElement | null>(null)
   /** 上一份非空档位表:切模型的空窗期顶着用,避免滑轨闪没。 */
   const lastStopsRef = useRef<Stop[]>([])
   /**
@@ -714,6 +716,25 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     ? (state.status === 'loading' ? '加载中…' : '选择模型')
     : (exact?.name ?? exact?.id ?? current.model)
   const effortLabel = shown?.label
+
+  // 名字超出定宽上限就开滚动:量 scrollWidth - clientWidth,把距离和时长写成
+  // 元素上的 CSS 变量(每 30px 约 1 秒,最少 3 秒),CSS 据此往返平移内层 span。
+  // 弹层每次打开、模型换名都要重量一次 —— 关着时框宽是 0,量不出东西。
+  useEffect(() => {
+    const box = nameRef.current
+    if (box === null) return
+    const inner = box.firstElementChild
+    const overflow = inner === null ? 0 : Math.round(inner.scrollWidth - box.clientWidth)
+    if (overflow > 2) {
+      box.setAttribute('data-scroll', '')
+      box.style.setProperty('--yp-scroll', `${String(-overflow)}px`)
+      box.style.setProperty('--yp-scroll-dur', `${String(Math.max(3, Math.round(overflow / 30)))}s`)
+      return
+    }
+    box.removeAttribute('data-scroll')
+    box.style.removeProperty('--yp-scroll')
+    box.style.removeProperty('--yp-scroll-dur')
+  }, [open, pane, modelLabel])
 
   const select = (selection: Selection): void => {
     void directory?.select(selection).catch(() => { /* 失败落在目录 store 的 error 上 */ })
@@ -886,7 +907,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         h('span', { className: 'yp-seat-model-effort' },
           effortLabel ?? '默认',
           h('span', { className: 'yp-seat-chev', 'aria-hidden': true }, '›')),
-        h('span', { className: 'yp-seat-model-name' }, modelLabel)),
+        h('span', { className: 'yp-seat-model-name', ref: nameRef },
+          h('span', { className: 'yp-seat-model-name-in' }, modelLabel))),
       h('button', {
         type: 'button',
         className: `yp-seat-refresh${refreshing ? ' is-busy' : ''}`,

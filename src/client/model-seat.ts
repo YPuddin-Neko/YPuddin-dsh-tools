@@ -588,6 +588,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   /** 每个 provider/model 的梯子;null = 问过了没有(非 llm-deck 或档位不比键多)。 */
   const [ladders, setLadders] = useState<Record<string, Ladder | null>>({})
   const [borrowError, setBorrowError] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   /** 上一份非空档位表:切模型的空窗期顶着用,避免滑轨闪没。 */
   const lastStopsRef = useRef<Stop[]>([])
@@ -746,6 +748,35 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         setBorrowError(error instanceof Error ? error.message : String(error))
       })
   }
+  /**
+   * 主动重取档位:让宿主重新探一次这个模型的能力(端点上换了模型 / 改了档位时,
+   * 不必重启 DSH),然后丢掉本地缓存的梯子重拉,并让模型目录重新加载——滑轨的
+   * 档位表来自目录,只换梯子它不会变。
+   */
+  const refreshLadder = (): void => {
+    if (current === null || ladderModel === undefined || refreshing) return
+    const key = ladderKey
+    setRefreshing(true)
+    setRefreshError(null)
+    void fetch('/ypuddin/effort-ladder', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ op: 'refresh', provider: current.provider, model: ladderModel }),
+    })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({})) as { error?: string; ladder?: string[]; toggle?: boolean; mapping?: Record<string, string | null> }
+        if (!res.ok) throw new Error(body.error ?? `HTTP ${String(res.status)}`)
+        setLadders(prev => ({
+          ...prev,
+          [key]: body.ladder !== undefined && body.ladder.length > 0
+            ? { ladder: body.ladder, toggle: body.toggle === true, mapping: body.mapping ?? {} }
+            : null,
+        }))
+        await directory?.load().catch(() => undefined)
+      })
+      .catch((error: unknown) => { setRefreshError(error instanceof Error ? error.message : String(error)) })
+      .finally(() => { setRefreshing(false) })
+  }
   const snap = (raw: string): void => { commitEffort(Math.round(Number(raw) * last)) }
   const chooseModel = (providerId: string, model: DirectoryModel): void => {
     if (current?.provider === providerId && current.model === model.id) { setPane('root'); return }
@@ -860,22 +891,46 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         borrowError !== null ? h('p', { className: 'yp-seat-note yp-seat-error' }, `借格失败:${borrowError}`) : null)
     : h('p', { className: 'yp-seat-note' }, current === null ? '尚未选择模型。' : '当前模型未提供思考强度档位。')
 
+  // Codex 式排布:头部居中一摞(当前档位 + 模型名,整块可点进模型列表),右端刷新钮,
+  // 滑轨在下。模型行不再是滑轨底下那条分隔行。
   const rootPane = h('div', { className: 'yp-seat-pane' },
+    h('div', { className: 'yp-seat-head' },
+      h('span', { className: 'yp-seat-head-gap', 'aria-hidden': true }),
+      h('button', {
+        type: 'button',
+        className: 'yp-seat-model',
+        'aria-label': `模型 ${modelLabel},点击切换`,
+        onClick: () => { setPane('models') },
+      },
+        h('span', { className: 'yp-seat-model-effort' },
+          effortLabel ?? '默认',
+          h('span', { className: 'yp-seat-chev', 'aria-hidden': true }, '›')),
+        h('span', { className: 'yp-seat-model-name' }, modelLabel)),
+      h('button', {
+        type: 'button',
+        className: `yp-seat-refresh${refreshing ? ' is-busy' : ''}`,
+        // 端点上新增 / 换掉档位后不必重启:这里主动让宿主重新探一次这个模型的能力。
+        title: refreshError ?? '重新获取该模型的思考强度档位',
+        'aria-label': '刷新思考强度档位',
+        disabled: refreshing || current === null,
+        onClick: () => { refreshLadder() },
+      }, h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true },
+        h('path', {
+          d: 'M8 3.2a4.8 4.8 0 1 0 4.62 6.1',
+          fill: 'none',
+          stroke: 'currentColor',
+          'stroke-width': 1.6,
+          'stroke-linecap': 'round',
+        }),
+        h('path', { d: 'M8 .9l2.6 2.3L8 5.5z', fill: 'currentColor' })))),
     slider,
-    h('button', {
-      type: 'button',
-      className: 'yp-seat-model',
-      onClick: () => { setPane('models') },
-    },
-      h('span', { className: 'yp-seat-model-label' }, '模型'),
-      h('span', { className: 'yp-seat-model-name' }, modelLabel),
-      h('span', { className: 'yp-seat-chev', 'aria-hidden': true }, '›')),
     stale && target !== undefined && current !== null
       ? h('p', { className: 'yp-seat-note' }, `会话原模型 ${current.model} 已不在目录,调档时将切到 ${target.id}。`)
       : null,
     stale && target === undefined && current !== null
       ? h('p', { className: 'yp-seat-note' }, `会话原模型 ${current.model} 已不在目录,请重选模型。`)
       : null,
+    refreshError !== null ? h('p', { className: 'yp-seat-err' }, `刷新失败:${refreshError}`) : null,
     state.error !== null ? h('p', { className: 'yp-seat-err' }, state.error) : null)
 
   const modelsPane = h('div', { className: 'yp-seat-pane' },

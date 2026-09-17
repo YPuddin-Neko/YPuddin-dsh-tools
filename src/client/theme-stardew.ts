@@ -575,12 +575,23 @@ body[${ATTR}] .yp-seat-fill {
   mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--yp-edge) - 14px), transparent var(--yp-edge));
   transition: -webkit-mask-image .22s cubic-bezier(.22, 1, .36, 1), mask-image .22s cubic-bezier(.22, 1, .36, 1);
 }
+/* Codex 式头部在星露谷皮下的样子:档位文字用木框橙,模型名压暗,刷新钮做成迷你木框。 */
+body[${ATTR}] .yp-seat-model { border-radius: 0; }
+body[${ATTR}] .yp-seat-model:hover { background: rgba(224, 137, 20, .12); }
+body[${ATTR}] .yp-seat-model-effort { color: #E08914; }
+body[${ATTR}] .yp-seat-refresh {
+  border: 5px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 5px stretch;
+  border-radius: 0;
+  width: 28px;
+  height: 28px;
+  color: #7A4632;
+}
+body[${ATTR}] .yp-seat-refresh:hover:not(:disabled) { background: rgba(224, 137, 20, .16); color: #44121C; }
 body[${ATTR}] .yp-seat-fx { display: block; mix-blend-mode: normal; }
 body[${ATTR}] .yp-seat-dot { width: 4px !important; height: 4px !important; background: #5a1e26; filter: none; }
 body[${ATTR}] .yp-seat-dot circle { display: none; }
-/* 走过的刻度落在夜空填充上:纯奶油点在满天星里等于隐形(拉满档整条轨道都是星空,
-   看着就是"刻度全没了")。奶油点外加一圈深木描边,亮底暗底都读得出。 */
-body[${ATTR}] .yp-seat-dot.is-passed { background: #fff0c8; box-shadow: 0 0 0 1px #3d1410; }
+/* 走过的刻度不画(与默认皮一致):把手身后是干净的夜空。 */
 body[${ATTR}] .yp-seat-knob {
   width: 32px !important;
   height: 32px !important;

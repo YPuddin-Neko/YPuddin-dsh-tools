@@ -264,30 +264,44 @@ async function probeOnce(ctx: Context): Promise<void> {
       }
       const found = await detect(provider.baseURL, entry.id, apiKey)
       if (found === undefined) continue
-      // settings 路径不支持数组下标(字符串下标会把 models 变对象),整段重写 models。
-      const compat: Record<string, unknown> = { ...(entry.compat ?? {}) }
-      let changed = false
-      for (const [field, value] of Object.entries(compatFor(provider.api, found.compat))) {
-        // 用户已写的 compat 字段不动。
-        if (Object.hasOwn(compat, field)) continue
-        compat[field] = value
-        changed = true
-      }
-      const patched: ModelEntry = { ...entry, compat }
-      if (Object.keys(found.reasoningEfforts).length > 0) {
-        patched.reasoningEfforts = found.reasoningEfforts
-        changed = true
-      }
-      if (!changed) continue
-      const next = models.map((m, i) => (i === index ? patched : m))
-      const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', key, 'models'], value: next }]
-      await ctx.settings.mutate(NS_PIAI, ops)
-      const levels = Object.keys(found.reasoningEfforts)
-      ctx.logger.info(`model-probe: ${key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
+      await writeDetected(ctx, { key, api: provider.api, models, index }, found)
     }
   }
 }
 
+
+/**
+ * 把一次探测结论写进条目:compat 按协议裁剪后只补用户没写过的字段,档位表整张换上。
+ * settings 路径不支持数组下标(字符串下标会把 models 变成对象),所以整段重写 models。
+ * 扫描循环和刷新钮共用这一条写入路径,两边行为不会走偏。
+ */
+async function writeDetected(
+  ctx: Context,
+  at: { key: string; api?: string; models: ModelEntry[]; index: number },
+  found: Detected,
+): Promise<void> {
+  const entry = at.models[at.index]
+  if (entry === undefined) return
+  const compat: Record<string, unknown> = { ...(entry.compat ?? {}) }
+  let changed = false
+  for (const [field, value] of Object.entries(compatFor(at.api, found.compat))) {
+    // 用户已写的 compat 字段不动。
+    if (Object.hasOwn(compat, field)) continue
+    compat[field] = value
+    changed = true
+  }
+  const patched: ModelEntry = { ...entry, compat }
+  if (Object.keys(found.reasoningEfforts).length > 0) {
+    patched.reasoningEfforts = found.reasoningEfforts
+    changed = true
+  }
+  if (!changed) return
+  const next = at.models.map((m, i) => (i === at.index ? patched : m))
+  const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', at.key, 'models'], value: next }]
+  await ctx.settings.mutate(NS_PIAI, ops)
+  const levels = Object.keys(found.reasoningEfforts)
+  ctx.logger.info(`model-probe: ${at.key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
+}
 
 /** 模型自己报的完整档位梯子(按强弱排)与能否关闭。 */
 interface EffortLadder { ladder: string[]; toggle: boolean }
@@ -347,13 +361,41 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
     return
   }
   if (req.method !== 'PUT') { res.writeHead(405, { allow: 'GET, PUT' }); res.end(); return }
-  let body: { provider?: unknown; model?: unknown; key?: unknown; wire?: unknown }
+  let body: { op?: unknown; provider?: unknown; model?: unknown; key?: unknown; wire?: unknown }
   try {
     body = JSON.parse(await readBody(req, 4096)) as typeof body
   } catch {
     respondJson(res, 400, { error: '请求体不是 JSON' }); return
   }
   const { provider, model, key, wire } = body
+  // `op: 'refresh'` — 滑块上那个刷新钮:重新问一次端点。端点上换了模型 / 改了档位
+  // 之后不必重启 DSH。没声明过档位的条目做一次全量探测并写入(没探到就什么都不写),
+  // 已声明的只补梯顶 max;两种情况都把最新梯子回给客户端。
+  if (body.op === 'refresh') {
+    if (typeof provider !== 'string' || typeof model !== 'string') {
+      respondJson(res, 400, { error: 'provider / model 缺失' }); return
+    }
+    const hit = findEntry(ctx, provider, model)
+    if (hit === undefined) { respondJson(res, 404, { error: '模型不在 llm-pi-ai 配置里' }); return }
+    const apiKey = await apiKeyOf(ctx, hit.route)
+    const declared = hit.models[hit.index]?.reasoningEfforts
+    if (declared === undefined || (declared !== false && Object.keys(declared).length === 0)) {
+      const found = await detect(hit.baseURL, model, apiKey)
+      if (found !== undefined) await writeDetected(ctx, { key: hit.key, api: hit.route.api, models: hit.models, index: hit.index }, found)
+    } else if (declared !== false) {
+      await topUpMax(ctx, hit.key, hit.baseURL, hit.models, hit.index, apiKey)
+    }
+    const after = findEntry(ctx, provider, model)
+    const mapping = after?.models[after.index]?.reasoningEfforts
+    let ladder: EffortLadder | undefined
+    try { ladder = await ladderOf(hit.baseURL, model, apiKey) } catch { ladder = undefined }
+    respondJson(res, 200, {
+      ladder: ladder?.ladder ?? [],
+      toggle: ladder?.toggle ?? false,
+      mapping: mapping === undefined || mapping === false ? {} : mapping,
+    })
+    return
+  }
   if (typeof provider !== 'string' || typeof model !== 'string' || typeof key !== 'string' || typeof wire !== 'string') {
     respondJson(res, 400, { error: 'provider / model / key / wire 缺失' }); return
   }

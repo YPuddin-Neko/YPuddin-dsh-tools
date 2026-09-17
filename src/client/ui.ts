@@ -78,7 +78,17 @@ select.yp-input{cursor:pointer}
 .yp-seat-trigger.is-open .yp-seat-trigger-chev{transform:rotate(180deg)}
 .yp-seat-pop[data-dense]{width:470px}
 .yp-seat-pop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:60;width:360px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-3,#fff);box-shadow:0 10px 30px rgba(0,0,0,.2);user-select:none;overflow:hidden;box-sizing:border-box}
-.yp-seat-pane{padding:14px 14px 6px}
+.yp-seat-pane{padding:14px 14px 6px;animation:yp-pane-in .17s cubic-bezier(.22,1,.36,1)}
+@keyframes yp-pane-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+/* 头部:左侧占位 · 居中一摞(档位 + 模型名,整块点进模型列表)· 右侧刷新钮。三列
+   等宽让中间那摞真正居中,不被右侧按钮挤偏。 */
+.yp-seat-head{display:grid;grid-template-columns:28px 1fr 28px;align-items:center;margin:-4px 0 10px}
+.yp-seat-head-gap{display:block}
+.yp-seat-refresh{justify-self:end;display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;transition:background .15s,color .15s}
+.yp-seat-refresh:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.yp-seat-refresh:disabled{opacity:.5;cursor:default}
+.yp-seat-refresh.is-busy svg{animation:yp-seat-spin .9s linear infinite}
+@keyframes yp-seat-spin{to{transform:rotate(360deg)}}
 .yp-seat-slide{margin-bottom:4px}
 .yp-seat-slider{position:relative;height:28px;border-radius:999px;isolation:isolate}
 .yp-seat-slider.is-busy{opacity:.72}
@@ -88,14 +98,15 @@ select.yp-input{cursor:pointer}
 .yp-seat-fx{position:absolute;inset:0;z-index:1;width:100%!important;height:100%!important;border-radius:inherit;image-rendering:auto!important;mix-blend-mode:screen;pointer-events:none}
 .yp-seat-dot{position:absolute;z-index:3;top:50%;width:8px!important;height:8px!important;transform:translate(-50%,-50%);overflow:visible;pointer-events:none;transition:opacity .2s}
 .yp-seat-dot circle{fill:rgba(80,110,194,.42);transition:fill .2s}
-.yp-seat-dot.is-passed circle{fill:rgba(255,255,255,.9);stroke:rgba(80,110,194,.22);stroke-width:1}
-.yp-seat-dot.is-under{opacity:0}
-.yp-seat-knob{position:absolute;z-index:4;top:50%;left:calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));width:24px!important;height:24px!important;transform:translate(-50%,-50%);overflow:visible;filter:drop-shadow(0 0 2px rgba(var(--yp-glow),.35)) drop-shadow(0 0 9px rgba(var(--yp-glow),.5)) drop-shadow(0 2px 3px rgba(0,0,0,.28));transition:left .22s cubic-bezier(.22,1,.36,1),transform .16s ease,filter .18s ease;pointer-events:none}
-.yp-seat-knob circle{fill:#fff;stroke:rgba(255,255,255,.95);stroke-width:1}
+/* 走过的刻度不画:Codex 的圆点只出现在把手前方(未走到的档位),身后是干净的填充。
+   之前给它们描边想让它们在夜空上可见,结果满屏白点——正解是根本不画。 */
+.yp-seat-dot.is-passed,.yp-seat-dot.is-under{opacity:0}
+.yp-seat-knob{position:absolute;z-index:4;top:50%;left:calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));width:26px!important;height:26px!important;transform:translate(-50%,-50%);overflow:visible;filter:drop-shadow(0 1px 2px rgba(15,25,55,.22)) drop-shadow(0 3px 8px rgba(15,25,55,.16));transition:left .22s cubic-bezier(.22,1,.36,1),transform .16s ease,filter .18s ease;pointer-events:none}
+.yp-seat-knob circle{fill:#fff;stroke:rgba(20,30,60,.10);stroke-width:1}
 .yp-seat-rider{display:none}
-.yp-seat-slider[data-top] .yp-seat-knob{filter:drop-shadow(0 0 3px rgba(var(--yp-glow),.45)) drop-shadow(0 0 14px rgba(var(--yp-glow),.75)) drop-shadow(0 0 22px rgba(var(--yp-glow),.35)) drop-shadow(0 2px 3px rgba(0,0,0,.28))}
+.yp-seat-slider[data-top] .yp-seat-knob{filter:drop-shadow(0 1px 2px rgba(15,25,55,.24)) drop-shadow(0 0 12px rgba(var(--yp-glow),.45))}
 .yp-seat-slider.is-dragging .yp-seat-fill,.yp-seat-slider.is-dragging .yp-seat-knob{transition:none}
-.yp-seat-slider.is-dragging .yp-seat-knob{transform:translate(-50%,-50%) scale(1.08);filter:drop-shadow(0 0 3px rgba(var(--yp-glow),.5)) drop-shadow(0 0 14px rgba(var(--yp-glow),.85)) drop-shadow(0 0 22px rgba(var(--yp-glow),.4)) drop-shadow(0 3px 4px rgba(0,0,0,.3))}
+.yp-seat-slider.is-dragging .yp-seat-knob{transform:translate(-50%,-50%) scale(1.06);filter:drop-shadow(0 2px 4px rgba(15,25,55,.28)) drop-shadow(0 0 14px rgba(var(--yp-glow),.5))}
 .yp-seat-slider[data-top] .yp-seat-track{animation:yp-seat-breathe 1.9s ease-in-out infinite}
 .yp-seat-input{position:absolute;z-index:5;inset:-5px 0;width:100%;height:calc(100% + 10px);margin:0;opacity:0;cursor:grab;touch-action:none;-webkit-appearance:none;appearance:none}
 .yp-seat-input:active{cursor:grabbing}
@@ -113,11 +124,14 @@ select.yp-input{cursor:pointer}
 .yp-seat-stops.is-dense .yp-seat-stop[data-row='1']{top:16px}
 .yp-seat-error{color:var(--dsw-alias-status-error,#c0392b)}
 .yp-seat-model,.yp-seat-back{display:flex;align-items:center;gap:8px;width:100%;margin:6px -6px 0;padding:9px 6px;border:none;border-radius:8px;background:transparent;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;box-sizing:content-box}
-.yp-seat-model{border-top:1px solid var(--dsw-alias-border-l2);border-radius:0}
+.yp-seat-model{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;margin:0;padding:4px 6px;border:none;border-radius:10px;background:transparent;font:inherit;color:inherit;cursor:pointer;transition:background .15s}
+.yp-seat-model:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.yp-seat-model-effort{display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:600;color:rgb(var(--yp-glow));line-height:1.3}
+.yp-seat-model-effort .yp-seat-chev{font-size:12px;opacity:.8}
 .yp-seat-model:hover,.yp-seat-back:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .yp-seat-back{margin-top:-6px;margin-bottom:4px;font-weight:600}
 .yp-seat-model-label{flex:none;color:var(--dsw-alias-label-tertiary)}
-.yp-seat-model-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.yp-seat-model-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .yp-seat-chev{flex:none;color:var(--dsw-alias-label-tertiary);font-size:15px;line-height:1}
 .yp-seat-groups{max-height:min(320px,50vh);margin:0 -6px;overflow:auto}
 .yp-seat-group+.yp-seat-group{margin-top:6px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2)}

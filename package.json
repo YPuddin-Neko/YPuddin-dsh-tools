@@ -1,6 +1,6 @@
 {
   "name": "@ypuddin-neko/ypuddin-dsh-tools",
-  "version": "0.95.0",
+  "version": "0.96.0",
   "description": "YPuddin DSH toolbox: remote access, sandbox-escalation fix, vision routing, plugin/MCP/skills managers, git branch bar & graph, archived-session manager, workspace file workbench, a headless browser (panel + agent tool), a state-driven desktop pet, and a Stardew Valley theme for the DSH web panel.",
   "type": "module",
   "license": "MIT",

@@ -76,7 +76,6 @@ select.yp-input{cursor:pointer}
 .yp-seat-trigger-effort{flex:none;color:var(--dsw-alias-label-tertiary)}
 .yp-seat-trigger-chev{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s}
 .yp-seat-trigger.is-open .yp-seat-trigger-chev{transform:rotate(180deg)}
-.yp-seat-pop[data-dense]{width:470px}
 .yp-seat-pop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:60;width:360px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-3,#fff);box-shadow:0 10px 30px rgba(0,0,0,.2);user-select:none;overflow:hidden;box-sizing:border-box}
 .yp-seat-pane{padding:14px 14px 6px;animation:yp-pane-in .17s cubic-bezier(.22,1,.36,1)}
 @keyframes yp-pane-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
@@ -112,19 +111,12 @@ select.yp-input{cursor:pointer}
 .yp-seat-input:active{cursor:grabbing}
 .yp-seat-input:disabled{cursor:default}
 .yp-seat-slider:has(.yp-seat-input:focus-visible){outline:2px solid rgb(var(--yp-glow));outline-offset:3px}
-.yp-seat-stops{position:relative;height:18px;margin:8px 0 2px}
-.yp-seat-stop{position:absolute;top:0;transform:translateX(-50%);appearance:none;border:none;background:transparent;padding:1px 4px;border-radius:6px;font:inherit;font-size:11px;line-height:1.4;white-space:nowrap;color:var(--dsw-alias-label-tertiary);cursor:pointer;transition:color .15s}
-.yp-seat-stop:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
-.yp-seat-stop.is-active{color:rgb(var(--yp-glow));font-weight:600}
 /* 档位多时(梯子模式 12 格):名字全部保留,奇偶两行交错——同一行的间距翻倍才塞得下
    「深度协同思考」这种六字名;面板同时加宽到 440px。旧做法是把非当前档 font-size:0
    收起来,结果只剩一个名字,用户看到的就是"其他强度名字消失了"。 */
-.yp-seat-stops.is-dense{height:34px}
-.yp-seat-stops.is-dense .yp-seat-stop{font-size:9px;padding:1px 2px}
-.yp-seat-stops.is-dense .yp-seat-stop[data-row='1']{top:16px}
 .yp-seat-error{color:var(--dsw-alias-status-error,#c0392b)}
 .yp-seat-model,.yp-seat-back{display:flex;align-items:center;gap:8px;width:100%;margin:6px -6px 0;padding:9px 6px;border:none;border-radius:8px;background:transparent;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;box-sizing:content-box}
-.yp-seat-model{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;margin:0;padding:4px 6px;border:none;border-radius:10px;background:transparent;font:inherit;color:inherit;cursor:pointer;transition:background .15s}
+.yp-seat-model{justify-self:center;display:flex;flex-direction:column;align-items:center;gap:1px;max-width:100%;margin:0;padding:5px 12px;border:none;border-radius:12px;background:transparent;font:inherit;color:inherit;cursor:pointer;transition:background .15s}
 .yp-seat-model:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .yp-seat-model-effort{display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:600;color:rgb(var(--yp-glow));line-height:1.3}
 .yp-seat-model-effort .yp-seat-chev{font-size:12px;opacity:.8}

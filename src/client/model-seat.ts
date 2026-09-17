@@ -865,28 +865,9 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
               if (event.key === 'End') { event.preventDefault(); commitEffort(last) }
             },
           })),
-        // 档位多到挤不下(梯子模式常见 12 格)时只显示当前档的文案,其余留圆点。
-        h('div', { className: `yp-seat-stops${stops.length > 8 ? ' is-dense' : ''}` }, ...stops.map((stop, index) => h('button', {
-          key: stop.wire ?? stop.effort ?? 'default',
-          type: 'button',
-          className: `yp-seat-stop${index === shownIndex ? ' is-active' : ''}`,
-          // 交错行:格子多时相邻两个名字各占一行,同一行的间距翻倍,长名字(「深度协同思考」
-          // 六个字)才放得下。以前这里是把非当前档的名字 font-size:0 收起来,等于只剩一个名字。
-          'data-row': stops.length > 8 && index % 2 === 1 ? '1' : undefined,
-          // 首尾两格改成靠边对齐:居中(-50%)会让长文案越过面板边缘被裁掉。
-          style: index === 0
-            ? { left: '0px', transform: 'none' }
-            : index === last
-              ? { left: '100%', transform: 'translateX(-100%)' }
-              : { left: centerOf(index) },
-          disabled: busy,
-          title: stop.wire === undefined
-            ? undefined
-            : stop.wire === stop.effort
-              ? stop.wire
-              : `${stop.wire} — 借用 DSH 的「${LEVEL_LABEL[stop.effort ?? ''] ?? stop.effort ?? ''}」格(模型级共享)`,
-          onClick: () => { commitEffort(index) },
-        }, stop.label))),
+        // 滑轨下面不再铺一排档位名:头部那行已经在显示当前档(拖动时实时跟随),
+        // 再铺一遍是重复信息 —— Codex 的滑块底下也是干净的。想知道某一格是什么,
+        // 拖过去看头部即可;点轨道任意位置照样吸附到最近的档。
         // 借格的来龙去脉只放在每格的 hover 提示里:滑块下面挂一段常驻说明太吵。
         borrowError !== null ? h('p', { className: 'yp-seat-note yp-seat-error' }, `借格失败:${borrowError}`) : null)
     : h('p', { className: 'yp-seat-note' }, current === null ? '尚未选择模型。' : '当前模型未提供思考强度档位。')
@@ -983,8 +964,6 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         h('path', { d: 'M4 6.5l4 4 4-4', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
     open ? h('div', {
       className: 'yp-seat-pop',
-      // 档位多的模型(梯子模式)标签分两行铺开,需要更宽的面板容纳最长的那个名字。
-      'data-dense': pane === 'root' && stops.length > 8 ? '' : undefined,
       role: 'group',
       'aria-label': '模型与思考强度',
     }, pane === 'root' ? rootPane : modelsPane) : null)

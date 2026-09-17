@@ -576,7 +576,6 @@ body[${ATTR}] .yp-seat-fill {
   transition: -webkit-mask-image .22s cubic-bezier(.22, 1, .36, 1), mask-image .22s cubic-bezier(.22, 1, .36, 1);
 }
 /* Codex 式头部在星露谷皮下的样子:档位文字用木框橙,模型名压暗,刷新钮做成迷你木框。 */
-body[${ATTR}] .yp-seat-model { border-radius: 0; }
 body[${ATTR}] .yp-seat-model:hover { background: rgba(224, 137, 20, .12); }
 body[${ATTR}] .yp-seat-model-effort { color: #E08914; }
 body[${ATTR}] .yp-seat-refresh {
@@ -691,9 +690,9 @@ body[${ATTR}] .yp-seat-rider::before, body[${ATTR}] .yp-seat-rider::after {
 }
 body[${ATTR}] .yp-seat-rider::before { left: 0; top: 0; }
 body[${ATTR}] .yp-seat-rider::after { right: 0; bottom: 0; animation-delay: .35s; }
-body[${ATTR}] .yp-seat-stops { margin-top: 10px; }
-body[${ATTR}] .yp-seat-stop.is-active { color: #E08914; }
-body[${ATTR}] .yp-seat-model, body[${ATTR}] .yp-seat-back, body[${ATTR}] .yp-seat-option { border-radius: 0; }
+/* 方角是这套皮的通则,但模型按钮是一块会亮起来的悬停底 —— 直角大色块很突兀,
+   给它留圆角(按钮本身也只包住文字那一摞,不再横铺整条面板)。 */
+body[${ATTR}] .yp-seat-back, body[${ATTR}] .yp-seat-option { border-radius: 0; }
 body[${ATTR}] .yp-seat-check { color: #E08914; }
 @keyframes yp-sv-prism { to { background-position-x: -192px; } }
 @keyframes yp-sv-prism-12 { to { background-position-x: -72px; } }

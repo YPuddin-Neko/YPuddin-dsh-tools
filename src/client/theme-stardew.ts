@@ -578,7 +578,9 @@ body[${ATTR}] .yp-seat-fill {
 body[${ATTR}] .yp-seat-fx { display: block; mix-blend-mode: normal; }
 body[${ATTR}] .yp-seat-dot { width: 4px !important; height: 4px !important; background: #5a1e26; filter: none; }
 body[${ATTR}] .yp-seat-dot circle { display: none; }
-body[${ATTR}] .yp-seat-dot.is-passed { background: #e8d9a0; }
+/* 走过的刻度落在夜空填充上:纯奶油点在满天星里等于隐形(拉满档整条轨道都是星空,
+   看着就是"刻度全没了")。奶油点外加一圈深木描边,亮底暗底都读得出。 */
+body[${ATTR}] .yp-seat-dot.is-passed { background: #fff0c8; box-shadow: 0 0 0 1px #3d1410; }
 body[${ATTR}] .yp-seat-knob {
   width: 32px !important;
   height: 32px !important;

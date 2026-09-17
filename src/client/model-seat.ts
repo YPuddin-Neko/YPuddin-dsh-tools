@@ -835,6 +835,9 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           key: stop.wire ?? stop.effort ?? 'default',
           type: 'button',
           className: `yp-seat-stop${index === shownIndex ? ' is-active' : ''}`,
+          // 交错行:格子多时相邻两个名字各占一行,同一行的间距翻倍,长名字(「深度协同思考」
+          // 六个字)才放得下。以前这里是把非当前档的名字 font-size:0 收起来,等于只剩一个名字。
+          'data-row': stops.length > 8 && index % 2 === 1 ? '1' : undefined,
           // 首尾两格改成靠边对齐:居中(-50%)会让长文案越过面板边缘被裁掉。
           style: index === 0
             ? { left: '0px', transform: 'none' }
@@ -919,5 +922,11 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       effortLabel !== undefined && current !== null ? h('span', { className: 'yp-seat-trigger-effort' }, effortLabel) : null,
       h('svg', { className: 'yp-seat-trigger-chev', width: 12, height: 12, viewBox: '0 0 16 16', 'aria-hidden': true },
         h('path', { d: 'M4 6.5l4 4 4-4', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
-    open ? h('div', { className: 'yp-seat-pop', role: 'group', 'aria-label': '模型与思考强度' }, pane === 'root' ? rootPane : modelsPane) : null)
+    open ? h('div', {
+      className: 'yp-seat-pop',
+      // 档位多的模型(梯子模式)标签分两行铺开,需要更宽的面板容纳最长的那个名字。
+      'data-dense': pane === 'root' && stops.length > 8 ? '' : undefined,
+      role: 'group',
+      'aria-label': '模型与思考强度',
+    }, pane === 'root' ? rootPane : modelsPane) : null)
 }

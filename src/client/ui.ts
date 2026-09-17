@@ -76,6 +76,7 @@ select.yp-input{cursor:pointer}
 .yp-seat-trigger-effort{flex:none;color:var(--dsw-alias-label-tertiary)}
 .yp-seat-trigger-chev{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s}
 .yp-seat-trigger.is-open .yp-seat-trigger-chev{transform:rotate(180deg)}
+.yp-seat-pop[data-dense]{width:470px}
 .yp-seat-pop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:60;width:360px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-3,#fff);box-shadow:0 10px 30px rgba(0,0,0,.2);user-select:none;overflow:hidden;box-sizing:border-box}
 .yp-seat-pane{padding:14px 14px 6px}
 .yp-seat-slide{margin-bottom:4px}
@@ -104,8 +105,12 @@ select.yp-input{cursor:pointer}
 .yp-seat-stop{position:absolute;top:0;transform:translateX(-50%);appearance:none;border:none;background:transparent;padding:1px 4px;border-radius:6px;font:inherit;font-size:11px;line-height:1.4;white-space:nowrap;color:var(--dsw-alias-label-tertiary);cursor:pointer;transition:color .15s}
 .yp-seat-stop:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .yp-seat-stop.is-active{color:rgb(var(--yp-glow));font-weight:600}
-.yp-seat-stops.is-dense .yp-seat-stop:not(.is-active){font-size:0;padding:0;width:12px;height:14px}
-.yp-seat-stops.is-dense .yp-seat-stop:not(.is-active):hover{background:transparent}
+/* 档位多时(梯子模式 12 格):名字全部保留,奇偶两行交错——同一行的间距翻倍才塞得下
+   「深度协同思考」这种六字名;面板同时加宽到 440px。旧做法是把非当前档 font-size:0
+   收起来,结果只剩一个名字,用户看到的就是"其他强度名字消失了"。 */
+.yp-seat-stops.is-dense{height:34px}
+.yp-seat-stops.is-dense .yp-seat-stop{font-size:9px;padding:1px 2px}
+.yp-seat-stops.is-dense .yp-seat-stop[data-row='1']{top:16px}
 .yp-seat-error{color:var(--dsw-alias-status-error,#c0392b)}
 .yp-seat-model,.yp-seat-back{display:flex;align-items:center;gap:8px;width:100%;margin:6px -6px 0;padding:9px 6px;border:none;border-radius:8px;background:transparent;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;box-sizing:content-box}
 .yp-seat-model{border-top:1px solid var(--dsw-alias-border-l2);border-radius:0}

@@ -46,14 +46,25 @@ interface ModelEntry {
   reasoningEfforts?: false | Record<string, string | null>
   compat?: Record<string, unknown>
 }
+/** 一条供应商路由(本模块用到的字段)。 */
+interface ProviderRoute { api?: string; baseURL?: string; apiKeyEnv?: string; models?: ModelEntry[] }
 interface PiAiSection {
-  providers?: Record<string, { api?: string; baseURL?: string; models?: ModelEntry[] }>
+  providers?: Record<string, ProviderRoute>
 }
+/** `ctx.credentials` 的最小面(pi-ai 用 `resolve(ref)` 解 `apiKeyEnv` 这类引用)。 */
+interface CredentialsFace { resolve?(ref: string): Promise<{ value?: unknown } | undefined> }
 /** llm-deck `/v1/models` 一行(`reasoning` 是它对每个可服务模型报的思考能力)。 */
 interface ServableModel {
   id: string
   instance_id?: string
   reasoning?: { supported?: boolean; toggle?: boolean; efforts?: string[] }
+}
+/** 通用 OpenAI 风格 `/v1/models` 一行里可能出现的能力声明。 */
+interface ListedModel {
+  id: string
+  reasoning?: { efforts?: unknown }
+  reasoning_efforts?: unknown
+  supported_parameters?: unknown[]
 }
 /** llm-deck `/api/models` 一行(只取所需)。 */
 interface DeckCatalogModel {
@@ -61,14 +72,43 @@ interface DeckCatalogModel {
   reasoningCapabilities?: { supported?: boolean; supportsToggle?: boolean; efforts?: string[] }
 }
 
+/**
+ * 每种协议**允许**的 compat 字段(DSH catalog 的 COMPAT_GATES)。写一个该协议不收的
+ * 字段,整条 settings 写入会被校验拒掉并回滚——探得的档位也一起丢了。探测器按端点
+ * 形状给出的 compat 是"completions 口味"的,落盘前按目标协议过滤。
+ */
+const COMPAT_BY_API: Record<string, ReadonlySet<string>> = {
+  'openai-completions': new Set(['supportsStore', 'supportsDeveloperRole', 'supportsReasoningEffort',
+    'supportsUsageInStreaming', 'supportsFinishReason', 'maxTokensField', 'requiresToolResultName',
+    'requiresAssistantAfterToolResult', 'thinkingFormat', 'chatTemplateKwargs', 'chatTemplateArgs']),
+  'openai-responses': new Set(['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode',
+    'supportsLongCacheRetention']),
+  'azure-openai-responses': new Set(['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode',
+    'supportsLongCacheRetention']),
+  'openai-codex-responses': new Set(['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode',
+    'supportsLongCacheRetention']),
+}
+
+/** 只保留目标协议收得下的 compat 字段;协议不认识就原样(让 DSH 自己报错)。 */
+function compatFor(api: string | undefined, compat: Record<string, unknown>): Record<string, unknown> {
+  const allowed = api === undefined ? undefined : COMPAT_BY_API[api]
+  if (allowed === undefined) return compat
+  return Object.fromEntries(Object.entries(compat).filter(([field]) => allowed.has(field)))
+}
+
 /** 探测结论:要写进条目的两个字段。 */
 type Detected = { reasoningEfforts: Record<string, string | null>; compat: Record<string, unknown> }
 
-async function fetchJson(url: string): Promise<unknown> {
+async function fetchJson(url: string, apiKey?: string): Promise<unknown> {
   const controller = new AbortController()
   const timer = setTimeout(() => { controller.abort() }, FETCH_TIMEOUT_MS)
   try {
-    const res = await fetch(url, { signal: controller.signal })
+    const res = await fetch(url, {
+      signal: controller.signal,
+      // 本地端点(llm-deck / llama.cpp)不要 key,商业网关要:不带就是 401,
+      // 探测会把"有档位的模型"当成"什么都没报"。
+      ...apiKey === undefined || apiKey.length === 0 ? {} : { headers: { authorization: `Bearer ${apiKey}` } },
+    })
     if (!res.ok) throw new Error(`HTTP ${String(res.status)}`)
     return await res.json()
   } finally {
@@ -76,13 +116,32 @@ async function fetchJson(url: string): Promise<unknown> {
   }
 }
 
+/**
+ * 供应商的 API key:先看 `apiKeyEnv` 指的环境变量,再退回 DSH 的凭据服务
+ * (`ctx.credentials.resolve`,pi-ai 自己也走这条)。两边都没有就不带鉴权头——
+ * 本地端点本来就不需要。任何一步抛错都吞掉:探测是尽力而为,不该拖垮启动。
+ */
+async function apiKeyOf(ctx: Context, route: ProviderRoute): Promise<string | undefined> {
+  const name = route.apiKeyEnv
+  if (typeof name !== 'string' || name.length === 0) return undefined
+  const fromEnv = process.env[name]
+  if (typeof fromEnv === 'string' && fromEnv.length > 0) return fromEnv
+  try {
+    const credentials = ctx.get('credentials') as CredentialsFace | undefined
+    const hit = await credentials?.resolve?.(name)
+    return typeof hit?.value === 'string' && hit.value.length > 0 ? hit.value : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** llm-deck:按 /v1/models 的 instance_id 对到 /api/models 的能力元数据。 */
-async function probeDeck(root: string, modelId: string): Promise<Detected | undefined> {
-  const servable = ((await fetchJson(`${root}/v1/models`) as { data?: ServableModel[] }).data ?? [])
+async function probeDeck(root: string, modelId: string, apiKey?: string): Promise<Detected | undefined> {
+  const servable = ((await fetchJson(`${root}/v1/models`, apiKey) as { data?: ServableModel[] }).data ?? [])
     .find(m => m.id === modelId)
   const instance = servable?.instance_id
   if (instance === undefined) return undefined
-  const catalog = ((await fetchJson(`${root}/api/models`) as { models?: DeckCatalogModel[] }).models ?? [])
+  const catalog = ((await fetchJson(`${root}/api/models`, apiKey) as { models?: DeckCatalogModel[] }).models ?? [])
     .find(m => m.activeInstanceId === instance)
   const caps = catalog?.reasoningCapabilities
   const room = { supportsDeveloperRole: false, supportsStore: false }
@@ -101,21 +160,54 @@ async function probeDeck(root: string, modelId: string): Promise<Detected | unde
 }
 
 /** llama.cpp:chat_template 带 enable_thinking 就能开关思考。 */
-async function probeLlamaCpp(root: string): Promise<Detected | undefined> {
-  const props = await fetchJson(`${root}/props`) as { chat_template?: string }
+async function probeLlamaCpp(root: string, apiKey?: string): Promise<Detected | undefined> {
+  const props = await fetchJson(`${root}/props`, apiKey) as { chat_template?: string }
   if (typeof props.chat_template !== 'string' || !props.chat_template.includes('enable_thinking')) return undefined
   return { reasoningEfforts: { off: null, high: 'high' }, compat: { thinkingFormat: 'qwen-chat-template' } }
 }
 
+/**
+ * 通用 OpenAI 风格清单:有些网关在 `/v1/models` 的条目里直接声明思考能力——
+ * OpenRouter 用 `supported_parameters: ["reasoning", …]`,另一些直接给
+ * `reasoning: {efforts: [...]}`。只认这两种明写的形状,**读不出就返回 undefined,
+ * 一个字节都不往用户配置里写**(网关不报能力时猜一套档位,发出去就是 400)。
+ */
+async function probeOpenAiListing(root: string, modelId: string, apiKey?: string): Promise<Detected | undefined> {
+  const entry = ((await fetchJson(`${root}/v1/models`, apiKey) as { data?: ListedModel[] }).data ?? [])
+    .find(m => m.id === modelId)
+  if (entry === undefined) return undefined
+  const declared = entry.reasoning?.efforts ?? entry.reasoning_efforts
+  const ladder = Array.isArray(declared) ? declared.filter((x): x is string => typeof x === 'string') : []
+  const params = Array.isArray(entry.supported_parameters) ? entry.supported_parameters : []
+  const paramSaysReasoning = params.some(p => typeof p === 'string' && /^reasoning(_effort)?$/.test(p))
+  if (ladder.length === 0 && !paramSaysReasoning) return undefined
+  const efforts: Record<string, string | null> = {}
+  // 明写了梯子就按梯子填(只认 DSH 有键的那几档);只说"支持 reasoning"没给梯子,
+  // 就按 OpenAI responses 的标准四档来——那是 `reasoning.effort` 的通用取值。
+  for (const effort of ladder.length > 0 ? ladder : ['minimal', 'low', 'medium', 'high']) {
+    if (DSH_LEVELS.has(effort)) efforts[effort] = effort
+  }
+  const top = ladder[ladder.length - 1]
+  if (efforts.max === undefined && top !== undefined && !Object.values(efforts).includes(top)) efforts.max = top
+  if (Object.keys(efforts).length === 0) return undefined
+  return { reasoningEfforts: { off: null, ...efforts }, compat: { supportsReasoningEffort: true } }
+}
+
 /** 对一个条目探测;拿不到任何结论返回 undefined。 */
-async function detect(baseURL: string, modelId: string): Promise<Detected | undefined> {
+async function detect(baseURL: string, modelId: string, apiKey?: string): Promise<Detected | undefined> {
   const root = baseURL.replace(/\/v1\/?$/, '').replace(/\/$/, '')
   try {
-    const deck = await probeDeck(root, modelId)
+    const deck = await probeDeck(root, modelId, apiKey)
     if (deck !== undefined) return deck
   } catch { /* 不是 llm-deck,继续 */ }
   try {
-    return await probeLlamaCpp(root)
+    // 拿到结论才返回:直接 `return await` 会把"不是 llama.cpp"的 undefined 当结果,
+    // 后面的通用清单探测永远轮不到。
+    const llama = await probeLlamaCpp(root, apiKey)
+    if (llama !== undefined) return llama
+  } catch { /* 不是 llama.cpp,继续 */ }
+  try {
+    return await probeOpenAiListing(root, modelId, apiKey)
   } catch {
     return undefined
   }
@@ -127,12 +219,12 @@ async function detect(baseURL: string, modelId: string): Promise<Detected | unde
  * `max: <梯顶>`。不碰任何已写的键;映射里有不在梯子上的值(用户手写的自定义 wire)
  * 就当作用户自己的安排,整条跳过。幂等:补过一次条件即不再成立。
  */
-async function topUpMax(ctx: Context, providerKey: string, baseURL: string, models: ModelEntry[], index: number): Promise<void> {
+async function topUpMax(ctx: Context, providerKey: string, baseURL: string, models: ModelEntry[], index: number, apiKey?: string): Promise<void> {
   const entry = models[index]
   const mapping = entry?.reasoningEfforts
   if (entry === undefined || mapping === undefined || mapping === false || mapping.max !== undefined) return
   let found: EffortLadder | undefined
-  try { found = await ladderOf(baseURL, entry.id) } catch { return }
+  try { found = await ladderOf(baseURL, entry.id, apiKey) } catch { return }
   const top = found?.ladder[found.ladder.length - 1]
   if (found === undefined || top === undefined) return
   const values = Object.values(mapping).filter((v): v is string => typeof v === 'string')
@@ -142,26 +234,40 @@ async function topUpMax(ctx: Context, providerKey: string, baseURL: string, mode
   ctx.logger.info(`model-probe: ${providerKey}/${entry.id} 梯顶 "${top}" 没有键,补 max → ${top}`)
 }
 
-/** 一轮扫描:没写 reasoningEfforts 的 openai-completions 条目做全量探测;已有映射的只看要不要补 max。 */
+/**
+ * 一轮扫描:没写 reasoningEfforts 的条目做全量探测;已有映射的只看要不要补 max。
+ * **三种协议都扫**(openai-completions / openai-responses / anthropic-messages):
+ * `reasoningEfforts` 是模型级字段,pi-ai 的 responses 适配器同样读它生成
+ * thinkingLevelMap 并发 `reasoning: {effort}`——早先只扫 completions,导致
+ * responses 路线的模型永远没人给它补档位,滑块只能显示"未提供思考强度档位"。
+ * 探测是形状识别:端点答不上来就什么都不写。
+ */
 async function probeOnce(ctx: Context): Promise<void> {
   const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
   const providers = pi?.providers ?? {}
   for (const [key, provider] of Object.entries(providers)) {
-    if (provider.api !== 'openai-completions' || provider.baseURL === undefined) continue
+    if (provider.baseURL === undefined) continue
+    const apiKey = await apiKeyOf(ctx, provider)
     const models = provider.models ?? []
     for (let index = 0; index < models.length; index += 1) {
       const entry = models[index]
       if (entry === undefined) continue
-      if (entry.reasoningEfforts !== undefined) {
-        await topUpMax(ctx, key, provider.baseURL, models, index)
+      // ⚠️缺省的 `reasoningEfforts` 经 schemastery 读出来是 **`{}` 而不是 undefined**
+      // (它把缺席的 dict 物化成空对象)。早先按 `!== undefined` 判"已声明",于是每个
+      // 没写过档位的模型都被当成已声明、只走"补 max"分支,全量探测永远不执行。
+      // `false` 是用户明确声明的"这不是思考模型",尊重它、跳过。
+      const declared = entry.reasoningEfforts
+      if (declared === false) continue
+      if (declared !== undefined && Object.keys(declared).length > 0) {
+        await topUpMax(ctx, key, provider.baseURL, models, index, apiKey)
         continue
       }
-      const found = await detect(provider.baseURL, entry.id)
+      const found = await detect(provider.baseURL, entry.id, apiKey)
       if (found === undefined) continue
       // settings 路径不支持数组下标(字符串下标会把 models 变对象),整段重写 models。
       const compat: Record<string, unknown> = { ...(entry.compat ?? {}) }
       let changed = false
-      for (const [field, value] of Object.entries(found.compat)) {
+      for (const [field, value] of Object.entries(compatFor(provider.api, found.compat))) {
         // 用户已写的 compat 字段不动。
         if (Object.hasOwn(compat, field)) continue
         compat[field] = value
@@ -187,30 +293,34 @@ async function probeOnce(ctx: Context): Promise<void> {
 interface EffortLadder { ladder: string[]; toggle: boolean }
 
 /** llm-deck:/v1/models 直接带 reasoning;老版本没有就退回 /api/models 的能力表。 */
-async function ladderOf(baseURL: string, modelId: string): Promise<EffortLadder | undefined> {
+async function ladderOf(baseURL: string, modelId: string, apiKey?: string): Promise<EffortLadder | undefined> {
   const root = baseURL.replace(/\/v1\/?$/, '').replace(/\/$/, '')
-  const servable = ((await fetchJson(`${root}/v1/models`) as { data?: ServableModel[] }).data ?? [])
+  const servable = ((await fetchJson(`${root}/v1/models`, apiKey) as { data?: ServableModel[] }).data ?? [])
     .find(m => m.id === modelId)
   if (servable === undefined) return undefined
   const direct = servable.reasoning
-  if (direct?.supported === true && (direct.efforts?.length ?? 0) > 0) {
-    return { ladder: [...direct.efforts ?? []], toggle: direct.toggle === true }
+  // `supported` 是 llm-deck 的写法;别的网关只给 efforts 数组。有梯子就认,
+  // 只有明确 `supported: false` 才否掉。
+  if (direct?.supported !== false && (direct?.efforts?.length ?? 0) > 0) {
+    return { ladder: [...direct?.efforts ?? []], toggle: direct?.toggle === true }
   }
   if (servable.instance_id === undefined) return undefined
-  const caps = ((await fetchJson(`${root}/api/models`) as { models?: DeckCatalogModel[] }).models ?? [])
+  const caps = ((await fetchJson(`${root}/api/models`, apiKey) as { models?: DeckCatalogModel[] }).models ?? [])
     .find(m => m.activeInstanceId === servable.instance_id)?.reasoningCapabilities
   if (caps?.supported !== true || (caps.efforts?.length ?? 0) === 0) return undefined
   return { ladder: [...caps.efforts ?? []], toggle: caps.supportsToggle === true }
 }
 
-function findEntry(ctx: Context, provider: string, model: string): { key: string; baseURL: string; models: ModelEntry[]; index: number } | undefined {
+function findEntry(ctx: Context, provider: string, model: string): { key: string; baseURL: string; route: ProviderRoute; models: ModelEntry[]; index: number } | undefined {
   const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
   const route = pi?.providers?.[provider]
-  if (route?.api !== 'openai-completions' || route.baseURL === undefined) return undefined
+  // 协议不限:`reasoningEfforts` 是模型级字段,completions / responses /
+  // anthropic-messages 都吃,梯子模式因此对三种路线都该成立。
+  if (route?.baseURL === undefined) return undefined
   const models = route.models ?? []
   const index = models.findIndex(m => m.id === model)
   if (index === -1) return undefined
-  return { key: provider, baseURL: route.baseURL, models, index }
+  return { key: provider, baseURL: route.baseURL, route, models, index }
 }
 
 /**
@@ -228,7 +338,7 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
     if (entry === undefined) { respondJson(res, 200, { ladder: [], toggle: false, mapping: {} }); return }
     const mapping = entry.models[entry.index]?.reasoningEfforts
     let found: EffortLadder | undefined
-    try { found = await ladderOf(entry.baseURL, model) } catch { found = undefined }
+    try { found = await ladderOf(entry.baseURL, model, await apiKeyOf(ctx, entry.route)) } catch { found = undefined }
     respondJson(res, 200, {
       ladder: found?.ladder ?? [],
       toggle: found?.toggle ?? false,
@@ -255,7 +365,7 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
     respondJson(res, 409, { error: '模型未声明思考档位,先让探测补齐或手写 reasoningEfforts' }); return
   }
   let found: EffortLadder | undefined
-  try { found = await ladderOf(entry.baseURL, model) } catch { found = undefined }
+  try { found = await ladderOf(entry.baseURL, model, await apiKeyOf(ctx, entry.route)) } catch { found = undefined }
   if (found === undefined || !found.ladder.includes(wire)) { respondJson(res, 400, { error: `模型没有报过档位 "${wire}"` }); return }
   const mapping = { ...current.reasoningEfforts, [key]: wire }
   const next = entry.models.map((m, i) => (i === entry.index ? { ...m, reasoningEfforts: mapping } : m))

@@ -117,6 +117,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 DSH 的 `reasoningEfforts` **键名锁死在 pi-ai 那七个**(`off/minimal/low/medium/high/xhigh/max`),键的**值**才是发给模型的 wire 字符串。而本地模型可以报更多档——例如 `Solstice-AI-Qwen3.8-27B-Q4e` 报 11 档:`minimal / low / lmed / medium / mhigh / high / xhigh / uhigh / amax / swarm / deep-swarm`。多出来的档在 DSH 里没有自己的键,于是滑块走**梯子模式**:
 
+- 梯子按**自愈后的模型**取,不是会话里存的 id:换掉端点上的模型后,老会话仍记着旧 id,座位已顶到新模型、档位表也是新的,而梯子若还按旧 id 去问,端点查无此模型 → 梯子为空 → 整条滑轨回落成七键 + 「默认」(用户看到的"档位少了几个");
 - 座位一挂载(以及每次换模型)就问一次 `/ypuddin/effort-ladder`(GET,宿主侧路由),不等弹层打开——借了格的模型在梯子到位前只能按键名显示,触发钮会写着「超大杯」、点开却是「大杯」;拿模型自己报的完整梯子(llm-deck 的 `/v1/models` 直接带 `reasoning.efforts`,老版本退回 `/api/models` 的能力表)和当前键→wire 映射;**梯子不比键多、或端点不认识就原样退回七档**;
 - 停靠点按梯子生成,一档一个点(上例是 关闭 + 11 档 = 12 格)。有自己键的档直接选键;没键的档**借格**——先 PUT 把最近一个有键档的 wire 值改成它(`settings.mutate` 热应用、受 schema 校验),再让会话选那个键,实测 wire 上发出的就是 `reasoning_effort: "mhigh"` 这类原值;
 - **借格是模型级映射**:同一模型的其他会话若也停在被借的那一格,会跟着变——七键限制下的固有代价,弹层里明写(「中大杯」借用 DSH 的「中杯」格…);
@@ -127,6 +128,10 @@ DSH 的 `reasoningEfforts` **键名锁死在 pi-ai 那七个**(`off/minimal/low/
 - 凹槽素材的中心 4×4 像素里最右一列本来就更暗(`165,140,114` 对 `189,172,143`),九宫 `border-image` 会把它拉伸成右侧一大片深色(看着像"高档位那半截没点亮");生成脚本把中心抹平成同一色,`fill` 照常留着——去掉 `fill` 会让两端的透明角露出底色、反而破了边框;
 - **夜空随档位变**:填充不只是"露出多少",整片天跟着档位换样子——底色由深海蓝黑一路暖到品红紫(最容易一眼看出)、月相由一牙盈到满月(圆心按轨道中线算,顶档加呼吸日冕)、星星密度/亮度/闪速一起涨(顶档星色走棱彩轮转)、极光两条变三条、过三成浮出星云、过六成出斜向银河、流星一条变四条、顶档另有星尘从右向左飘;填充右缘做 14px 渐隐(硬裁会在把手前留一条竖线,星形把手有缺口遮不住)。**一切都是连续函数,拖动时没有任何东西凭空出没**:第一版让星密度阈值、极光条数、流星周期直接吃拖动位置,把手每挪 1px 整片天重掷骰子,用户录屏逐帧差分显示拖动时每帧上千像素在整条夜空里翻("一直在闪")。现在星星固定存在、各有点亮门槛、按 smoothstep 渐显;流星固定周期按强度调亮度;极光第三条/日冕/星尘/棱彩色都按连续权重淡入;透明度只做 24 级细量化(3 档量化会让成片像素同时跨阈值整块亮起、眨眼变硬切);驱动强度由 FxCanvas 随时间平滑逼近(τ=160ms),canvas 的填充边缘在非拖动时也缓动(τ≈70ms,与 CSS 填充层的 .22s 曲线对齐,两层不再错位);把手位置 `round(…, 1px)` 吸附整像素避免像素画重采样发抖,点档位由 6 级阶梯跳改为平滑缓动,换档时轻弹一下作反馈;
 - 梯子里 pi-ai 没有的档位名给了中文:`lmed` 小中杯、`mhigh` 中大杯、`uhigh` 巨大杯、`amax` 巨无霸杯、`swarm` 协同思考、`deep-swarm` 深度协同思考(swarm 是多路并行推理,不是杯型,如实叫);没收录的原样显示模型报的名字。
+
+**协议不限**:`reasoningEfforts` 是模型级字段,`openai-completions` / `openai-responses` / `anthropic-messages` 都吃——pi-ai 的 responses 适配器同样读它生成 `thinkingLevelMap`、请求里发 `reasoning: {effort, summary}`。探测与梯子路由早先写死只认 completions,导致 responses 路线的模型永远没人补档位、滑块只能显示"未提供思考强度档位";现在三种协议一视同仁。三个配套的坑:①**探测请求要带 API key**(`apiKeyEnv` → 环境变量,退回 `ctx.credentials.resolve`),商业网关不带就是 401,等于什么都读不到;②**compat 字段按协议裁剪**(DSH 的 COMPAT_GATES:`supportsReasoningEffort` / `thinkingFormat` 只属于 completions,responses 只收 `supportsDeveloperRole` / `supportsMaxOutputTokens` / `supportsStrictMode` / `supportsLongCacheRetention`)——写错一个字段,整条 settings 写入被校验拒绝回滚,探得的档位跟着一起丢;③缺省的 `reasoningEfforts` 读出来可能是 `undefined` 也可能是 `{}`,两者都要当"没声明"(`false` 才是用户明说的"非思考模型",跳过)。
+
+**通用清单探测**:除 llm-deck(`/v1/models` 的 `reasoning`)和 llama.cpp(`/props` 的 `enable_thinking`)外,再认一种 OpenAI 风格的能力声明——条目里的 `reasoning.efforts` / `reasoning_efforts` 数组,或 `supported_parameters` 里出现 `reasoning`。前者按自报梯子填(梯顶补 `max`),后者只说"支持思考"没给梯子,就按 responses 的标准四档 minimal/low/medium/high 填。**读不出能力就一个字节都不写**:网关不报能力时猜一套档位,发出去就是 400。
 
 **模型能力自动探测**顺带多做一件事:已有映射的 llm-deck 条目,若梯顶那档没有任何键指着且 `max` 空着,补一个 `max: <梯顶>`(上例即 `max: deep-swarm`),这样滑块天然有"拉满"格。只补这一处、幂等、不碰用户手写的键;映射里出现不在梯子上的值(用户自定义 wire)就整条跳过。
 

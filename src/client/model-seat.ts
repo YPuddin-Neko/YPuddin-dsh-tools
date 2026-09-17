@@ -630,14 +630,22 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   useEffect(() => { if (!open) { setPane('root'); setDrag(null) } }, [open])
 
   const current = state.current
-  const ladderKey = current === null ? '' : `${current.provider}/${current.model}`
+  const group = current === null ? undefined : state.groups.find(g => g.id === current.provider)
+  const exact = current === null ? undefined : group?.models.find(m => m.id === current.model)
+  // 会话模型已不在目录:provider 只剩一个模型就拿它顶上(提交时自愈)。
+  const target = exact ?? (group !== undefined && group.models.length === 1 ? group.models[0] : undefined)
+  // 梯子按**自愈后的模型**取,不能用会话里存的 id:用户换掉端点上的模型后,老会话仍
+  // 记着旧 id,座位已顶到新模型(档位表也是新的),而梯子若还按旧 id 去问,端点查无此
+  // 模型 → 梯子为空 → 整条滑轨回落成七键 + 「默认」,看着就是"档位少了几个"。
+  const ladderModel = target?.id ?? current?.model
+  const ladderKey = current === null || ladderModel === undefined ? '' : `${current.provider}/${ladderModel}`
   // 梯子一挂载就拉,不等弹层打开:借了格的模型(键 xhigh 指着 wire high)在梯子到位前
   // 只能按键名显示,触发钮会写着「超大杯」、点开却是「大杯」。每个模型一页只拉一次。
   useEffect(() => {
-    if (current === null || Object.hasOwn(ladders, ladderKey)) return
+    if (current === null || ladderModel === undefined || Object.hasOwn(ladders, ladderKey)) return
     const key = ladderKey
     let cancelled = false
-    void fetch(`/ypuddin/effort-ladder?provider=${encodeURIComponent(current.provider)}&model=${encodeURIComponent(current.model)}`)
+    void fetch(`/ypuddin/effort-ladder?provider=${encodeURIComponent(current.provider)}&model=${encodeURIComponent(ladderModel)}`)
       .then(async (res) => (res.ok ? await res.json() as Ladder : null))
       .catch(() => null)
       .then((value) => {
@@ -646,10 +654,6 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       })
     return () => { cancelled = true }
   }, [ladderKey])
-  const group = current === null ? undefined : state.groups.find(g => g.id === current.provider)
-  const exact = current === null ? undefined : group?.models.find(m => m.id === current.model)
-  // 会话模型已不在目录:provider 只剩一个模型就拿它顶上(提交时自愈)。
-  const target = exact ?? (group !== undefined && group.models.length === 1 ? group.models[0] : undefined)
   const stale = current !== null && exact === undefined && state.status !== 'loading'
   const reasoning = target?.reasoning
   const ladder = ladders[ladderKey] ?? undefined

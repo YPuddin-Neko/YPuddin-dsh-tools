@@ -69,6 +69,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   agentBrowserEnabled: boolean
   /** 浏览器工具画中画: floating watch window that auto-pops while the agent drives the browser; on by default. */
   agentBrowserPip: boolean
+  /** 必应网页搜索: web_search 后端从无头 Chrome 开 bing.com 搜索(免费+微软账户积分); off by default. */
+  bingSearchEnabled: boolean
   /** 宠物: the desk-pet widget mirroring the current session's state; off by default. */
   petEnabled: boolean
   /** 宠物大小: on-screen height in px. */
@@ -151,6 +153,7 @@ export const Config: z<ToolsSettings> = z.object({
   browserExecutable: z.string().default(''),
   agentBrowserEnabled: z.boolean().default(true),
   agentBrowserPip: z.boolean().default(true),
+  bingSearchEnabled: z.boolean().default(false),
   petEnabled: z.boolean().default(false),
   petSize: z.natural().min(120).max(600).default(320),
   petOpacity: z.natural().min(20).max(100).default(100),

@@ -1126,8 +1126,7 @@ async function handleBrowserOp(browser: HeadlessBrowser, body: Record<string, un
  * @param scope - the toolbox settings scope (workbenchEnabled gate).
  * @returns the route registration disposer.
  */
-export function installWorkbench(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
-  const browser = new HeadlessBrowser(() => scope.get().browserExecutable)
+export function installWorkbench(ctx: Context, scope: SettingsScope<ToolsSettings>, browser: HeadlessBrowser): () => void {
   const unregister = ctx.webServer.register({
     kind: 'exact',
     path: WORKBENCH_ROUTE_PATH,
@@ -1138,7 +1137,6 @@ export function installWorkbench(ctx: Context, scope: SettingsScope<ToolsSetting
   const disposeTool = installAgentBrowserTool(ctx, scope, browser)
   return () => {
     disposeTool()
-    browser.dispose()
     unregister()
   }
 }

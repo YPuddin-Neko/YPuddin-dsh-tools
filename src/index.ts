@@ -36,6 +36,8 @@ import { installMcp } from './mcp.ts'
 import { installSkills } from './skills.ts'
 import { installGit } from './git.ts'
 import { installWorkbench } from './workbench.ts'
+import { installWebSearchBing } from './web-search-bing.ts'
+import { HeadlessBrowser } from './browser-host.ts'
 import { installArchiveDelete } from './archive-delete.ts'
 import { installTerminal } from './terminal.ts'
 import { installPetAssets } from './pet-assets.ts'
@@ -108,7 +110,12 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installMcp(ctx, scope), 'ypuddin-dsh-tools: mcp')
   ctx.effect(() => installSkills(ctx, scope), 'ypuddin-dsh-tools: skills')
   ctx.effect(() => installGit(ctx, scope), 'ypuddin-dsh-tools: git')
-  ctx.effect(() => installWorkbench(ctx, scope), 'ypuddin-dsh-tools: workbench')
+  // 一台无头浏览器全插件共享:工作台面板、agent 的 browser 工具、必应搜索后端
+  // 都吃同一 profile(登录态只有一份,微软账户登一次处处生效)。
+  const sharedBrowser = new HeadlessBrowser(() => scope.get().browserExecutable)
+  ctx.effect(() => () => { sharedBrowser.dispose() }, 'ypuddin-dsh-tools: shared-browser')
+  ctx.effect(() => installWorkbench(ctx, scope, sharedBrowser), 'ypuddin-dsh-tools: workbench')
+  ctx.effect(() => installWebSearchBing(ctx, scope, sharedBrowser), 'ypuddin-dsh-tools: web-search-bing')
   ctx.effect(() => installArchiveDelete(ctx, scope), 'ypuddin-dsh-tools: archive-delete')
   ctx.effect(() => installTerminal(ctx, scope), 'ypuddin-dsh-tools: terminal')
   ctx.effect(() => installPetAssets(ctx, scope), 'ypuddin-dsh-tools: pet-assets')

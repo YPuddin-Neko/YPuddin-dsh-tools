@@ -29,7 +29,7 @@ export type ToolsSettings = {
   modelProbe: boolean; subProvider: string; subModel: string; subEffort: string
   pluginsEnabled: boolean; mcpEnabled: boolean; skillsEnabled: boolean; gitEnabled: boolean
   workbenchEnabled: boolean; activityEnabled: boolean; petEnabled: boolean
-  workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number; browserExecutable: string; agentBrowserEnabled: boolean; agentBrowserPip: boolean
+  workbenchWebMode: 'proxy' | 'direct' | 'unlock'; workbenchTermFontSize: number; browserExecutable: string; agentBrowserEnabled: boolean; agentBrowserPip: boolean; bingSearchEnabled: boolean
   petSize: number; petOpacity: number; petShowBadge: boolean; petGaze: boolean; petBlink: boolean; petWag: boolean
   memoryEnabled: boolean; mem0Url: string; mem0ApiKey: string; memoryUserId: string; memoryAgentId: string; memoryToolEnabled: boolean
   memoryAutoRecall: boolean; memoryAutoCapture: boolean; memoryRecallLimit: number

@@ -118,6 +118,26 @@ function PipRow(props: { store: RemoteAccessStore; onError: (message: string) =>
     h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
 }
 
+/** 必应网页搜索开关:web_search 后端从无头 Chrome 开 bing.com(免费+微软账户积分)。 */
+function BingRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
+  const snapshot = useStore(props.store)
+  const checked = snapshot.value?.bingSearchEnabled === true
+  const [saving, setSaving] = useState(false)
+  const flip = async (next: boolean): Promise<void> => {
+    setSaving(true)
+    try {
+      const failure = await props.store.save({ bingSearchEnabled: next })
+      if (failure !== undefined) props.onError(failure)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return h('div', { style: ROW },
+    h('span', { style: NAME }, '必应搜索'),
+    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '网络搜索改用必应(免费;登过微软账户还累计积分)'),
+    h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
+}
+
 /** 活动面板开关:工作台角钮左边的「智能体/产物/进程/来源」快报抽屉。 */
 function ActivityRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
   const snapshot = useStore(props.store)
@@ -175,6 +195,8 @@ export function WorkbenchPage(props: Props): ReactNode {
     h('p', { style: HINT }, '给模型注册 browser 工具(开网页/点击/输入/截图),「浏览器」分页可实时观看。'),
     h(PipRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, 'AI 操作浏览器时自动弹出悬浮小窗直播画面与指针;可拖动,轮次结束自动隐藏。'),
+    h(BingRow, { store: props.store, onError: setErr }),
+    h('p', { style: HINT }, '开启后,模型的 web_search 改用这台无头浏览器开 bing.com 搜索,不再走 DeepSeek 付费搜索。想拿微软积分:先在「浏览器」分页打开 bing.com 登录一次微软账户(登录态长期保留),之后每次搜索都累计。必应偶尔弹真人验证的话,在同一分页手动过一次即可。'),
     h(ActivityRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, '工作台角钮左边的快报抽屉:当前会话的子代理、后台进程、产物文件、读过的文件。会话有活动时自动弹出一次,关掉后不打扰。'),
     h(FontSizeRow, { store: props.store, onError: setErr }),

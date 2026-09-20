@@ -130,6 +130,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'browserExecutable' && typeof value === 'string') patch.browserExecutable = value
     else if (key === 'agentBrowserEnabled' && typeof value === 'boolean') patch.agentBrowserEnabled = value
     else if (key === 'agentBrowserPip' && typeof value === 'boolean') patch.agentBrowserPip = value
+    else if (key === 'bingSearchEnabled' && typeof value === 'boolean') patch.bingSearchEnabled = value
     else if (key === 'petEnabled' && typeof value === 'boolean') patch.petEnabled = value
     else if (key === 'petSize' && typeof value === 'number') patch.petSize = value
     else if (key === 'petOpacity' && typeof value === 'number') patch.petOpacity = value

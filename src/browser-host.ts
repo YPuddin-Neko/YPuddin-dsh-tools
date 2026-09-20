@@ -695,6 +695,19 @@ export class HeadlessBrowser {
     await this.call('Input.insertText', { text }, await this.session(targetId))
   }
 
+  /**
+   * Evaluate an expression in a tab and return its JSON-serializable value.
+   * The search provider uses it to read result HTML structure out of the page
+   * (the snapshot op's element tagger is for interaction, not extraction).
+   */
+  async evaluate(targetId: string, expression: string): Promise<unknown> {
+    await this.ensure()
+    const reply = await this.call<{ result?: { value?: unknown } }>('Runtime.evaluate', {
+      returnByValue: true, expression,
+    }, await this.session(targetId))
+    return reply.result?.value
+  }
+
   async key(targetId: string, name: string): Promise<void> {
     const spec = KEY_MAP[name]
     if (spec === undefined) throw new Error(`不支持的按键: ${name}`)

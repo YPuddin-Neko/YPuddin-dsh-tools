@@ -33,7 +33,8 @@ import type { GitSessionSource } from './git-ui.ts'
 import { installWorkbench } from './workbench.ts'
 import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
-import { WorkbenchCorner, WorkbenchToggle } from './workbench-toggle.ts'
+import { CornerPair, WorkbenchToggle } from './workbench-toggle.ts'
+import { ActivityFeed } from './activity.ts'
 import { ModelEffortSeat } from './model-seat.ts'
 import type { ModelDirectoriesService, ModelSeatInjected, SessionsForSeat } from './model-seat.ts'
 import { installPet } from './pet.ts'
@@ -162,10 +163,14 @@ export function apply(ctx: Context): void {
   // 没声明就静默等",所以 0.1.3 及更早(无此槽)这段永远不执行,不用探测版本。
   slots.inject('conversation.session.header.corner', () => {
     let corner: (() => void) | undefined
+    // 角钮对内嵌一份会话活动推导(与宠物同一份源):活动面板要知道"当前会话 + 是否在跑"。
+    const feed = new ActivityFeed(petSources)
+    const cornerProps = (): Props & { feed: ActivityFeed } => ({ ...props, feed })
     const sync = (): void => {
-      const on = store.getSnapshot().value?.workbenchEnabled === true
+      const value = store.getSnapshot().value
+      const on = value?.workbenchEnabled === true || value?.activityEnabled !== false
       if (on && corner === undefined) {
-        corner = slots.register({ name: 'conversation.session.header.corner', priority: -100, inject: injectProps }, WorkbenchCorner)
+        corner = slots.register({ name: 'conversation.session.header.corner', priority: -100, inject: cornerProps }, CornerPair)
       } else if (!on && corner !== undefined) {
         const dispose = corner
         corner = undefined

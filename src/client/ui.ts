@@ -65,6 +65,35 @@ select.yp-input{cursor:pointer}
 .yp-wbcorner{display:inline-flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .yp-wbcorner:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
 .yp-wbcorner.is-open{color:var(--dsw-alias-brand-primary, #4176e6)}
+/* 活动面板:工作台角钮左边的快报抽屉 */
+.yp-act{display:inline-flex}
+.yp-act-btn{position:relative;display:inline-flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.yp-act-btn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.yp-act-btn.is-open{color:var(--dsw-alias-brand-primary, #4176e6)}
+.yp-act-badge{position:absolute;top:2px;right:2px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--dsw-alias-brand-primary, #4176e6);color:#fff;font-size:9px;line-height:14px;text-align:center;pointer-events:none}
+.yp-act-btn.is-pulse svg{animation:yp-act-pulse .8s ease-in-out 2}
+@keyframes yp-act-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.3)}}
+.yp-act-panel{position:fixed;top:56px;right:12px;z-index:70;width:340px;max-height:calc(100vh - 90px);display:flex;flex-direction:column;border-radius:12px;background:var(--dsw-alias-elevation-bg-popover,var(--dsw-alias-bg-l2,#fff));box-shadow:0 8px 30px rgba(15,25,55,.18),0 0 0 1px rgba(80,110,194,.10);opacity:0;transform:translateX(14px);transition:opacity .18s ease,transform .22s cubic-bezier(.22,1,.36,1);pointer-events:none}
+.yp-act-panel[data-open='true']{opacity:1;transform:none;pointer-events:auto}
+.yp-act-head{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 6px}
+.yp-act-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary)}
+.yp-act-close{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:15px;cursor:pointer}
+.yp-act-close:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.yp-act-body{overflow-y:auto;padding:0 12px 12px}
+.yp-act-section{margin-top:8px}
+.yp-act-section-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.yp-act-count{font-weight:400;color:var(--dsw-alias-label-tertiary)}
+.yp-act-none{padding:6px 0;font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.yp-act-jobrow,.yp-act-filerow{display:flex;align-items:center;gap:8px;width:100%;padding:5px 4px;border:none;border-radius:6px;background:transparent;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer}
+.yp-act-jobrow{cursor:default}
+.yp-act-filerow:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.yp-act-joblabel,.yp-act-filename{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.yp-act-filedir{flex:0 1 auto;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:11px}
+.yp-act-filetime{flex:none;color:var(--dsw-alias-label-tertiary);font-size:11px}
+.yp-act-pill{flex:none;padding:1px 7px;border-radius:8px;font-size:10px;line-height:14px;background:var(--dsw-alias-bg-l3,rgba(80,110,194,.12));color:var(--dsw-alias-label-secondary)}
+.yp-act-pill-running{background:rgba(65,118,230,.16);color:var(--dsw-alias-brand-primary,#4176e6)}
+.yp-act-pill-completed{background:rgba(60,170,90,.16);color:#3caa5a}
+.yp-act-pill-failed,.yp-act-pill-killed{background:rgba(224,100,80,.16);color:#e06450}
 .yp-seat{--yp-r:14px;--yp-glow:65,118,230;position:relative;display:inline-flex;align-items:center;min-width:0}
 .yp-seat-trigger{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:260px;height:28px;padding:0 8px 0 10px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1;cursor:pointer;transition:background .15s}
 .yp-seat-trigger:hover,.yp-seat-trigger.is-open{background:var(--dsw-alias-interactive-bg-hover)}
@@ -88,11 +117,16 @@ select.yp-input{cursor:pointer}
 .yp-seat-refresh:disabled{opacity:.5;cursor:default}
 .yp-seat-refresh.is-busy svg{animation:yp-seat-spin .9s linear infinite}
 @keyframes yp-seat-spin{to{transform:rotate(360deg)}}
+/* --yp-p 注册成可插值数值:点击档位/松手时,把手位置、填充边缘、遮罩、canvas 夜空
+   全部读它,一条过渡同步走;不注册的话渐变里的 var() 不可插值,mask 会在半程跳变。 */
+@property --yp-p{syntax:'<number>';initial-value:0;inherits:true}
+.yp-seat-slider{transition:--yp-p .22s cubic-bezier(.22,1,.36,1)}
+.yp-seat-slider.is-dragging{transition:none}
 .yp-seat-slide{margin-bottom:4px}
 .yp-seat-slider{position:relative;height:28px;border-radius:999px;isolation:isolate}
 .yp-seat-slider.is-busy{opacity:.72}
 .yp-seat-track{position:absolute;inset:0;overflow:hidden;border-radius:inherit;background:#e6edfb;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 0 0 1px rgba(80,110,194,.14),0 3px 10px rgba(60,80,165,.12)}
-.yp-seat-fill{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(90deg,#3b82f6 0%,#4f6ef7 32%,#7c5cf6 66%,#a855f7 100%);clip-path:inset(0 calc((1 - var(--yp-p)) * (100% - 2 * var(--yp-r))) 0 0 round 999px);transition:clip-path .22s cubic-bezier(.22,1,.36,1)}
+.yp-seat-fill{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(90deg,#3b82f6 0%,#4f6ef7 32%,#7c5cf6 66%,#a855f7 100%);clip-path:inset(0 calc((1 - var(--yp-p)) * (100% - 2 * var(--yp-r))) 0 0 round 999px)}
 .yp-seat-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.22),transparent 45%,rgba(0,0,0,.08))}
 .yp-seat-fx{position:absolute;inset:0;z-index:1;width:100%!important;height:100%!important;border-radius:inherit;image-rendering:auto!important;mix-blend-mode:screen;pointer-events:none}
 .yp-seat-dot{position:absolute;z-index:3;top:50%;width:8px!important;height:8px!important;transform:translate(-50%,-50%);overflow:visible;pointer-events:none;transition:opacity .2s}
@@ -100,11 +134,14 @@ select.yp-input{cursor:pointer}
 /* 走过的刻度不画:Codex 的圆点只出现在把手前方(未走到的档位),身后是干净的填充。
    之前给它们描边想让它们在夜空上可见,结果满屏白点——正解是根本不画。 */
 .yp-seat-dot.is-passed,.yp-seat-dot.is-under{opacity:0}
-.yp-seat-knob{position:absolute;z-index:4;top:50%;left:calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));width:26px!important;height:26px!important;transform:translate(-50%,-50%);overflow:visible;filter:drop-shadow(0 1px 2px rgba(15,25,55,.22)) drop-shadow(0 3px 8px rgba(15,25,55,.16));transition:left .22s cubic-bezier(.22,1,.36,1),transform .16s ease,filter .18s ease;pointer-events:none}
+.yp-seat-knob{position:absolute;z-index:4;top:50%;left:calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));width:26px!important;height:26px!important;transform:translate(-50%,-50%);overflow:visible;filter:drop-shadow(0 1px 2px rgba(15,25,55,.22)) drop-shadow(0 3px 8px rgba(15,25,55,.16));transition:transform .16s ease,filter .18s ease;pointer-events:none}
 .yp-seat-knob circle{fill:#fff;stroke:rgba(20,30,60,.10);stroke-width:1}
 .yp-seat-rider{display:none}
 .yp-seat-slider[data-top] .yp-seat-knob{filter:drop-shadow(0 1px 2px rgba(15,25,55,.24)) drop-shadow(0 0 12px rgba(var(--yp-glow),.45))}
-.yp-seat-slider.is-dragging .yp-seat-fill,.yp-seat-slider.is-dragging .yp-seat-knob{transition:none}
+.yp-seat-slider.is-dragging .yp-seat-fill{transition:none}
+/* 拖动中把手贴指针(--yp-p 在滑轨根上 transition:none),但按下放大与辉光仍缓动,
+   不然拖动开始/结束各有一次硬切 */
+.yp-seat-slider.is-dragging .yp-seat-knob{transition:transform .16s ease,filter .18s ease}
 .yp-seat-slider.is-dragging .yp-seat-knob{transform:translate(-50%,-50%) scale(1.06);filter:drop-shadow(0 2px 4px rgba(15,25,55,.28)) drop-shadow(0 0 14px rgba(var(--yp-glow),.5))}
 .yp-seat-slider[data-top] .yp-seat-track{animation:yp-seat-breathe 1.9s ease-in-out infinite}
 .yp-seat-input{position:absolute;z-index:5;inset:-5px 0;width:100%;height:calc(100% + 10px);margin:0;opacity:0;cursor:grab;touch-action:none;-webkit-appearance:none;appearance:none}

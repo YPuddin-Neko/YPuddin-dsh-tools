@@ -57,6 +57,8 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   gitEnabled: boolean
   /** 文件工作台: right-side workspace file panel (tree/edit/preview), session-scoped; off by default. */
   workbenchEnabled: boolean
+  /** 活动面板:工作台角钮左边的「智能体/产物/进程/来源」快报抽屉,会话有活动时自动弹出; on by default. */
+  activityEnabled: boolean
   /** 工作台浏览器新标签默认模式: proxy (host reverse-proxy) / direct (sandboxed iframe) / unlock (no sandbox). */
   workbenchWebMode: 'proxy' | 'direct' | 'unlock'
   /** 工作台终端字号 in px (9–22; xterm accepts fractional sizes). */
@@ -143,6 +145,7 @@ export const Config: z<ToolsSettings> = z.object({
   skillsEnabled: z.boolean().default(false),
   gitEnabled: z.boolean().default(false),
   workbenchEnabled: z.boolean().default(false),
+  activityEnabled: z.boolean().default(true),
   workbenchWebMode: z.union([z.const('proxy'), z.const('direct'), z.const('unlock')]).default('proxy'),
   workbenchTermFontSize: z.number().min(9).max(22).default(12.5),
   browserExecutable: z.string().default(''),

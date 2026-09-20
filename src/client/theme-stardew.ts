@@ -386,6 +386,45 @@ body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起�
   transform: scaleX(-1);
 }
 body[${ATTR}] .yp-wbcorner.is-open::before { filter: drop-shadow(0 0 3px rgba(224, 137, 20, .9)); }
+/* 活动面板角钮:任务感叹号(深棕,开面板/有脉冲时点亮成任务黄) */
+body[${ATTR}] .yp-act-btn svg { display: none; }
+body[${ATTR}] .yp-act-btn::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  background: url('${ASSET}/deco-excl.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  filter: sepia(1) brightness(.55) saturate(.8);
+}
+body[${ATTR}] .yp-act-btn:is(.is-open, .is-pulse)::before { filter: none; }
+body[${ATTR}] .yp-act-badge { background: #b3402e; font-family: inherit; }
+/* 快报抽屉:木框 + 奶油底;分区标题用木框橙,状态药丸走游戏配色 */
+body[${ATTR}] .yp-act-panel {
+  border: 12px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
+  border-radius: 0;
+  box-shadow: 8px 8px 0 rgba(60, 30, 20, .28);
+  background: none;
+}
+body[${ATTR}] :not([data-ds-dark-theme]) .yp-act-panel { background: #fdf3d8; }
+body[${ATTR}][data-ds-dark-theme] .yp-act-panel { background: #2b1e14; }
+body[${ATTR}] .yp-act-title, body[${ATTR}] .yp-act-section-head { color: #7A4632; font-weight: 600; }
+body[${ATTR}][data-ds-dark-theme] .yp-act-title, body[${ATTR}][data-ds-dark-theme] .yp-act-section-head { color: #E8B36A; }
+body[${ATTR}] .yp-act-count { color: #a0774a; }
+body[${ATTR}] .yp-act-none { color: #a98f6d; }
+body[${ATTR}] .yp-act-jobrow, body[${ATTR}] .yp-act-filerow { color: #5a3a24; border-radius: 0; }
+body[${ATTR}][data-ds-dark-theme] .yp-act-jobrow, body[${ATTR}][data-ds-dark-theme] .yp-act-filerow { color: #e8d9b8; }
+body[${ATTR}] .yp-act-filerow:hover { background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-act-filedir, body[${ATTR}] .yp-act-filetime { color: #a98f6d; }
+body[${ATTR}] .yp-act-close { color: #7A4632; border-radius: 0; }
+body[${ATTR}] .yp-act-close:hover { background: rgba(224, 137, 20, .2); color: #44121C; }
+body[${ATTR}] .yp-act-pill { border-radius: 0; box-shadow: inset 0 0 0 1px rgba(122, 74, 43, .35); }
+body[${ATTR}] .yp-act-pill-running { background: rgba(80, 170, 60, .25); color: #2f7a1e; }
+body[${ATTR}][data-ds-dark-theme] .yp-act-pill-running { color: #8fd45a; }
+body[${ATTR}] .yp-act-pill-completed { background: rgba(120, 170, 220, .25); color: #2f5a8a; }
+body[${ATTR}][data-ds-dark-theme] .yp-act-pill-completed { color: #8ab4e0; }
+body[${ATTR}] .yp-act-pill-failed, body[${ATTR}] .yp-act-pill-killed { background: rgba(190, 60, 40, .22); color: #b3402e; }
+body[${ATTR}][data-ds-dark-theme] .yp-act-pill-failed, body[${ATTR}][data-ds-dark-theme] .yp-act-pill-killed { color: #e08070; }
 
 /* ---- 工作区的文件夹 → 金色宝箱,开/合跟随行的展开态(projectRow 即
    treeitem,带 aria-expanded)。⚠️_folder 有两种 DOM 形态:侧栏行是
@@ -573,7 +612,6 @@ body[${ATTR}] .yp-seat-fill {
   --yp-edge: calc(var(--yp-r) + var(--yp-p) * (100% - 2 * var(--yp-r)));
   -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--yp-edge) - 14px), transparent var(--yp-edge));
   mask-image: linear-gradient(90deg, #000 0, #000 calc(var(--yp-edge) - 14px), transparent var(--yp-edge));
-  transition: -webkit-mask-image .22s cubic-bezier(.22, 1, .36, 1), mask-image .22s cubic-bezier(.22, 1, .36, 1);
 }
 /* Codex 式头部在星露谷皮下的样子:档位文字用木框橙,模型名压暗,刷新钮做成迷你木框。 */
 body[${ATTR}] .yp-seat-model:hover { background: rgba(224, 137, 20, .12); }
@@ -600,8 +638,8 @@ body[${ATTR}] .yp-seat-knob {
   background: url('${ASSET}/star-silver.png') center / 32px 32px no-repeat;
   image-rendering: pixelated;
   filter: drop-shadow(0 2px 0 rgba(60, 20, 30, .35));
-  /* 点档位时平滑滑过去(原来是 6 级阶梯跳,用户要的是自然过渡);曲线与填充层同一条。 */
-  transition: left .22s cubic-bezier(.22, 1, .36, 1), filter .2s;
+  /* 移动由滑轨根的 --yp-p 过渡统一驱动(和填充/遮罩同一条时间线);这里只留辉光的淡入淡出 */
+  transition: filter .2s;
 }
 /* 换档反馈:轻微弹一下再落回;棱彩帧动画照跑。 */
 @keyframes yp-sv-knob-pop {
@@ -645,8 +683,9 @@ body[${ATTR}] .yp-seat-trigger[data-tier='ruby'] .yp-seat-trigger-effort::before
 body[${ATTR}] .yp-seat-trigger[data-tier='iridium'] .yp-seat-trigger-effort::before { background-image: url('${ASSET}/star-iridium.png'); }
 body[${ATTR}] .yp-seat-trigger[data-tier='radioactive'] .yp-seat-trigger-effort::before { background-image: url('${ASSET}/star-radioactive.png'); }
 body[${ATTR}] .yp-seat-trigger[data-tier='prismatic'] .yp-seat-trigger-effort::before { background: url('${ASSET}/star-prismatic-strip.png') 0 0 / 72px 12px no-repeat; animation: yp-sv-prism-12 1.2s steps(6) infinite; }
-body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob { transform: translate(-50%, -50%); transition: none; filter: brightness(1.15) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
-body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob[data-tier='off'] { filter: saturate(0) brightness(.7) drop-shadow(0 2px 0 rgba(60, 20, 30, .35)); }
+/* 拖动中不再覆盖档位辉光(原来的 brightness(1.15) 会把红宝石/铱/放射的辉光整个压掉,
+   按下和松手各闪一次);档位滤镜照常用,移动由 --yp-p 即时跟随。 */
+body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob { transition: none; }
 body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-fill { transition: none; }
 /* 预加载全部星图:把手每档一张 PNG,靠 data-tier 换 background-image。第一次拖到
    某档时浏览器才去取那张图,取回前把手是空的——一趟拖过 11 档就空闪十来下。
@@ -739,6 +778,17 @@ body[${ATTR}] [class*='_dockHint'] {
   outline: 2px dashed #E08914;
   background: rgba(224, 137, 20, .12);
 }
+/* 未选工作区时输入卡的虚线圈是原生设计(cardWorkspaceTrigger:虚线环=「整张卡是
+   选择工作区的点击目标」,悬停变商务蓝)。皮不改语义,只把灰蓝色的环换成木框棕、
+   直角化,悬停换主题橙——不然它躺在木框里像渲染事故。 */
+body[${ATTR}] [class*='_cardWorkspaceTrigger']::after {
+  border-radius: 0;
+  background: #a0774a;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' fill='none' stroke='black' stroke-width='2' stroke-dasharray='4 3'/%3E%3C/svg%3E");
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' fill='none' stroke='black' stroke-width='2' stroke-dasharray='4 3'/%3E%3C/svg%3E");
+}
+body[${ATTR}] [class*='_cardWorkspaceTrigger']:hover::after { background: #E08914; }
+body[${ATTR}] [class*='_cardWorkspaceTrigger']:hover { background: rgba(224, 137, 20, .08); }
 /* 侧栏起始页的入口卡片:迷你木框。⚠️子串会咬到 entryIcon/entryText/entryTitle/
    entryDescription 四个同前缀子元素(实测套出三层框),必须逐个排除 */
 body[${ATTR}] [class*='_rightbarCol'] [class*='_entry']:not([class*='_entries']):not([class*='_entryIcon']):not([class*='_entryText']):not([class*='_entryTitle']):not([class*='_entryDescription']) {

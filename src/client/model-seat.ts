@@ -697,14 +697,18 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const shownIndex = drag === null ? restIndex : Math.round(drag * last)
   const shown = stops[shownIndex]
   const atTop = last > 0 && shownIndex === last
-  // 把手换档时弹一下(星露谷皮的 .is-pop 动画):档位由 shownIndex 决定,拖动中经过
-  // 每一档都会弹,像游戏里物品升品质的反馈;200ms 后摘掉类名,下次换档再加即重放。
+  // 把手换档时弹一下(星露谷皮的 .is-pop 动画),像游戏里物品升品质的反馈;200ms 后
+  // 摘掉类名,下次换档再加即重放。**只在非拖动时弹**:拖动中档位随指针连跳,连弹在
+  // 屏幕上就是闪烁——拖动中的档位反馈交给把手星色,弹留给点格/松手吸附那一下。
   const shownKey = shown?.wire ?? shown?.effort ?? ''
   const [pop, setPop] = useState(false)
   const lastShownRef = useRef(shownKey)
+  const dragRef = useRef(drag)
+  useEffect(() => { dragRef.current = drag }, [drag])
   useEffect(() => {
     if (lastShownRef.current === shownKey) return
     lastShownRef.current = shownKey
+    if (dragRef.current !== null) return
     setPop(true)
     const timer = setTimeout(() => { setPop(false) }, 200)
     return () => { clearTimeout(timer) }

@@ -1,0 +1,256 @@
+/**
+ * 活动快报(`/ypuddin/activity`)— 工作台角钮左边那个活动面板的宿主数据口:一个
+ * 会话此刻"正在发生什么"的四切面,全部从会话日志推导(冷/热会话一致,重放即得):
+ *   - 「智能体」:子代理 spawn 工具调用 + "started subagent <id>" 结果 + 后续
+ *     "Background subagent <id> finished/failed" 通知消息 → 运行中/完成/失败;
+ *   - 「进程」:bash run_in_background 调用 + 结果里的 jobId + "background job
+ *     <id> finished [status: …]" 通知 → 同上;
+ *   - 「产物」:复用工作台的日志重放推导(和对话区每轮「产物」脚注同一套词汇);
+ *   - 「来源」:日志里 read/grep/glob 系列工具调用的文件参数(agent 读过/搜过的)。
+ * 不走 jobs 注册表:continuable 模式的子代理(当前默认)根本不在册,而日志对
+ * 一次性与 continuable、实时与历史一视同仁。
+ * 轮询友好:响应带 maxSeq(最长的已处理日志序),客户端不变就不重渲。
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/activity-feed
+ */
+
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Context } from '@deepseek-ai/cordis'
+import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+// Activates the webServer Context merge (route registration).
+import type {} from '@deepseek-ai/dsh-host-webserver'
+import { resolveSessionCwd } from './git.ts'
+import { listDeliverables, sessionEvents } from './workbench.ts'
+import { denied, respondJson } from './manage-shared.ts'
+import type { ToolsSettings } from './settings.ts'
+
+/** 路由路径;回路级鉴权与 workbench 路由一致(仅本机/经插件代理)。 */
+export const ACTIVITY_ROUTE_PATH = '/ypuddin/activity'
+
+/** 「来源」一行:agent 碰过的一个文件。 */
+interface SourceItem {
+  path: string
+  /** 工作区内相对路径;区外为 null。 */
+  rel: string | null
+  count: number
+  lastSeq: number
+  lastTime: number | null
+}
+
+/** 智能体/进程一行的公共形状(面板的 JobRow)。 */
+interface ActivityRow {
+  id: string
+  label: string
+  status: string
+  detail: string | null
+  startedAt: number
+  finishedAt: number | null
+}
+
+/** 读类工具的集合:`tool/call` 的 name 落在里面就抽它的文件参数当「来源」。 */
+const READ_TOOLS = new Set(['read', 'grep', 'glob', 'read_image'])
+/** 子代理委派工具(standard 的 subagent、轻量预设的 subagent_spawn、fork 变体)。 */
+const SUBAGENT_TOOLS = new Set(['subagent', 'subagent_spawn', 'subagent_fork'])
+
+interface LogEvent { type?: unknown; seq?: unknown; time?: unknown; data?: unknown }
+
+/** 取事件 data 里工具调用/结果的公共字段。 */
+function callFields(ev: LogEvent): { callId: string; name: string; args: Record<string, unknown> } | undefined {
+  const data = ev.data as { callId?: unknown; name?: unknown; arguments?: unknown } | undefined
+  if (data === undefined || typeof data.callId !== 'string' || typeof data.name !== 'string' || typeof data.arguments !== 'string') return undefined
+  try {
+    return { callId: data.callId, name: data.name, args: JSON.parse(data.arguments) as Record<string, unknown> }
+  } catch { return undefined }
+}
+
+/** 结果文本:tool/result 的 content[0].content[] 里的 text 拼起来。 */
+function resultText(ev: LogEvent): { callId: string; text: string; isError: boolean } | undefined {
+  const data = ev.data as { message?: { source?: { callId?: unknown }; content?: unknown } } | undefined
+  const content = data?.message?.content
+  if (!Array.isArray(content)) return undefined
+  const block = content[0] as { toolCallId?: unknown; content?: unknown; isError?: unknown } | undefined
+  const callId = typeof data?.message?.source?.callId === 'string' ? data.message.source.callId
+    : typeof block?.toolCallId === 'string' ? block.toolCallId : undefined
+  if (callId === undefined || block === undefined) return undefined
+  const texts = Array.isArray(block.content)
+    ? (block.content as { type?: unknown; text?: unknown }[]).filter(b => b?.type === 'text').map(b => String(b.text))
+    : []
+  return { callId, text: texts.join('\n'), isError: block.isError === true }
+}
+
+/** 用户消息里的文本块(子代理/后台任务的完成通知都是 user 消息)。 */
+function messageTexts(ev: LogEvent): string[] {
+  const data = ev.data as { content?: unknown } | undefined
+  if (!Array.isArray(data?.content)) return []
+  return (data.content as { type?: unknown; text?: unknown }[]).filter(b => b?.type === 'text').map(b => String(b.text))
+}
+
+/** 一趟扫完:来源 + 智能体 + 进程 + maxSeq。 */
+function extractActivity(events: readonly unknown[], root: string | undefined): {
+  sources: SourceItem[]
+  agents: ActivityRow[]
+  processes: ActivityRow[]
+  maxSeq: number
+} {
+  const sourcesByPath = new Map<string, { count: number; lastSeq: number; lastTime: number | null }>()
+  const agentByCall = new Map<string, ActivityRow>()
+  const agentByChild = new Map<string, ActivityRow>()
+  const procByCall = new Map<string, ActivityRow>()
+  const procByJob = new Map<string, ActivityRow>()
+  let maxSeq = 0
+  for (const raw of events) {
+    const ev = raw as LogEvent
+    if (ev === null || typeof ev !== 'object') continue
+    const seq = typeof ev.seq === 'number' ? ev.seq : 0
+    if (seq > maxSeq) maxSeq = seq
+    const time = typeof ev.time === 'number' ? ev.time : null
+    if (ev.type === 'tool/call') {
+      const call = callFields(ev)
+      if (call === undefined) continue
+      if (SUBAGENT_TOOLS.has(call.name)) {
+        const row: ActivityRow = {
+          id: call.callId,
+          label: typeof call.args.description === 'string' ? call.args.description : (typeof call.args.prompt === 'string' ? call.args.prompt.slice(0, 60) : '子代理'),
+          status: 'running',
+          detail: null,
+          startedAt: time ?? 0,
+          finishedAt: null,
+        }
+        agentByCall.set(call.callId, row)
+        continue
+      }
+      if (call.name === 'bash' && call.args.run_in_background === true && typeof call.args.command === 'string') {
+        procByCall.set(call.callId, {
+          id: call.callId,
+          label: call.args.command,
+          status: 'running',
+          detail: null,
+          startedAt: time ?? 0,
+          finishedAt: null,
+        })
+        continue
+      }
+      if (READ_TOOLS.has(call.name)) {
+        const path = call.args.file_path ?? call.args.path
+        if (typeof path !== 'string' || path.length === 0) continue
+        const prev = sourcesByPath.get(path)
+        sourcesByPath.set(path, { count: (prev?.count ?? 0) + 1, lastSeq: Math.max(prev?.lastSeq ?? 0, seq), lastTime: time ?? prev?.lastTime ?? null })
+      }
+      continue
+    }
+    if (ev.type === 'tool/result') {
+      const result = resultText(ev)
+      if (result === undefined) continue
+      const agent = agentByCall.get(result.callId)
+      if (agent !== undefined) {
+        if (result.isError) {
+          agent.status = 'failed'
+          agent.detail = result.text.slice(0, 200)
+          agent.finishedAt = time
+        } else {
+          const child = /started subagent ([0-9a-f-]{8,})/.exec(result.text)?.[1]
+          if (child !== undefined) { agent.id = child; agentByChild.set(child, agent) }
+        }
+        continue
+      }
+      const proc = procByCall.get(result.callId)
+      if (proc !== undefined) {
+        if (result.isError) {
+          proc.status = 'failed'
+          proc.detail = result.text.slice(0, 200)
+          proc.finishedAt = time
+        } else {
+          const job = /\b(bash-\d+)\b/.exec(result.text)?.[1]
+          if (job !== undefined) { proc.id = job; procByJob.set(job, proc) }
+        }
+      }
+      continue
+    }
+    if (ev.type === 'user/message') {
+      for (const text of messageTexts(ev)) {
+        const doneAgent = /Background subagent ([0-9a-f-]{8,}) (finished|failed|killed|cancelled)/.exec(text)
+        if (doneAgent !== null) {
+          const row = agentByChild.get(doneAgent[1] as string)
+          if (row !== undefined && row.finishedAt === null) {
+            row.status = doneAgent[2] === 'finished' ? 'completed' : doneAgent[2] as string
+            row.finishedAt = time
+          }
+        }
+        const doneJob = /background job (bash-\d+) \(([^)]*)\) finished \[status: (\w+)[^\]]*\]/.exec(text)
+        if (doneJob !== null) {
+          const row = procByJob.get(doneJob[1] as string)
+          if (row !== undefined && row.finishedAt === null) {
+            row.status = doneJob[3] === 'completed' ? 'completed' : doneJob[3] as string
+            row.detail = (doneJob[2] as string)
+            row.finishedAt = time
+          }
+        }
+      }
+    }
+  }
+  const byRecent = (a: ActivityRow, b: ActivityRow): number => b.startedAt - a.startedAt
+  const runningFirst = (a: ActivityRow, b: ActivityRow): number => {
+    const ar = a.status === 'running' ? 0 : 1
+    const br = b.status === 'running' ? 0 : 1
+    return ar - br || byRecent(a, b)
+  }
+  return {
+    sources: [...sourcesByPath.entries()]
+      .map(([path, row]): SourceItem => ({
+        path,
+        rel: root !== undefined && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null,
+        count: row.count,
+        lastSeq: row.lastSeq,
+        lastTime: row.lastTime,
+      }))
+      .sort((a, b) => b.lastSeq - a.lastSeq)
+      .slice(0, 30),
+    agents: [...agentByCall.values()].sort(runningFirst).slice(0, 20),
+    processes: [...procByCall.values()].sort(runningFirst).slice(0, 20),
+    maxSeq,
+  }
+}
+
+async function handleGet(ctx: Context, res: ServerResponse, url: string): Promise<void> {
+  const sessionId = new URL(url, 'http://localhost').searchParams.get('session') ?? ''
+  if (sessionId.length === 0 || sessionId.length > 200) { respondJson(res, 400, { error: 'session 缺失' }); return }
+  const root = await resolveSessionCwd(ctx, sessionId)
+  const events = await sessionEvents(ctx, sessionId)
+  const activity = extractActivity(events, root)
+  const deliverables = root === undefined ? { items: [] } : await listDeliverables(ctx, sessionId, root)
+  respondJson(res, 200, {
+    agents: activity.agents,
+    jobs: activity.processes,
+    deliverables: deliverables.items.slice(0, 30),
+    sources: activity.sources,
+    maxSeq: activity.maxSeq,
+  })
+}
+
+/** 安装:功能开着才注册路由;关着返回 404,客户端面板不显示。 */
+export function installActivityFeed(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
+  let dispose: (() => void) | undefined
+  const sync = (): void => {
+    const on = scope.get().activityEnabled !== false
+    if (on && dispose === undefined) {
+      dispose = ctx.webServer.register({
+        kind: 'exact',
+        path: ACTIVITY_ROUTE_PATH,
+        handler: (req: IncomingMessage, res: ServerResponse) => {
+          if (denied(req)) { respondJson(res, 403, { error: 'forbidden' }); return }
+          if (req.method !== 'GET') { res.writeHead(405, { allow: 'GET' }); res.end(); return }
+          handleGet(ctx, res, req.url ?? '').catch((error: unknown) => {
+            respondJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+          })
+        },
+      })
+    } else if (!on && dispose !== undefined) {
+      const off = dispose
+      dispose = undefined
+      off()
+    }
+  }
+  const unwatch = scope.watch(() => { sync() })
+  sync()
+  return () => { unwatch(); dispose?.() }
+}

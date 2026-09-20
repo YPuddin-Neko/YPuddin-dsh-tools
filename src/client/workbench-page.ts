@@ -118,6 +118,26 @@ function PipRow(props: { store: RemoteAccessStore; onError: (message: string) =>
     h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
 }
 
+/** 活动面板开关:工作台角钮左边的「智能体/产物/进程/来源」快报抽屉。 */
+function ActivityRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
+  const snapshot = useStore(props.store)
+  const checked = snapshot.value?.activityEnabled !== false
+  const [saving, setSaving] = useState(false)
+  const flip = async (next: boolean): Promise<void> => {
+    setSaving(true)
+    try {
+      const failure = await props.store.save({ activityEnabled: next })
+      if (failure !== undefined) props.onError(failure)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return h('div', { style: ROW },
+    h('span', { style: NAME }, '活动面板'),
+    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '顶栏快报钮:智能体/产物/进程/来源,有活动时自动弹出'),
+    h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
+}
+
 function FontSizeRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
   const snapshot = useStore(props.store)
   const saved = snapshot.value?.workbenchTermFontSize
@@ -155,6 +175,8 @@ export function WorkbenchPage(props: Props): ReactNode {
     h('p', { style: HINT }, '给模型注册 browser 工具(开网页/点击/输入/截图),「浏览器」分页可实时观看。'),
     h(PipRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, 'AI 操作浏览器时自动弹出悬浮小窗直播画面与指针;可拖动,轮次结束自动隐藏。'),
+    h(ActivityRow, { store: props.store, onError: setErr }),
+    h('p', { style: HINT }, '工作台角钮左边的快报抽屉:当前会话的子代理、后台进程、产物文件、读过的文件。会话有活动时自动弹出一次,关掉后不打扰。'),
     h(FontSizeRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, '对已打开的终端即时生效。'),
     h('div', { style: { ...ROW, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },

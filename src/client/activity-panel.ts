@@ -1,0 +1,269 @@
+/**
+ * 活动面板 —— 工作台角钮左边的「智能体 / 产物 / 进程 / 来源」快报抽屉。
+ *
+ * 角钮挂在会话顶栏 corner 槽(CornerPair 里排工作台钮的左边);抽屉 fixed 在右上、
+ * 按钮正下方,开关带滑入/淡出过渡。数据来自 `/ypuddin/activity`(宿主把 jobs 注册表
+ * 的实时状态和会话日志的产物/来源推导拼在一起)。
+ *
+ * 「智能的自动展示」:会话在跑时,出现第一个跑着的子代理/后台进程、或第一个产物,
+ * 就自动弹开一次;用户手动关过就不再骚扰——直到这波活动全部平息(运行数归零)再
+ * 武装。轮询节奏:开着 3s,关着但会话在跑 5s,空闲不轮询。
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/client/activity-panel
+ */
+
+import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
+import { useStore } from './store.ts'
+import type { Props } from './store.ts'
+import type { ActivityFeed, ActivityState } from './activity.ts'
+import type { Obs } from './activity.ts'
+
+/** 面板要吃的注入:插件设置 store + 会话活动源(和宠物同一份推导)。 */
+export interface ActivityCornerProps extends Props { feed?: ActivityFeed }
+
+interface JobRow { id: string; label: string; status: string; detail: string | null; startedAt: number; finishedAt: number | null }
+interface FileRow { path: string; rel: string | null; count?: number; lastTime?: number | null; exists?: boolean }
+interface FeedResponse {
+  agents: JobRow[]
+  jobs: JobRow[]
+  deliverables: FileRow[]
+  sources: FileRow[]
+  maxSeq: number
+}
+
+/** 订阅一个 Obs 源——用 React 官方的 useSyncExternalStore:它在每次渲染时重读
+ *  getSnapshot、订阅源身份变化时重挂,手写的 useState+useEffect 版在"挂载时源还没
+ *  解析出值、之后才补上"的场景里会把初始快照粘住(实测:角钮挂载早于会话解析,
+ *  自写版一直显示空 sessionId)。 */
+function useObs<T>(source: Obs<T> | undefined, fallback: T): T {
+  return useSyncExternalStore(
+    source === undefined ? () => () => undefined : (cb: () => void) => source.subscribe(cb),
+    () => source?.getSnapshot() ?? fallback,
+  )
+}
+
+const EMPTY_STATE: ActivityState = { sessionId: '', running: false, waiting: false, activity: undefined, toolName: undefined }
+
+/** "3 分钟前 / 14:02 / 昨天 14:02" 式时间戳。 */
+function timeLabel(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return ''
+  const delta = Date.now() - ms
+  if (delta < 60_000) return '刚刚'
+  if (delta < 3_600_000) return `${String(Math.floor(delta / 60_000))} 分钟前`
+  const d = new Date(ms)
+  const today = new Date()
+  const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
+  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return sameDay ? hhmm : `${String(d.getMonth() + 1)}/${String(d.getDate())} ${hhmm}`
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  running: '运行中', stopping: '停止中', completed: '完成', killed: '已终止', failed: '失败',
+}
+
+function statusPill(status: string): ReactNode {
+  return h('span', { className: `yp-act-pill yp-act-pill-${status}` }, STATUS_LABEL[status] ?? status)
+}
+
+/** 文件行:名字 + 目录 + 时间;点击复制绝对路径并在行内短暂反馈。 */
+function FileLine(props: { row: FileRow }): ReactNode {
+  const { row } = props
+  const [copied, setCopied] = useState(false)
+  const shown = row.rel ?? row.path
+  const cut = shown.lastIndexOf('/')
+  const name = cut >= 0 ? shown.slice(cut + 1) : shown
+  const dir = row.rel !== null
+    ? (cut >= 0 ? shown.slice(0, cut) : '')
+    : row.path.slice(0, Math.max(0, row.path.length - name.length - 1))
+  return h('button', {
+    type: 'button',
+    className: 'yp-act-filerow',
+    title: `${row.path}\n点击复制绝对路径`,
+    onClick: () => {
+      void navigator.clipboard?.writeText(row.path).then(() => {
+        setCopied(true)
+        window.setTimeout(() => { setCopied(false) }, 1200)
+      }).catch(() => undefined)
+    },
+  },
+    h('span', { className: 'yp-act-filename' }, name),
+    h('span', { className: 'yp-act-filedir' }, copied ? '已复制' : dir),
+    h('span', { className: 'yp-act-filetime' }, timeLabel(row.lastTime)),
+  )
+}
+
+function JobLine(props: { row: JobRow }): ReactNode {
+  const { row } = props
+  return h('div', { className: 'yp-act-jobrow', title: row.detail ?? row.label },
+    h('span', { className: 'yp-act-joblabel' }, row.label),
+    statusPill(row.status),
+    h('span', { className: 'yp-act-filetime' }, timeLabel(row.finishedAt ?? row.startedAt)),
+  )
+}
+
+function Section(props: { title: string; count: number; children?: ReactNode }): ReactNode {
+  return h('section', { className: 'yp-act-section' },
+    h('header', { className: 'yp-act-section-head' },
+      h('span', null, props.title),
+      h('span', { className: 'yp-act-count' }, String(props.count)),
+    ),
+    props.count === 0
+      ? h('div', { className: 'yp-act-none' }, '无')
+      : props.children,
+  )
+}
+
+/** 活动角钮 + 抽屉。 */
+export function ActivityCorner(props: ActivityCornerProps): ReactNode {
+  const snapshot = useStore(props.store)
+  const activity = useObs<ActivityState>(props.feed, EMPTY_STATE)
+  const sessionId = activity.sessionId
+  const running = activity.running
+  // 'closed' → 'open'(rAF 后 data-open=true 进过渡) → 'closing'(摘属性出过渡) → closed
+  const [view, setView] = useState<'closed' | 'open' | 'closing'>('closed')
+  const [feed, setFeed] = useState<FeedResponse | undefined>(undefined)
+  const [pulse, setPulse] = useState(false)
+  const dismissedRef = useRef('')
+  const burstArmedRef = useRef(true)
+  const prevActivityRef = useRef(0)
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const enabled = snapshot.value?.activityEnabled !== false
+
+  // 拉取:会话存在才拉。节奏:开着 3s;关着但"会话在跑或有后台任务在跑"4s
+  // (后台任务比轮次活得久,轮次结束后它们仍是角钮徽标和自动弹出的依据);全静不轮询。
+  const runningCount = (feed?.agents.filter(a => a.status === 'running').length ?? 0)
+    + (feed?.jobs.filter(j => j.status === 'running').length ?? 0)
+  const runningCountRef = useRef(runningCount)
+  runningCountRef.current = runningCount
+  const lastSigRef = useRef('')
+  useEffect(() => {
+    if (!enabled || sessionId.length === 0) { setFeed(undefined); lastSigRef.current = ''; return }
+    let dead = false
+    let timer: number | undefined
+    const tick = (): void => {
+      if (dead) return
+      void fetch(`/ypuddin/activity?session=${encodeURIComponent(sessionId)}`)
+        .then(async res => res.ok ? await res.json() as FeedResponse : undefined)
+        .then((data) => {
+          if (dead || data === undefined) return
+          const sig = sigOf(data)
+          if (sig === lastSigRef.current) return
+          lastSigRef.current = sig
+          setFeed(data)
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (dead) return
+          const gap = viewRef.current === 'open' ? 3000 : (running || runningCountRef.current > 0) ? 4000 : 0
+          if (gap > 0) timer = window.setTimeout(tick, gap)
+        })
+    }
+    tick()
+    return () => { dead = true; if (timer !== undefined) window.clearTimeout(timer) }
+    // 轮询节奏只看开关/会话/running;feed 内容变化不重启循环(签名 ref 负责比对,
+    // runningCount 走 ref——拿它进依赖会让每次任务起落都重开一条轮询链)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, sessionId, running, view === 'open'])
+
+  // 会话切换:活动基线清零,自动弹出重新武装。
+  useEffect(() => {
+    prevActivityRef.current = 0
+    burstArmedRef.current = true
+  }, [sessionId])
+
+  // 自动弹出:信号(运行中的子代理/进程 + 产物数)从无到有就弹一次。门槛三选一——
+  // 会话在跑(轮次内);有"新鲜"的运行中任务(3 分钟内起跑的——更老的运行中行是
+  // 宿主崩溃/中断留下的残迹,打开老会话不该被它们弹一脸);轮次刚结束 15s 内(mock
+  // 这种三四秒的快轮次,产物信号到达时轮次刚完结,也算"活动中")。
+  // 老会话打开不会弹:它的产物信号到来时这三个门槛一个都不满足。
+  const recentActiveRef = useRef(0)
+  useEffect(() => { if (running) recentActiveRef.current = Date.now() }, [running])
+  useEffect(() => {
+    if (!enabled) return
+    const signature = runningCount + (feed?.deliverables.length ?? 0)
+    const rose = prevActivityRef.current === 0 && signature > 0
+    prevActivityRef.current = signature
+    if (runningCount === 0) {
+      // 这波平息:重新武装,并解除手动关闭的压制——压制只针对当前这波,
+      // 下一波活动(新一轮任务起跑)照样自动弹出。
+      burstArmedRef.current = true
+      if (dismissedRef.current === sessionId) dismissedRef.current = ''
+    }
+    if (dismissedRef.current === sessionId) return
+    const freshRunning = [...(feed?.agents ?? []), ...(feed?.jobs ?? [])]
+      .some(row => row.status === 'running' && Date.now() - row.startedAt < 180_000)
+    const live = running || freshRunning || Date.now() - recentActiveRef.current < 15_000
+    if (rose && live && burstArmedRef.current && viewRef.current === 'closed') {
+      burstArmedRef.current = false
+      setView('open')
+      setPulse(true)
+      window.setTimeout(() => { setPulse(false) }, 1600)
+    }
+  }, [enabled, running, runningCount, feed, sessionId])
+
+  const close = (dismiss: boolean): void => {
+    if (dismiss) dismissedRef.current = sessionId
+    setView('closing')
+    window.setTimeout(() => { setView('closed') }, 200)
+  }
+  const toggle = (): void => {
+    if (view === 'open') { close(true); return }
+    if (view === 'closing') return
+    setView('open')
+  }
+
+  if (!enabled) return null
+  const open = view === 'open'
+  return h('span', { className: 'yp-act' },
+    h('button', {
+      type: 'button',
+      className: `yp-act-btn${open ? ' is-open' : ''}${pulse ? ' is-pulse' : ''}`,
+      'aria-label': open ? '收起活动面板' : '活动面板',
+      'aria-pressed': open,
+      title: '活动面板(智能体 / 产物 / 进程 / 来源)',
+      onClick: toggle,
+    },
+      pulseIcon(),
+      runningCount > 0 ? h('span', { className: 'yp-act-badge' }, String(runningCount)) : null,
+    ),
+    view === 'closed' ? null : h('div', {
+      className: 'yp-act-panel',
+      'data-open': open ? 'true' : 'false',
+      role: 'group',
+      'aria-label': '会话活动',
+    },
+      h('div', { className: 'yp-act-head' },
+        h('span', { className: 'yp-act-title' }, '活动'),
+        h('button', { type: 'button', className: 'yp-act-close', 'aria-label': '关闭活动面板', onClick: () => { close(true) } }, '×'),
+      ),
+      feed === undefined
+        ? h('div', { className: 'yp-act-none' }, sessionId.length === 0 ? '开始对话后,这里的智能体、产物、进程、来源会实时出现。' : '加载中…')
+        : h('div', { className: 'yp-act-body' },
+            h(Section, { title: '智能体', count: feed.agents.length }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
+            h(Section, { title: '进程', count: feed.jobs.length }, feed.jobs.map(row => h(JobLine, { key: row.id, row }))),
+            h(Section, { title: '产物', count: feed.deliverables.length }, feed.deliverables.map(row => h(FileLine, { key: row.path, row }))),
+            h(Section, { title: '来源', count: feed.sources.length }, feed.sources.map(row => h(FileLine, { key: row.path, row }))),
+          ),
+    ),
+  )
+}
+
+/** 响应签名:maxSeq(日志变化)+ 任务状态(注册表变化,不动 maxSeq)+ 各段行数。 */
+function sigOf(feed: FeedResponse): string {
+  return [
+    feed.maxSeq,
+    feed.agents.map(a => a.status).join(','),
+    feed.jobs.map(j => j.status).join(','),
+    feed.deliverables.length,
+    feed.sources.length,
+  ].join('|')
+}
+
+/** 脉搏线图标(默认皮;星露谷皮里 ::before 会换成任务感叹号)。 */
+function pulseIcon(): ReactNode {
+  return h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h('path', { d: 'M1.5 8.5h3l1.8-4.8 3.2 9.4 2-5.2h3' }),
+  )
+}

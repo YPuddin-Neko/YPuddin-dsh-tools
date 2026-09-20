@@ -178,7 +178,7 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'modelProbe', label: '模型能力自动探测',
-        hint: '自定义提供方里没写思考档位的模型,按端点返回的元数据(llm-deck、llama.cpp)自动补齐;只补空缺,不覆盖手写配置。',
+        hint: '自定义提供方里没写思考档位的模型,按端点返回的元数据(llm-deck、llama.cpp、OpenAI 风格清单)自动补齐;只补空缺,不覆盖手写配置。添加模型时自动探测;当时端点上还没加载的模型会按 1/5/15 分钟重试三次,之后可点滑块弹层里的刷新钮再探。',
         onError: setErr,
       }),
       h(SwitchRow, {

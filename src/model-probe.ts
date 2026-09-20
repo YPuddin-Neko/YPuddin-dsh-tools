@@ -1,8 +1,10 @@
 /**
  * 模型能力自动探测(`modelProbe`)— llm-pi-ai 里凡是**没写** `reasoningEfforts`
  * 的模型条目,按其端点返回的元数据自动判定思考能力并补齐,让滑块对本地/自建
- * 模型开箱即用。只补空缺、不覆盖用户手写、不改 id、不轮询:插件启动时扫一遍,
- * 之后只在 llm-pi-ai 配置变化(添加/改模型)时对新条目再探。
+ * 模型开箱即用。只补空缺、不覆盖用户手写、不改 id:插件启动时扫一遍,llm-pi-ai
+ * 配置变化(添加/改模型)时再扫;仍没探到的条目按 1/5/15 分钟退避重扫三次
+ * (模型"先加进配置、后才在端点上加载"是 llm-deck 单模型服务的常态),之后停下,
+ * 等下一次配置变化重新武装——不无限轮询。
  *
  * 识别两种端点(按顺序,命中即止):
  * 1. llm-deck 管理接口 `/api/models`(`reasoningCapabilities.efforts` 精确档位
@@ -99,21 +101,33 @@ function compatFor(api: string | undefined, compat: Record<string, unknown>): Re
 /** 探测结论:要写进条目的两个字段。 */
 type Detected = { reasoningEfforts: Record<string, string | null>; compat: Record<string, unknown> }
 
-async function fetchJson(url: string, apiKey?: string): Promise<unknown> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => { controller.abort() }, FETCH_TIMEOUT_MS)
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      // 本地端点(llm-deck / llama.cpp)不要 key,商业网关要:不带就是 401,
-      // 探测会把"有档位的模型"当成"什么都没报"。
-      ...apiKey === undefined || apiKey.length === 0 ? {} : { headers: { authorization: `Bearer ${apiKey}` } },
-    })
-    if (!res.ok) throw new Error(`HTTP ${String(res.status)}`)
-    return await res.json()
-  } finally {
-    clearTimeout(timer)
-  }
+/** 一轮扫描里的按 URL 共享请求缓存:同一供应商的 N 个模型只打一次 `/v1/models`。 */
+type FetchCache = Map<string, Promise<unknown>>
+
+async function fetchJson(url: string, apiKey?: string, cache?: FetchCache): Promise<unknown> {
+  const cacheKey = `${url}|${apiKey ?? ''}`
+  const cached = cache?.get(cacheKey)
+  if (cached !== undefined) return cached
+  const pending = (async (): Promise<unknown> => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => { controller.abort() }, FETCH_TIMEOUT_MS)
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        // 本地端点(llm-deck / llama.cpp)不要 key,商业网关要:不带就是 401,
+        // 探测会把"有档位的模型"当成"什么都没报"。
+        ...apiKey === undefined || apiKey.length === 0 ? {} : { headers: { authorization: `Bearer ${apiKey}` } },
+      })
+      if (!res.ok) throw new Error(`HTTP ${String(res.status)}`)
+      return await res.json()
+    } finally {
+      clearTimeout(timer)
+    }
+  })()
+  // 缓存的是 Promise:并发探测同一端点时共享一次往返;失败结果也缓存(本轮内
+  // 端点死了就是死了),下一轮扫描用新缓存重试。
+  cache?.set(cacheKey, pending)
+  return pending
 }
 
 /**
@@ -135,33 +149,52 @@ async function apiKeyOf(ctx: Context, route: ProviderRoute): Promise<string | un
   }
 }
 
-/** llm-deck:按 /v1/models 的 instance_id 对到 /api/models 的能力元数据。 */
-async function probeDeck(root: string, modelId: string, apiKey?: string): Promise<Detected | undefined> {
-  const servable = ((await fetchJson(`${root}/v1/models`, apiKey) as { data?: ServableModel[] }).data ?? [])
-    .find(m => m.id === modelId)
-  const instance = servable?.instance_id
-  if (instance === undefined) return undefined
-  const catalog = ((await fetchJson(`${root}/api/models`, apiKey) as { models?: DeckCatalogModel[] }).models ?? [])
-    .find(m => m.activeInstanceId === instance)
-  const caps = catalog?.reasoningCapabilities
-  const room = { supportsDeveloperRole: false, supportsStore: false }
-  if (caps?.supported !== true) return { reasoningEfforts: {}, compat: room }
+/** 把 llm-deck 报的档位梯子翻成 DSH 键位映射 + 房规 compat(deck 两条识别路径共用)。 */
+function deckDetected(ladder: string[], toggle: boolean): Detected {
   const efforts: Record<string, string | null> = {}
-  const ladder = caps.efforts ?? []
   for (const effort of ladder) if (DSH_LEVELS.has(effort)) efforts[effort] = effort
   // 梯子顶端未必叫 max(Solstice 叫 deep-swarm):max 空着就指向最顶那一档,滑块才有拉满格。
   const top = ladder[ladder.length - 1]
   if (efforts.max === undefined && top !== undefined && !Object.values(efforts).includes(top)) efforts.max = top
-  if (Object.keys(efforts).length === 0) return { reasoningEfforts: {}, compat: room }
+  if (Object.keys(efforts).length === 0) return { reasoningEfforts: {}, compat: deckRoom() }
   return {
-    reasoningEfforts: caps.supportsToggle === true ? { off: null, ...efforts } : efforts,
-    compat: { ...room, thinkingFormat: 'qwen', supportsReasoningEffort: true },
+    reasoningEfforts: toggle ? { off: null, ...efforts } : efforts,
+    compat: { ...deckRoom(), thinkingFormat: 'qwen', supportsReasoningEffort: true },
   }
 }
 
+/** llm-deck 的房规 compat:qwen 模板不认 developer 角色与 store 字段,发了会 500。 */
+function deckRoom(): Record<string, unknown> {
+  return { supportsDeveloperRole: false, supportsStore: false }
+}
+
+/**
+ * llm-deck:先读 /v1/models 里内联的 `reasoning`(新版形状,ladderOf 同款优先)——
+ * 读不到才按 instance_id 对 /api/models 的能力表(旧版形状)。两条路径都不通时返回
+ * "只有房规"的结论而不是 undefined:确认对面是 llm-deck,只是它暂时不知道这个模型
+ * 的能力(模型还没在它那边加载);generic 清单探测不该被这条早退挡掉的部分由调用方
+ * detect() 的顺序保证。
+ */
+async function probeDeck(root: string, modelId: string, apiKey?: string, cache?: FetchCache): Promise<Detected | undefined> {
+  const servable = ((await fetchJson(`${root}/v1/models`, apiKey, cache) as { data?: ServableModel[] }).data ?? [])
+    .find(m => m.id === modelId)
+  if (servable === undefined) return undefined
+  const direct = servable.reasoning
+  if (direct?.supported === true && (direct.efforts?.length ?? 0) > 0) {
+    return deckDetected([...direct.efforts ?? []], direct.toggle === true)
+  }
+  if (direct?.supported === false) return { reasoningEfforts: {}, compat: deckRoom() }
+  const instance = servable.instance_id
+  if (instance === undefined) return undefined
+  const caps = ((await fetchJson(`${root}/api/models`, apiKey, cache) as { models?: DeckCatalogModel[] }).models ?? [])
+    .find(m => m.activeInstanceId === instance)?.reasoningCapabilities
+  if (caps?.supported !== true) return { reasoningEfforts: {}, compat: deckRoom() }
+  return deckDetected([...caps.efforts ?? []], caps.supportsToggle === true)
+}
+
 /** llama.cpp:chat_template 带 enable_thinking 就能开关思考。 */
-async function probeLlamaCpp(root: string, apiKey?: string): Promise<Detected | undefined> {
-  const props = await fetchJson(`${root}/props`, apiKey) as { chat_template?: string }
+async function probeLlamaCpp(root: string, apiKey?: string, cache?: FetchCache): Promise<Detected | undefined> {
+  const props = await fetchJson(`${root}/props`, apiKey, cache) as { chat_template?: string }
   if (typeof props.chat_template !== 'string' || !props.chat_template.includes('enable_thinking')) return undefined
   return { reasoningEfforts: { off: null, high: 'high' }, compat: { thinkingFormat: 'qwen-chat-template' } }
 }
@@ -172,8 +205,8 @@ async function probeLlamaCpp(root: string, apiKey?: string): Promise<Detected | 
  * `reasoning: {efforts: [...]}`。只认这两种明写的形状,**读不出就返回 undefined,
  * 一个字节都不往用户配置里写**(网关不报能力时猜一套档位,发出去就是 400)。
  */
-async function probeOpenAiListing(root: string, modelId: string, apiKey?: string): Promise<Detected | undefined> {
-  const entry = ((await fetchJson(`${root}/v1/models`, apiKey) as { data?: ListedModel[] }).data ?? [])
+async function probeOpenAiListing(root: string, modelId: string, apiKey?: string, cache?: FetchCache): Promise<Detected | undefined> {
+  const entry = ((await fetchJson(`${root}/v1/models`, apiKey, cache) as { data?: ListedModel[] }).data ?? [])
     .find(m => m.id === modelId)
   if (entry === undefined) return undefined
   const declared = entry.reasoning?.efforts ?? entry.reasoning_efforts
@@ -194,44 +227,43 @@ async function probeOpenAiListing(root: string, modelId: string, apiKey?: string
 }
 
 /** 对一个条目探测;拿不到任何结论返回 undefined。 */
-async function detect(baseURL: string, modelId: string, apiKey?: string): Promise<Detected | undefined> {
+async function detect(baseURL: string, modelId: string, apiKey?: string, cache?: FetchCache): Promise<Detected | undefined> {
   const root = baseURL.replace(/\/v1\/?$/, '').replace(/\/$/, '')
   try {
-    const deck = await probeDeck(root, modelId, apiKey)
+    const deck = await probeDeck(root, modelId, apiKey, cache)
     if (deck !== undefined) return deck
   } catch { /* 不是 llm-deck,继续 */ }
   try {
     // 拿到结论才返回:直接 `return await` 会把"不是 llama.cpp"的 undefined 当结果,
     // 后面的通用清单探测永远轮不到。
-    const llama = await probeLlamaCpp(root, apiKey)
+    const llama = await probeLlamaCpp(root, apiKey, cache)
     if (llama !== undefined) return llama
   } catch { /* 不是 llama.cpp,继续 */ }
   try {
-    return await probeOpenAiListing(root, modelId, apiKey)
+    return await probeOpenAiListing(root, modelId, apiKey, cache)
   } catch {
     return undefined
   }
 }
 
+/** 一个条目的探测产出:要么补全量(档位+房规),要么只补 max。 */
+type Patch = { kind: 'full'; found: Detected } | { kind: 'topup'; wire: string }
 
 /**
- * 已有映射的 llm-deck 条目只补一件事:梯子顶端没被任何键指着、且 `max` 空着 → 加
- * `max: <梯顶>`。不碰任何已写的键;映射里有不在梯子上的值(用户手写的自定义 wire)
- * 就当作用户自己的安排,整条跳过。幂等:补过一次条件即不再成立。
+ * 已声明映射的条目只算一件事:梯子顶端没被任何键指着、且 `max` 空着 → 补 `max: <梯顶>`。
+ * 不碰任何已写的键;映射里有不在梯子上的值(用户手写的自定义 wire)就当作用户自己
+ * 的安排,不动。幂等:补过一次条件即不再成立。
  */
-async function topUpMax(ctx: Context, providerKey: string, baseURL: string, models: ModelEntry[], index: number, apiKey?: string): Promise<void> {
-  const entry = models[index]
-  const mapping = entry?.reasoningEfforts
-  if (entry === undefined || mapping === undefined || mapping === false || mapping.max !== undefined) return
+async function topUpPatch(baseURL: string, entry: ModelEntry, apiKey?: string, cache?: FetchCache): Promise<Patch | undefined> {
+  const mapping = entry.reasoningEfforts
+  if (mapping === undefined || mapping === false || mapping.max !== undefined) return undefined
   let found: EffortLadder | undefined
-  try { found = await ladderOf(baseURL, entry.id, apiKey) } catch { return }
+  try { found = await ladderOf(baseURL, entry.id, apiKey, cache) } catch { return undefined }
   const top = found?.ladder[found.ladder.length - 1]
-  if (found === undefined || top === undefined) return
+  if (found === undefined || top === undefined) return undefined
   const values = Object.values(mapping).filter((v): v is string => typeof v === 'string')
-  if (values.includes(top) || values.some(v => !found.ladder.includes(v))) return
-  const next = models.map((m, i) => (i === index ? { ...m, reasoningEfforts: { ...mapping, max: top } } : m))
-  await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', providerKey, 'models'], value: next }])
-  ctx.logger.info(`model-probe: ${providerKey}/${entry.id} 梯顶 "${top}" 没有键,补 max → ${top}`)
+  if (values.includes(top) || values.some(v => !found.ladder.includes(v))) return undefined
+  return { kind: 'topup', wire: top }
 }
 
 /**
@@ -241,46 +273,76 @@ async function topUpMax(ctx: Context, providerKey: string, baseURL: string, mode
  * thinkingLevelMap 并发 `reasoning: {effort}`——早先只扫 completions,导致
  * responses 路线的模型永远没人给它补档位,滑块只能显示"未提供思考强度档位"。
  * 探测是形状识别:端点答不上来就什么都不写。
+ *
+ * 返回仍缺档位的模型数(探测没过、且用户没显式写 `false`)——调用方据此决定要不要
+ * 排一次延迟重扫:模型"加了但还没在端点上加载"是 llm-deck 的常态,过一会它可服务了
+ * 就该自动补上,不该非要用户去点滑块的刷新钮。
  */
-async function probeOnce(ctx: Context): Promise<void> {
+async function probeOnce(ctx: Context): Promise<number> {
   const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
-  const providers = pi?.providers ?? {}
-  for (const [key, provider] of Object.entries(providers)) {
+  let missing = 0
+  for (const [key, provider] of Object.entries(pi?.providers ?? {})) {
     if (provider.baseURL === undefined) continue
     const apiKey = await apiKeyOf(ctx, provider)
     const models = provider.models ?? []
-    for (let index = 0; index < models.length; index += 1) {
-      const entry = models[index]
-      if (entry === undefined) continue
-      // ⚠️缺省的 `reasoningEfforts` 经 schemastery 读出来是 **`{}` 而不是 undefined**
+    const cache: FetchCache = new Map()
+    // 探测只读,并行;写回集中到每供应商一次 mutate——逐条写会用同一份旧数组互相覆盖
+    // (同一次扫描里两个新模型只活下来一个)。
+    const patches = await Promise.all(models.map(async (entry): Promise<Patch | undefined> => {
+      // ⚠️缺省的 `reasoningEfforts` 经 schemastery 读出来可能是 **`{}` 而不是 undefined**
       // (它把缺席的 dict 物化成空对象)。早先按 `!== undefined` 判"已声明",于是每个
       // 没写过档位的模型都被当成已声明、只走"补 max"分支,全量探测永远不执行。
       // `false` 是用户明确声明的"这不是思考模型",尊重它、跳过。
       const declared = entry.reasoningEfforts
-      if (declared === false) continue
+      if (declared === false) return undefined
       if (declared !== undefined && Object.keys(declared).length > 0) {
-        await topUpMax(ctx, key, provider.baseURL, models, index, apiKey)
-        continue
+        return topUpPatch(provider.baseURL as string, entry, apiKey, cache)
       }
-      const found = await detect(provider.baseURL, entry.id, apiKey)
-      if (found === undefined) continue
-      await writeDetected(ctx, { key, api: provider.api, models, index }, found)
-    }
+      const found = await detect(provider.baseURL as string, entry.id, apiKey, cache)
+      return found === undefined ? undefined : { kind: 'full', found }
+    }))
+    missing += patches.filter((p, i) => {
+      if (p !== undefined) return false
+      const declared = models[i]?.reasoningEfforts
+      return declared !== false && (declared === undefined || Object.keys(declared).length === 0)
+    }).length
+    if (patches.every(p => p === undefined)) continue
+    const next = models.map((entry, index): ModelEntry => {
+      const patch = patches[index]
+      if (entry === undefined || patch === undefined) return entry as ModelEntry
+      if (patch.kind === 'topup') {
+        const mapping = entry.reasoningEfforts as Record<string, string | null>
+        ctx.logger.info(`model-probe: ${key}/${entry.id} 梯顶 "${patch.wire}" 没有键,补 max → ${patch.wire}`)
+        return { ...entry, reasoningEfforts: { ...mapping, max: patch.wire } }
+      }
+      const compat: Record<string, unknown> = { ...(entry.compat ?? {}) }
+      for (const [field, value] of Object.entries(compatFor(provider.api, patch.found.compat))) {
+        // 用户已写的 compat 字段不动。
+        if (Object.hasOwn(compat, field)) continue
+        compat[field] = value
+      }
+      const out: ModelEntry = { ...entry, compat }
+      if (Object.keys(patch.found.reasoningEfforts).length > 0) out.reasoningEfforts = patch.found.reasoningEfforts
+      const levels = Object.keys(patch.found.reasoningEfforts)
+      ctx.logger.info(`model-probe: ${key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
+      return out
+    })
+    await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', key, 'models'], value: next }])
   }
+  return missing
 }
 
 
 /**
- * 把一次探测结论写进条目:compat 按协议裁剪后只补用户没写过的字段,档位表整张换上。
+ * 把一次探测结论写进条目(刷新钮用):重读最新 models、按 id 定位、compat 按协议裁剪后
+ * 只补用户没写过的字段、档位表整张换上。重读再写是因为探测期间配置可能已被别处改过;
  * settings 路径不支持数组下标(字符串下标会把 models 变成对象),所以整段重写 models。
- * 扫描循环和刷新钮共用这一条写入路径,两边行为不会走偏。
  */
-async function writeDetected(
-  ctx: Context,
-  at: { key: string; api?: string; models: ModelEntry[]; index: number },
-  found: Detected,
-): Promise<void> {
-  const entry = at.models[at.index]
+async function commitDetected(ctx: Context, at: { key: string; api?: string; modelId: string }, found: Detected): Promise<void> {
+  const route = (ctx.settings.get(NS_PIAI) as PiAiSection | undefined)?.providers?.[at.key]
+  const models = route?.models ?? []
+  const index = models.findIndex(m => m.id === at.modelId)
+  const entry = models[index]
   if (entry === undefined) return
   const compat: Record<string, unknown> = { ...(entry.compat ?? {}) }
   let changed = false
@@ -296,9 +358,8 @@ async function writeDetected(
     changed = true
   }
   if (!changed) return
-  const next = at.models.map((m, i) => (i === at.index ? patched : m))
-  const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', at.key, 'models'], value: next }]
-  await ctx.settings.mutate(NS_PIAI, ops)
+  const next = models.map((m, i) => (i === index ? patched : m))
+  await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', at.key, 'models'], value: next }])
   const levels = Object.keys(found.reasoningEfforts)
   ctx.logger.info(`model-probe: ${at.key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
 }
@@ -307,9 +368,9 @@ async function writeDetected(
 interface EffortLadder { ladder: string[]; toggle: boolean }
 
 /** llm-deck:/v1/models 直接带 reasoning;老版本没有就退回 /api/models 的能力表。 */
-async function ladderOf(baseURL: string, modelId: string, apiKey?: string): Promise<EffortLadder | undefined> {
+async function ladderOf(baseURL: string, modelId: string, apiKey?: string, cache?: FetchCache): Promise<EffortLadder | undefined> {
   const root = baseURL.replace(/\/v1\/?$/, '').replace(/\/$/, '')
-  const servable = ((await fetchJson(`${root}/v1/models`, apiKey) as { data?: ServableModel[] }).data ?? [])
+  const servable = ((await fetchJson(`${root}/v1/models`, apiKey, cache) as { data?: ServableModel[] }).data ?? [])
     .find(m => m.id === modelId)
   if (servable === undefined) return undefined
   const direct = servable.reasoning
@@ -319,7 +380,7 @@ async function ladderOf(baseURL: string, modelId: string, apiKey?: string): Prom
     return { ladder: [...direct?.efforts ?? []], toggle: direct?.toggle === true }
   }
   if (servable.instance_id === undefined) return undefined
-  const caps = ((await fetchJson(`${root}/api/models`, apiKey) as { models?: DeckCatalogModel[] }).models ?? [])
+  const caps = ((await fetchJson(`${root}/api/models`, apiKey, cache) as { models?: DeckCatalogModel[] }).models ?? [])
     .find(m => m.activeInstanceId === servable.instance_id)?.reasoningCapabilities
   if (caps?.supported !== true || (caps.efforts?.length ?? 0) === 0) return undefined
   return { ladder: [...caps.efforts ?? []], toggle: caps.supportsToggle === true }
@@ -378,12 +439,23 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
     const hit = findEntry(ctx, provider, model)
     if (hit === undefined) { respondJson(res, 404, { error: '模型不在 llm-pi-ai 配置里' }); return }
     const apiKey = await apiKeyOf(ctx, hit.route)
-    const declared = hit.models[hit.index]?.reasoningEfforts
+    const current = hit.models[hit.index]
+    const declared = current?.reasoningEfforts
     if (declared === undefined || (declared !== false && Object.keys(declared).length === 0)) {
       const found = await detect(hit.baseURL, model, apiKey)
-      if (found !== undefined) await writeDetected(ctx, { key: hit.key, api: hit.route.api, models: hit.models, index: hit.index }, found)
-    } else if (declared !== false) {
-      await topUpMax(ctx, hit.key, hit.baseURL, hit.models, hit.index, apiKey)
+      if (found !== undefined) await commitDetected(ctx, { key: hit.key, api: hit.route.api, modelId: model }, found)
+    } else if (declared !== false && current !== undefined) {
+      const patch = await topUpPatch(hit.baseURL, current, apiKey)
+      if (patch?.kind === 'topup') {
+        const fresh = findEntry(ctx, provider, model)
+        const entry = fresh?.models[fresh.index]
+        if (fresh !== undefined && entry?.reasoningEfforts !== undefined && entry.reasoningEfforts !== false) {
+          const next = fresh.models.map((m, i) => (i === fresh.index
+            ? { ...m, reasoningEfforts: { ...entry.reasoningEfforts as Record<string, string | null>, max: patch.wire } }
+            : m))
+          await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', fresh.key, 'models'], value: next }])
+        }
+      }
     }
     const after = findEntry(ctx, provider, model)
     const mapping = after?.models[after.index]?.reasoningEfforts
@@ -435,13 +507,32 @@ export function installEffortLadderRoute(ctx: Context, scope: SettingsScope<Tool
   })
 }
 
-/** 安装:开关开着就启动扫一遍 + 监听 llm-pi-ai 变化对新条目补探。 */
+/** 未探到档位的模型的重扫节奏:模型可能"先加进配置、后才在端点上加载"(llm-deck
+ *  单模型服务的常态),错过添加那一刻就再也等不到触发——所以排三次延迟重扫兜底;
+ *  端点一直不报能力就停,等下一次配置变化或重启再武装,不无限轮询。 */
+const RETRY_DELAYS_MS = [60_000, 300_000, 900_000]
+
+/** 安装:开关开着就启动扫一遍 + 监听 llm-pi-ai 变化对新条目补探 + 未探到的延迟重扫。 */
 export function installModelProbe(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
   let chain: Promise<void> = Promise.resolve()
+  let retryTimer: NodeJS.Timeout | undefined
+  let retryStep = 0
+  const clearRetry = (): void => {
+    if (retryTimer !== undefined) clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
   const run = (): void => {
     if (scope.get().modelProbe === false) return
+    clearRetry()
     chain = chain
       .then(() => probeOnce(ctx))
+      .then(missing => {
+        if (missing === 0 || scope.get().modelProbe === false) return
+        const delay = RETRY_DELAYS_MS[retryStep]
+        if (delay === undefined) return
+        retryStep += 1
+        retryTimer = setTimeout(run, delay)
+      })
       .catch((error: unknown) => { ctx.logger.warn(`model-probe: 探测失败: ${error instanceof Error ? error.message : String(error)}`) })
   }
   // 启动时 llm-pi-ai 段可能晚于本插件装好、端点也可能还在热身:错开再试两次。
@@ -451,6 +542,7 @@ export function installModelProbe(ctx: Context, scope: SettingsScope<ToolsSettin
   const unlisten = ctx.on('settings/updated', (ns: unknown) => { if (ns === NS_PIAI) run() })
   return () => {
     for (const timer of timers) clearTimeout(timer)
+    clearRetry()
     unwatch()
     unlisten()
   }

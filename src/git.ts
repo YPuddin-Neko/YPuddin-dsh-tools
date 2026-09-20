@@ -137,13 +137,16 @@ function validCwd(cwd: unknown): cwd is string {
 interface HostSessionsLike { get(id: string): { header?: { cwd?: unknown } } | undefined }
 /** Structural face of the live agent registry. */
 interface AgentsLike { get(id: string): { session?: { header?: { cwd?: unknown } } } | undefined }
-/** Structural face of session persistence (cold sessions). */
-interface PersistenceLike { inspect(id: string): Promise<{ meta?: { cwd?: unknown } } | undefined> }
+/** Structural face of the session query service (cold sessions, 0.1.2+ 句柄化后的读口)。 */
+interface SessionQueryLike { readSession(id: string): Promise<{ session?: { cwd?: unknown } } | undefined> }
 
 /**
  * Resolve a session's working directory from the host's own records — the
  * validated absolute path the session was created in. Tries the attached
  * session store, then the live agent registry, then cold persistence.
+ * (冷读走 sessionQuery.readSession:sessionPersistence.inspect 在 0.1.2 的句柄化
+ * 重构里被删了,挂它会静默吞错——冷会话永远拿到 undefined,工作台对没打开的
+ * 会话全瞎。)
  * Shared with the 文件工作台 route, which scopes every file operation to
  * this directory.
  * @param ctx - plugin context (services read via `ctx.get`, all optional).
@@ -162,10 +165,10 @@ export async function resolveSessionCwd(ctx: Context, sessionId: string): Promis
     const live = pick(agents?.get(sessionId)?.session?.header?.cwd)
     if (live !== undefined) return live
   } catch { /* same: unknown id must not fail the request */ }
-  const persistence = ctx.get('sessionPersistence') as PersistenceLike | undefined
-  if (persistence !== undefined) {
+  const query = ctx.get('sessionQuery') as SessionQueryLike | undefined
+  if (query !== undefined) {
     try {
-      return pick((await persistence.inspect(sessionId))?.meta?.cwd)
+      return pick((await query.readSession(sessionId))?.session?.cwd)
     } catch { /* a purged/foreign session id resolves to undefined */ }
   }
   return undefined

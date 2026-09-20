@@ -640,6 +640,25 @@ interface DeliverableItem {
   exists: boolean
 }
 
+/**
+ * 读一个会话的事件序列:活会话走内存(`snapshotEvents` —— 0.1.6 的句柄化会话不再
+ * 暴露 `.events`;它在 core 里标了 deprecated 但"既有调用暂不迁移",仍是活内存的唯一
+ * 读口),冷会话走持久化重放(`readSession`)。
+ */
+export async function sessionEvents(ctx: Context, sessionId: string): Promise<readonly unknown[]> {
+  try {
+    const attached = (ctx.get('sessions') as { get(id: string): { snapshotEvents?: () => readonly unknown[]; events?: unknown } | undefined } | undefined)?.get(sessionId)
+    const live = attached?.snapshotEvents?.() ?? attached?.events
+    if (Array.isArray(live)) return live
+  } catch { /* unknown ids may throw in some stores */ }
+  const query = ctx.get('sessionQuery') as { readSession(id: string): Promise<{ events?: unknown }> } | undefined
+  try {
+    const snapshot = await query?.readSession(sessionId)
+    return Array.isArray(snapshot?.events) ? snapshot.events : []
+  } catch { /* purged/foreign session: nothing to read */ }
+  return []
+}
+
 /** Structural face of one registered tool's presenters (dsh-tools). */
 interface ToolPresentersFace {
   presentCall?: (args: unknown) => unknown
@@ -699,27 +718,21 @@ function viewLocations(view: unknown): string[] {
  * custom tools simply do not count). Events come from the live session when
  * attached, else from cold persistence.
  */
-async function listDeliverables(ctx: Context, sessionId: string, root: string): Promise<{ items: DeliverableItem[] }> {
-  let events: unknown
+export async function listDeliverables(ctx: Context, sessionId: string, root: string): Promise<{ items: DeliverableItem[] }> {
+  const events = await sessionEvents(ctx, sessionId)
   let agentPreset: unknown
   try {
-    const attached = (ctx.get('sessions') as { get(id: string): { events?: unknown; header?: { agentPreset?: unknown } } | undefined } | undefined)?.get(sessionId)
-    events = attached?.events
+    const attached = (ctx.get('sessions') as { get(id: string): { header?: { agentPreset?: unknown } } | undefined } | undefined)?.get(sessionId)
     agentPreset = attached?.header?.agentPreset
   } catch { /* unknown ids may throw in some stores */ }
-  if (!Array.isArray(events)) {
-    // Cold (not in memory) session: read the persisted log via sessionQuery.
-    // (sessionPersistence.inspect() was removed in the 0.1.2 handle-based
-    // persistence refactor; readSession returns the same raw events plus the
-    // session header, and it exists on 0.1.1 too — safe across both.)
-    const query = ctx.get('sessionQuery') as { readSession(id: string): Promise<{ events?: unknown; session?: { agentPreset?: unknown } }> } | undefined
+  if (agentPreset === undefined) {
+    const query = ctx.get('sessionQuery') as { readSession(id: string): Promise<{ session?: { agentPreset?: unknown } }> } | undefined
     try {
       const snapshot = await query?.readSession(sessionId)
-      events = snapshot?.events
       agentPreset = snapshot?.session?.agentPreset
-    } catch { /* purged/foreign session: no deliverables */ }
+    } catch { /* purged/foreign session: default scope below */ }
   }
-  if (!Array.isArray(events)) return { items: [] }
+  if (events.length === 0) return { items: [] }
   const tools = ctx.get('tools') as { get(name: string, scope?: unknown): ToolPresentersFace | undefined } | undefined
   if (tools === undefined) return { items: [] }
   // Presenters live in the scope chain (a preset registers its tools into its

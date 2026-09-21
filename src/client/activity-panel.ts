@@ -121,7 +121,7 @@ function Section(props: { id: string; title: string; count: number; collapsed: b
       onClick: props.onToggle,
     },
       h('span', { className: 'yp-act-section-title' }, props.title),
-      h('span', { className: 'yp-act-chev', 'aria-hidden': true }, props.collapsed ? '▸' : '▾'),
+      h('span', { className: `yp-act-chev${props.collapsed ? ' is-collapsed' : ''}`, 'aria-hidden': true }),
       h('span', { className: 'yp-act-count' }, String(props.count)),
     ),
     props.collapsed

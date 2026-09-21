@@ -410,6 +410,8 @@ body[${ATTR}] :not([data-ds-dark-theme]) .yp-act-panel { background: #fdf3d8; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-panel { background: #2b1e14; }
 body[${ATTR}] .yp-act-title, body[${ATTR}] .yp-act-section-head { color: #7A4632; font-weight: 600; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-title, body[${ATTR}][data-ds-dark-theme] .yp-act-section-head { color: #E8B36A; }
+body[${ATTR}] .yp-act-section-head:hover { background: rgba(224, 137, 20, .16); border-radius: 0; }
+body[${ATTR}] .yp-act-chev { color: #a0774a; }
 body[${ATTR}] .yp-act-count { color: #a0774a; }
 body[${ATTR}] .yp-act-none { color: #a98f6d; }
 body[${ATTR}] .yp-act-jobrow, body[${ATTR}] .yp-act-filerow { color: #5a3a24; border-radius: 0; }

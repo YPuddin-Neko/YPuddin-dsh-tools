@@ -102,15 +102,33 @@ function JobLine(props: { row: JobRow }): ReactNode {
   )
 }
 
-function Section(props: { title: string; count: number; children?: ReactNode }): ReactNode {
+/** 分区折叠状态(localStorage 持久;默认全展开)。 */
+const COLLAPSE_KEY = 'yp-act-collapsed'
+
+function readCollapsed(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(COLLAPSE_KEY)
+    return raw === null ? {} : JSON.parse(raw) as Record<string, boolean>
+  } catch { return {} }
+}
+
+function Section(props: { id: string; title: string; count: number; collapsed: boolean; onToggle: () => void; children?: ReactNode }): ReactNode {
   return h('section', { className: 'yp-act-section' },
-    h('header', { className: 'yp-act-section-head' },
-      h('span', null, props.title),
+    h('button', {
+      type: 'button',
+      className: 'yp-act-section-head',
+      'aria-expanded': !props.collapsed,
+      onClick: props.onToggle,
+    },
+      h('span', { className: `yp-act-chev${props.collapsed ? ' is-collapsed' : ''}` }, '⌄'),
+      h('span', { className: 'yp-act-section-title' }, props.title),
       h('span', { className: 'yp-act-count' }, String(props.count)),
     ),
-    props.count === 0
-      ? h('div', { className: 'yp-act-none' }, '无')
-      : props.children,
+    props.collapsed
+      ? null
+      : props.count === 0
+        ? h('div', { className: 'yp-act-none' }, '无')
+        : h('div', { className: 'yp-act-section-body' }, props.children),
   )
 }
 
@@ -124,6 +142,21 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   const [view, setView] = useState<'closed' | 'open' | 'closing'>('closed')
   const [feed, setFeed] = useState<FeedResponse | undefined>(undefined)
   const [pulse, setPulse] = useState(false)
+  // 分区折叠状态(localStorage 持久)
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed)
+  // 工作台开着时 body 的 padding-right 等于工作台宽度——活动面板右缘借这个值左移避让,
+  // 不然工作台(z-index 92)会盖住它(70)。按计算样式轮询,跟得上工作台的开合动画。
+  const [rightOffset, setRightOffset] = useState(12)
+  useEffect(() => {
+    const read = (): void => {
+      const px = Number.parseInt(getComputedStyle(document.body).paddingRight, 10)
+      const next = Number.isFinite(px) && px > 0 ? px + 12 : 12
+      setRightOffset(prev => prev === next ? prev : next)
+    }
+    read()
+    const timer = window.setInterval(read, 100)
+    return () => { window.clearInterval(timer) }
+  }, [])
   const dismissedRef = useRef('')
   const burstArmedRef = useRef(true)
   const prevActivityRef = useRef(0)
@@ -223,6 +256,15 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
     return () => { cancelAnimationFrame(raf) }
   }, [view])
 
+  const toggleSection = (id: string): void => {
+    setCollapsed(prev => {
+      const next = { ...prev, [id]: !(prev[id] === true) }
+      try { localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next)) } catch { /* private mode */ }
+      return next
+    })
+  }
+  const isCollapsed = (id: string): boolean => collapsed[id] === true
+
   if (!enabled) return null
   const open = view === 'open'
   const dataOpen = (open && dataReady) ? 'true' : 'false'
@@ -243,6 +285,7 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
       'data-open': dataOpen,
       role: 'group',
       'aria-label': '会话活动',
+      style: { right: `${String(rightOffset)}px` },
     },
       h('div', { className: 'yp-act-head' },
         h('span', { className: 'yp-act-title' }, '活动'),
@@ -251,10 +294,10 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
       feed === undefined
         ? h('div', { className: 'yp-act-none' }, sessionId.length === 0 ? '开始对话后,这里的智能体、产物、进程、来源会实时出现。' : '加载中…')
         : h('div', { className: 'yp-act-body' },
-            h(Section, { title: '智能体', count: feed.agents.length }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
-            h(Section, { title: '进程', count: feed.jobs.length }, feed.jobs.map(row => h(JobLine, { key: row.id, row }))),
-            h(Section, { title: '产物', count: feed.deliverables.length }, feed.deliverables.map(row => h(FileLine, { key: row.path, row }))),
-            h(Section, { title: '来源', count: feed.sources.length }, feed.sources.map(row => h(FileLine, { key: row.path, row }))),
+            h(Section, { id: 'agents', title: '智能体', count: feed.agents.length, collapsed: isCollapsed('agents'), onToggle: () => { toggleSection('agents') } }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
+            h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.id, row }))),
+            h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row }))),
+            h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row }))),
           ),
     ),
   )

@@ -121,7 +121,8 @@ function Section(props: { id: string; title: string; count: number; collapsed: b
       onClick: props.onToggle,
     },
       h('span', { className: 'yp-act-section-title' }, props.title),
-      h('span', { className: `yp-act-chev${props.collapsed ? ' is-collapsed' : ''}`, 'aria-hidden': true }),
+      h('svg', { className: `yp-act-chev${props.collapsed ? ' is-collapsed' : ''}`, width: 11, height: 11, viewBox: '0 0 12 12', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('path', { d: 'M2.5 4.5 L6 8 L9.5 4.5' })),
       h('span', { className: 'yp-act-count' }, String(props.count)),
     ),
     props.collapsed

@@ -417,8 +417,40 @@ export class HeadlessBrowser {
     await this.call('Page.enable', {}, sessionId).catch(() => undefined)
     await this.applyUserAgent(sessionId)
     await this.applyViewport(sessionId, targetId)
+    await this.applyInitScript(sessionId)
     this.attached.set(targetId, sessionId)
     return sessionId
+  }
+
+  /** Per-session flag so the WebAuthn override is only registered once. */
+  private readonly initScripted = new Set<string>()
+
+  /**
+   * 无头浏览器没有平台通行密钥——Microsoft 登录页的「人脸、指纹、PIN 或安全密钥」
+   * 会调 `navigator.credentials` 尝试弹原生安全窗口,而那个窗口在 headless 里永远
+   * 不出现,用户就卡在看不见的地方。给新文档注入一段:让平台认证器探测直接返回
+   * false、passkey 调用立即以 NotAllowedError 拒绝——登录页据此直接回退到
+   * 密码 + 一次性验证码,不再去等那个不存在的窗口。对其它站点无副作用
+   * (headless 反正也做不了平台 passkey)。
+   */
+  private async applyInitScript(sessionId: string): Promise<void> {
+    if (this.initScripted.has(sessionId)) return
+    this.initScripted.add(sessionId)
+    const source = `(() => {
+      if (window.PublicKeyCredential) {
+        PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false)
+      }
+      if (navigator.credentials) {
+        const origGet = navigator.credentials.get.bind(navigator.credentials)
+        navigator.credentials.get = (options) => {
+          if (options && options.publicKey) {
+            return Promise.reject(new DOMException('platform passkey unavailable in this browser', 'NotAllowedError'))
+          }
+          return origGet(options)
+        }
+      }
+    })()`
+    await this.call('Page.addScriptToEvaluateOnNewDocument', { source }, sessionId).catch(() => undefined)
   }
 
   /**
@@ -703,7 +735,7 @@ export class HeadlessBrowser {
   async evaluate(targetId: string, expression: string): Promise<unknown> {
     await this.ensure()
     const reply = await this.call<{ result?: { value?: unknown } }>('Runtime.evaluate', {
-      returnByValue: true, expression,
+      returnByValue: true, awaitPromise: true, expression,
     }, await this.session(targetId))
     return reply.result?.value
   }

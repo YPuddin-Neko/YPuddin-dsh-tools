@@ -214,8 +214,18 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
     setView('open')
   }
 
+  // 开合过渡需要 data-open 先 false 再 true 才有变化:开启时面板先以 false 挂载,
+  // 下一帧翻 true,CSS 过渡才跑(从上往下掉);关闭时翻回 false(从下往上收)。
+  const [dataReady, setDataReady] = useState(false)
+  useEffect(() => {
+    if (view !== 'open') { setDataReady(false); return }
+    const raf = requestAnimationFrame(() => { setDataReady(true) })
+    return () => { cancelAnimationFrame(raf) }
+  }, [view])
+
   if (!enabled) return null
   const open = view === 'open'
+  const dataOpen = (open && dataReady) ? 'true' : 'false'
   return h('span', { className: 'yp-act' },
     h('button', {
       type: 'button',
@@ -230,7 +240,7 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
     ),
     view === 'closed' ? null : h('div', {
       className: 'yp-act-panel',
-      'data-open': open ? 'true' : 'false',
+      'data-open': dataOpen,
       role: 'group',
       'aria-label': '会话活动',
     },

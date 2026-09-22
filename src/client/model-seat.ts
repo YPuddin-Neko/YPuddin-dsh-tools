@@ -31,7 +31,7 @@ type DirectoryModel = { id: string; name?: string; reasoning?: ReasoningInfo }
 type DirectoryGroup = { id: string; name?: string; models: readonly DirectoryModel[] }
 type Selection = { provider: string; model: string; reasoningEffort?: string }
 /** `/ypuddin/effort-ladder` 的回答:模型自己报的梯子 + 当前 pi-ai 键 → wire 映射。 */
-type Ladder = { ladder: string[]; toggle: boolean; mapping: Record<string, string | null> }
+type Ladder = { ladder: string[]; toggle: boolean; mapping: Record<string, string | null>; refreshable?: boolean }
 type DirectoryState = {
   current: Selection | null
   routable: boolean | null
@@ -590,6 +590,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const [borrowError, setBorrowError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
+  /** 自动能力探测已经覆盖到哪个目录版本;同模型能力变更时允许再探一次。 */
+  const autoRefreshKeyRef = useRef('')
   const rootRef = useRef<HTMLDivElement | null>(null)
   /** 模型名的外框;名字比框宽就开左右往返滚动(定宽上限见 CSS)。 */
   const nameRef = useRef<HTMLSpanElement | null>(null)
@@ -643,6 +645,12 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   // 模型 → 梯子为空 → 整条滑轨回落成七键 + 「默认」,看着就是"档位少了几个"。
   const ladderModel = target?.id ?? current?.model
   const ladderKey = current === null || ladderModel === undefined ? '' : `${current.provider}/${ladderModel}`
+  // ModelDirectory 的对象身份不会因为配置热更新而变;用模型/思考元数据做
+  // 轻量版本号,让同一个模型新增或替换 reasoning 档位时重新探测能力。
+  const catalogFingerprint = state.groups.map(group => `${group.id}:${group.models.map(model => {
+    const efforts = model.reasoning?.efforts.map(effort => `${effort.id}:${effort.name}`).join(',') ?? ''
+    return `${model.id}:${model.reasoning?.defaultEffort ?? ''}:${efforts}`
+  }).join('|')}`).join('||')
   // 梯子一挂载就拉,不等弹层打开:借了格的模型(键 xhigh 指着 wire high)在梯子到位前
   // 只能按键名显示,触发钮会写着「超大杯」、点开却是「大杯」。每个模型一页只拉一次。
   useEffect(() => {
@@ -654,10 +662,47 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       .catch(() => null)
       .then((value) => {
         if (cancelled) return
-        setLadders(prev => ({ ...prev, [key]: value !== null && value.ladder.length > 0 ? value : null }))
+        setLadders(prev => ({ ...prev, [key]: value }))
       })
     return () => { cancelled = true }
   }, [ladderKey])
+
+  // The manual refresh button exists for an explicit endpoint probe. Run the
+  // same probe automatically when the seat is opened or the shared catalog's
+  // reasoning metadata changes, so adding a model does not leave a stale
+  // cached `null` ladder behind. Failures release the key and remain retryable
+  // through the button without interrupting the current slider.
+  useEffect(() => {
+    if (!open || current === null || ladderModel === undefined || ladders[ladderKey]?.refreshable !== true) return
+    const refreshKey = `${ladderKey}|${catalogFingerprint}`
+    if (autoRefreshKeyRef.current === refreshKey) return
+    autoRefreshKeyRef.current = refreshKey
+    let cancelled = false
+    void fetch('/ypuddin/effort-ladder', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ op: 'refresh', provider: current.provider, model: ladderModel }),
+    })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({})) as { ladder?: string[]; toggle?: boolean; mapping?: Record<string, string | null>; refreshable?: boolean }
+        if (!res.ok) throw new Error(`HTTP ${String(res.status)}`)
+        if (cancelled) return
+        setLadders(prev => ({
+          ...prev,
+          [ladderKey]: {
+            ladder: body.ladder ?? [],
+            toggle: body.toggle === true,
+            mapping: body.mapping ?? {},
+            refreshable: body.refreshable !== false,
+          },
+        }))
+        await directory?.load().catch(() => undefined)
+      })
+      .catch(() => {
+        if (!cancelled && autoRefreshKeyRef.current === refreshKey) autoRefreshKeyRef.current = ''
+      })
+    return () => { cancelled = true }
+  }, [open, ladderKey, ladderModel, catalogFingerprint, ladders])
   const stale = current !== null && exact === undefined && state.status !== 'loading'
   const reasoning = target?.reasoning
   const ladder = ladders[ladderKey] ?? undefined
@@ -779,7 +824,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
    * 档位表来自目录,只换梯子它不会变。
    */
   const refreshLadder = (): void => {
-    if (current === null || ladderModel === undefined || refreshing) return
+    if (current === null || ladderModel === undefined || refreshing || ladder?.refreshable !== true) return
     const key = ladderKey
     setRefreshing(true)
     setRefreshError(null)
@@ -794,8 +839,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         setLadders(prev => ({
           ...prev,
           [key]: body.ladder !== undefined && body.ladder.length > 0
-            ? { ladder: body.ladder, toggle: body.toggle === true, mapping: body.mapping ?? {} }
-            : null,
+            ? { ladder: body.ladder, toggle: body.toggle === true, mapping: body.mapping ?? {}, refreshable: true }
+            : { ladder: [], toggle: body.toggle === true, mapping: body.mapping ?? {}, refreshable: true },
         }))
         await directory?.load().catch(() => undefined)
       })

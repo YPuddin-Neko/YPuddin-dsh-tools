@@ -36,20 +36,30 @@ function keyOf(state: ActivityState): string | undefined {
 function paint(el: Element, state: ActivityState): void {
   const key = keyOf(state)
   if (key === undefined) { clear(el); return }
-  // New disclosures own duration text and collapse state; retain both.
+  const label = LABELS[key] ?? ''
+  // 0.1.7 disclosures own duration text and collapse state. Keep the
+  // duration, but replace the stock sentence with the same activity copy as
+  // the legacy status row. The duration is rendered by the theme so the
+  // whole control keeps one visual language.
   if (el.hasAttribute('data-turn-process')) {
     el.setAttribute('data-yp-turn-status', '')
     el.setAttribute(ACTIVITY_ATTR, key)
+    const official = el.querySelector<HTMLElement>("[class*='_label']")?.textContent ?? ''
+    const suffix = official.match(/(?:[，,]\s*|\s+(?:for|in)\s+)(.+)$/i)?.[1]
+    const displayLabel = suffix === undefined || suffix === '' ? label : `${label}，${suffix}`
+    if (suffix !== undefined && suffix !== '') el.setAttribute('data-yp-duration', `，${suffix}`)
+    else el.removeAttribute('data-yp-duration')
+    if (el.getAttribute(LABEL_ATTR) !== displayLabel) el.setAttribute(LABEL_ATTR, displayLabel)
     return
   }
   if (el.getAttribute(ACTIVITY_ATTR) !== key) el.setAttribute(ACTIVITY_ATTR, key)
-  const label = LABELS[key] ?? ''
   if (el.getAttribute(LABEL_ATTR) !== label) el.setAttribute(LABEL_ATTR, label)
 }
 
 function clear(el: Element): void {
   el.removeAttribute(ACTIVITY_ATTR)
   el.removeAttribute(LABEL_ATTR)
+  el.removeAttribute('data-yp-duration')
   el.removeAttribute('data-yp-turn-status')
 }
 

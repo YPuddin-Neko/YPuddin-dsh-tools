@@ -375,6 +375,49 @@ body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='添加�
 body[${ATTR}] button[aria-label='视图选项']::before { background-image: url('${ASSET}/deco-sliders.png'); }
 body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
 body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
+/* 0.1.7 collapsed rail: these controls are separate from the old workspace
+   header, and the host now renders fresh primitive SVGs for all three. Keep
+   the semantic labels as the stable hook so a primitive path change cannot
+   bring back duplicate/default glyphs. */
+body[${ATTR}] button[class*='_newSession'][aria-label='新建会话'] svg,
+body[${ATTR}] button[aria-label='搜索会话'] svg,
+body[${ATTR}] button[aria-label='添加工作区'] svg { display: none; }
+body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before,
+body[${ATTR}] button[aria-label='搜索会话']::before,
+body[${ATTR}] button[aria-label='添加工作区']::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before { background-image: url('${ASSET}/deco-plus.png'); }
+body[${ATTR}] button[aria-label='搜索会话']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-chest.png'); }
+/* The brand button shares 新建会话's aria label while expanded. Its logo is
+   intentionally retained; only the 36px rail button receives the glyph. */
+body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before { width: 16px; height: 16px; }
+
+/* PermissionSelect 0.1.7: icon paths changed, but menu order and semantic
+   labels are part of the control contract. The nth items are 查看 / 工作区内
+   修改 / 完全权限 in every locale; the trigger uses its accessible label. */
+body[${ATTR}] [class*='_triggerIcon'] svg,
+body[${ATTR}] [class*='_itemIcon'] svg { display: none; }
+body[${ATTR}] [class*='_triggerIcon']::before,
+body[${ATTR}] [class*='_itemIcon']::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] [role='menu'] > [role='presentation'] > :nth-child(1) [role='menuitem'] [class*='_itemIcon']::before,
+body[${ATTR}] button[aria-label='访问模式，当前：仅可查看'] [class*='_triggerIcon']::before { background-image: url('${ASSET}/perm-view.png'); }
+body[${ATTR}] [role='menu'] > [role='presentation'] > :nth-child(2) [role='menuitem'] [class*='_itemIcon']::before,
+body[${ATTR}] button[aria-label='访问模式，当前：工作区内修改'] [class*='_triggerIcon']::before { background-image: url('${ASSET}/perm-write.png'); }
+body[${ATTR}] [role='menu'] > [role='presentation'] > :nth-child(3) [role='menuitem'] [class*='_itemIcon']::before,
+body[${ATTR}] button[aria-label='访问模式，当前：完全权限'] [class*='_triggerIcon']::before { background-image: url('${ASSET}/perm-full.png'); }
 /* 0.1.5 原生右侧栏的展开/收起钮(alpha:「展开/收起侧栏」;rc.2 起「展开/收起右侧边栏」,两套都接)与顶替它的工作台角钮:同一颗面板图标,右向就镜像 */
 body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner) svg { display: none; }
 body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner)::before {
@@ -408,7 +451,7 @@ body[${ATTR}] .yp-act-panel {
   box-shadow: 8px 8px 0 rgba(60, 30, 20, .28);
   background: none;
 }
-body[${ATTR}] :not([data-ds-dark-theme]) .yp-act-panel { background: #fdf3d8; }
+body[${ATTR}]:not([data-ds-dark-theme]) .yp-act-panel { background: #fdf3d8; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-panel {
   background: #2b1e14;
   border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
@@ -449,6 +492,44 @@ body[${ATTR}][data-ds-dark-theme] .yp-diffpill { background: #2b1e14; border-col
 body[${ATTR}][data-ds-dark-theme] .yp-diffpill:hover { background: #3a2a1c; color: #ffd9a0; }
 body[${ATTR}][data-ds-dark-theme] .yp-diffpill-add { color: #8fd45a; }
 body[${ATTR}][data-ds-dark-theme] .yp-diffpill-del { color: #e08070; }
+
+/* ---- 官方轮次导航:0.1.7 的预览卡片也换成同一套木框,否则悬停导航点
+   时会从星露谷画面里跳出一张圆角白卡。导航点沿用官方的虚拟列表和
+   ui-optimize 的涟漪宽度,这里只补像素色与卡片内的两级文字。 ---- */
+body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'][class*='_preview'] {
+  border: 7px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border-radius: 0;
+  background: #FFF4D2;
+  box-shadow: 5px 5px 0 rgba(60, 30, 20, .24);
+  color: #5B2B2A;
+}
+body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewPrompt'] {
+  color: #5B2B2A;
+  font-weight: 600;
+}
+body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewResponse'] {
+  color: #A0774A;
+}
+body[${ATTR}] nav:has([class*='_marks']) [class*='_mark']::before {
+  border-radius: 0;
+  background: #A0774A;
+}
+body[${ATTR}] nav:has([class*='_marks']) [class*='_markActive']::before,
+body[${ATTR}] nav:has([class*='_marks']) [class*='_markPreview']::before {
+  background: #E08914;
+}
+body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'][class*='_preview'] {
+  background: #2B1E14;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  box-shadow: 5px 5px 0 rgba(0, 0, 0, .45);
+  color: #F3E2B6;
+}
+body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewPrompt'] { color: #F3E2B6; }
+body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewResponse'] { color: #C9A66B; }
+body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_mark']::before { background: #C9A66B; }
+body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_markActive']::before,
+body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_markPreview']::before { background: #E8B36A; }
 
 /* ---- 工作区的文件夹 → 金色宝箱,开/合跟随行的展开态(projectRow 即
    treeitem,带 aria-expanded)。⚠️_folder 有两种 DOM 形态:侧栏行是
@@ -580,6 +661,100 @@ body[${ATTR}][data-ds-dark-theme] .yp-wb-termmenu { border-image: url('${ASSET}/
 body[${ATTR}] .yp-wb-termmenu-item { border-radius: 0; }
 body[${ATTR}] .yp-wb-termmenu-item:hover { background: rgba(224, 137, 20, .16); }
 body[${ATTR}] .yp-wb-termrename { border-radius: 0; }
+
+/* ---- 文件工作台:自家面板不在 DSH 的右栏 DOM 里,需要单独套木框。
+   0.1.7 的原生右栏改过布局,工作台仍是固定层 .yp-wb;只给原生栏写规则
+   会留下一个整块圆角浅色面板,把星露谷皮切成两半。 ---- */
+body[${ATTR}] .yp-wb {
+  box-sizing: border-box;
+  border: 12px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
+  border-radius: 0;
+  box-shadow: -8px 8px 0 rgba(60, 30, 20, .28);
+  background: none;
+  color: #5A3A24;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-wb {
+  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  background: #2B1E14;
+  color: #E8D9B8;
+}
+body[${ATTR}] .yp-wb-head { border-bottom: 1px solid rgba(122, 74, 43, .32); }
+body[${ATTR}] .yp-wb-nav {
+  border-top-color: rgba(122, 74, 43, .32);
+  border-bottom-color: rgba(122, 74, 43, .32);
+  background: rgba(122, 74, 43, .10);
+}
+body[${ATTR}] .yp-wb-navtab,
+body[${ATTR}] .yp-wb-btn { border-radius: 0; color: #7A4632; }
+body[${ATTR}] .yp-wb-navtab { border-right-color: rgba(122, 74, 43, .25); }
+body[${ATTR}] .yp-wb-navtab:hover,
+body[${ATTR}] .yp-wb-btn:hover { color: #44121C; background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-wb-navtab[data-active='true'] {
+  color: #44121C;
+  background: #F0D290;
+  box-shadow: inset 0 -2px #E08914;
+}
+body[${ATTR}] .yp-wb-input {
+  border-radius: 0;
+  border-color: rgba(122, 74, 43, .45);
+  background: #FFEFC6;
+  color: #44121C;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-wb-input {
+  border-color: #6B4A2F;
+  background: #33261B;
+  color: #F3E2B6;
+}
+body[${ATTR}] .yp-wb-seg { border-radius: 0; border-color: rgba(122, 74, 43, .38); background: rgba(122, 74, 43, .10); }
+body[${ATTR}] .yp-wb-seg button { border-radius: 0; color: #7A4632; }
+body[${ATTR}] .yp-wb-seg button[data-active='true'] { background: #F0D290; color: #44121C; box-shadow: inset 0 -2px #E08914; }
+body[${ATTR}] .yp-wb-toolbar,
+body[${ATTR}] .yp-wb-tabsbar,
+body[${ATTR}] .yp-wb-viewbar { border-color: rgba(122, 74, 43, .28); background: rgba(122, 74, 43, .08); }
+body[${ATTR}] .yp-wb-row,
+body[${ATTR}] .yp-wb-tab { border-radius: 0; color: #5A3A24; }
+body[${ATTR}] .yp-wb-row:hover,
+body[${ATTR}] .yp-wb-tab:hover { background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-wb-row[data-selected='true'],
+body[${ATTR}] .yp-wb-tab[data-active='true'] { background: #F0D290; color: #44121C; }
+body[${ATTR}] .yp-wb-empty,
+body[${ATTR}] .yp-wb-note,
+body[${ATTR}] .yp-wb-sub,
+body[${ATTR}] .yp-wb-size,
+body[${ATTR}] .yp-wb-lncol { color: #A0774A; }
+body[${ATTR}] .yp-wb-menu {
+  border: 7px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-wb-menu {
+  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  background: #33261B;
+}
+body[${ATTR}] .yp-wb-menuitem { border-radius: 0; color: #5A3A24; }
+body[${ATTR}] .yp-wb-menuitem:hover { background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-wb-path { color: #7A4632; }
+body[${ATTR}] .yp-wb-editor,
+body[${ATTR}] .yp-wb-backdrop { background: #FFF4D2; color: #44121C; }
+body[${ATTR}][data-ds-dark-theme] .yp-wb-editor,
+body[${ATTR}][data-ds-dark-theme] .yp-wb-backdrop { background: #241A13; color: #F3E2B6; }
+body[${ATTR}] .yp-wb-framehost { background: #EFD9A7; }
+body[${ATTR}][data-ds-dark-theme] .yp-wb-framehost { background: #1C1510; }
+
+/* 0.1.7 Settings plugin tabs are a second tablist inside the wood dialog. */
+body[${ATTR}] [role='dialog'] [role='tablist'] { border-bottom: 1px solid rgba(122, 74, 43, .35); }
+body[${ATTR}] [role='dialog'] [role='tab'] { border-radius: 0; color: #7A4632; }
+body[${ATTR}] [role='dialog'] [role='tab'][aria-selected='true'] {
+  color: #44121C;
+  background: #F0D290;
+  box-shadow: inset 0 -2px #E08914;
+}
+body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'] { color: #C9A66B; }
+body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'][aria-selected='true'] { color: #F3E2B6; background: #453425; }
+
 /* 原生已归档页里插件补的「删除」钮:方角、木色描边,按下(armed)整块警示红 */
 body[${ATTR}] .yp-arch-del { border-radius: 0; border: 1px solid #A3352A; color: #A3352A; }
 body[${ATTR}] .yp-arch-del[data-armed] { background: #A3352A; color: #FFF2D6; }
@@ -1044,6 +1219,56 @@ body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activit
 body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='waiting']::before {
   background-image: url('${ASSET}/deco-excl.png');
   animation: yp-turn-icon-bob 0.6s steps(2, end) infinite;
+}
+/* 0.1.7 TurnProcessNodeView keeps the official label inside a child span and
+   exposes no clock node. Replace that child with our activity + retained
+   duration while leaving its disclosure chevron clickable and aligned. */
+body[${ATTR}] button[data-turn-process][data-yp-turn-status] {
+  font-size: 0;
+  min-height: 26px;
+  height: auto;
+  padding: 1px 10px 1px 6px;
+  border: 6px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 6px stretch;
+  border-radius: 0;
+  background: none;
+}
+body[${ATTR}] button[data-turn-process][data-yp-turn-status] > [class*='_label'] { display: none; }
+body[${ATTR}] button[data-turn-process][data-yp-turn-status]::after {
+  content: attr(data-yp-label);
+  order: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-image: linear-gradient(90deg,
+    #5B2B2A 0%, #5B2B2A 34%,
+    #D84B32 34%, #D84B32 39.33%, #E08914 39.33%, #E08914 44.67%, #C5A62A 44.67%, #C5A62A 50%,
+    #579B45 50%, #579B45 55.33%, #4D88B9 55.33%, #4D88B9 60.67%, #8D5AA8 60.67%, #8D5AA8 66%,
+    #5B2B2A 66%, #5B2B2A 100%);
+  background-position: 100% 0;
+  background-size: 200% 100%;
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: yp-turn-shimmer 2.2s linear infinite;
+}
+body[${ATTR}] button[data-turn-process][data-yp-turn-status] > [class*='_chevron'] {
+  order: 2;
+  flex: none;
+  margin-left: 4px;
+  width: 14px;
+  height: 14px;
+}
+body[${ATTR}][data-ds-dark-theme] button[data-turn-process][data-yp-turn-status]::after {
+  background-image: linear-gradient(90deg,
+    #F3E2B6 0%, #F3E2B6 34%, #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
+    #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
+    #F3E2B6 66%, #F3E2B6 100%);
 }
 @keyframes yp-turn-icon-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @keyframes yp-turn-icon-spin { to { transform: rotate(360deg); } }

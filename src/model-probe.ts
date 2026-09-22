@@ -400,7 +400,7 @@ function findEntry(ctx: Context, provider: string, model: string): { key: string
 }
 
 /**
- * GET ?provider=&model= → `{ ladder, toggle, mapping }`;非 llm-deck / 不认识的模型给空梯子。
+ * GET ?provider=&model= → `{ ladder, toggle, mapping, refreshable }`;非 llm-deck / 不认识的模型给空梯子。
  * PUT {provider, model, key, wire} → 把该模型 `reasoningEfforts[key]` 改成 wire(借格),回新映射。
  */
 async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: ServerResponse, scope: SettingsScope<ToolsSettings>): Promise<void> {
@@ -411,7 +411,7 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
     const provider = params.get('provider') ?? ''
     const model = params.get('model') ?? ''
     const entry = findEntry(ctx, provider, model)
-    if (entry === undefined) { respondJson(res, 200, { ladder: [], toggle: false, mapping: {} }); return }
+    if (entry === undefined) { respondJson(res, 200, { ladder: [], toggle: false, mapping: {}, refreshable: false }); return }
     const mapping = entry.models[entry.index]?.reasoningEfforts
     let found: EffortLadder | undefined
     try { found = await ladderOf(entry.baseURL, model, await apiKeyOf(ctx, entry.route)) } catch { found = undefined }
@@ -419,6 +419,7 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
       ladder: found?.ladder ?? [],
       toggle: found?.toggle ?? false,
       mapping: mapping === undefined || mapping === false ? {} : mapping,
+      refreshable: true,
     })
     return
   }
@@ -466,6 +467,7 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
       ladder: ladder?.ladder ?? [],
       toggle: ladder?.toggle ?? false,
       mapping: mapping === undefined || mapping === false ? {} : mapping,
+      refreshable: true,
     })
     return
   }

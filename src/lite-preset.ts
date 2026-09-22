@@ -28,10 +28,14 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/lite-preset
  */
 
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import { parse } from 'yaml'
+import { childModelDefaults, tunePresetPlugins } from './sub-tune.ts'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 import type { ToolsSettings } from './settings.ts'
 
 /** 预设目录名 = 预设 id(下拉里的内部标识;显示名在 preset.yml)。 */
@@ -310,20 +314,36 @@ async function apply(on: boolean, log: (line: string) => void): Promise<void> {
  * 安装轻量预设管理。
  * @param scope - 插件设置作用域(读 `litePresetEnabled`)。
  * @param log - 日志出口。
- * @returns 卸载器(只停止监听;文件按当时开关状态留在原地,下次启动再收敛)。
+ * @returns 卸载器(停止监听并释放预设注册;用户接管的文件保留)。
  */
-export function installLitePreset(scope: SettingsScope<ToolsSettings>, log: (line: string) => void): () => void {
-  let last: boolean | undefined
-  let chain: Promise<void> = Promise.resolve()
-  const sync = (): void => {
-    const on = scope.get().litePresetEnabled !== false
-    if (on === last) return
-    last = on
-    chain = chain.then(() => apply(on, log)).catch((error: unknown) => {
-      log(`lite-preset: ${error instanceof Error ? error.message : String(error)}`)
+export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettings>, log: (line: string) => void): () => void {
+  const fiber = ctx.inject(['agentPresets'], child => {
+    let stopped = false
+    let last: string | undefined
+    let unregister: (() => Promise<void>) | undefined
+    let chain: Promise<void> = Promise.resolve()
+    const sync = (): void => {
+      const on = scope.get().litePresetEnabled !== false
+      const defaults = childModelDefaults(scope.get())
+      const signature = JSON.stringify([on, defaults])
+      if (signature === last) return
+      last = signature
+      chain = chain.then(async () => {
+        if (stopped) return
+        if (unregister !== undefined) { await unregister(); unregister = undefined }
+        await apply(on, log)
+        if (!on || stopped) return
+        const dir = litePresetDir()
+        const plugins = tunePresetPlugins(parse(await readFile(join(dir, 'agent.cordis.yml'), 'utf8')), defaults, {}, LITE_PRESET_ID)
+        const meta = parse(await readFile(join(dir, 'preset.yml'), 'utf8'))
+        unregister = await child.agentPresets.register({ ...meta, id: LITE_PRESET_ID, plugins })
+      }).catch((error: unknown) => { last = undefined; log(`lite-preset: ${String(error)}`) })
+    }
+    child.effect(() => {
+      const unwatch = scope.watch(sync)
+      sync()
+      return async () => { stopped = true; unwatch(); await chain; await unregister?.() }
     })
-  }
-  const unwatch = scope.watch(() => { sync() })
-  sync()
-  return () => { unwatch() }
+  })
+  return () => { void fiber.dispose() }
 }

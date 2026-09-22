@@ -48,7 +48,7 @@ import type { StardewThemeService } from './theme-stardew.ts'
 import { ThemePage } from './theme-page.ts'
 
 export const name = 'ypuddin-dsh-tools-client'
-export const inject = ['slots']
+export const inject = ['slots', 'sessions', 'uiSession', 'uiConversation', 'connection']
 
 export function apply(ctx: Context): void {
   const slots = ctx.get('slots') as Slots | undefined
@@ -66,11 +66,26 @@ export function apply(ctx: Context): void {
       getSnapshot(): { current?: string; byId?: Record<string, { running?: boolean }> }
       subscribe(cb: () => void): () => void
     }
+    binding?(id: string): { session?: { getSnapshot(): { running?: boolean; lastAgentError?: string | null }; subscribe(callback: () => void): () => void } } | undefined
     manager?: { select?(id: string): void }
     /** Full list re-pull from the host (DSH `sessions.refresh()`). */
     refresh?: () => void | Promise<void>
   }
   const sessionsOf = (): SessionsService | undefined => ctx.get('sessions') as SessionsService | undefined
+  type CurrentBinding = {
+    getSnapshot(): { key?: string; hooks?: { session?: { getSnapshot(): { running?: boolean; lastAgentError?: string | null }; subscribe(callback: () => void): () => void; projections?: { faceOf(key: string): { getSnapshot(): unknown; subscribe(callback: () => void): () => void } | undefined } } } }
+    subscribe(callback: () => void): () => void
+  }
+  type UiSessionService = {
+    adapter?: { current?: CurrentBinding }
+    sessionStatus?: { getSnapshot(): ReadonlyMap<string, { running?: boolean; pendingInteraction?: unknown }>; subscribe(callback: () => void): () => void }
+  }
+  const uiSessionOf = (): UiSessionService | undefined => ctx.get('uiSession') as UiSessionService | undefined
+  const currentBinding = (): CurrentBinding | undefined => uiSessionOf()?.adapter?.current
+  const currentSessionId = (): string | undefined => {
+    const legacy = sessionsOf()?.list?.getSnapshot().current
+    return legacy ?? currentBinding()?.getSnapshot().key
+  }
   /**
    * Subscribe to the session list, surviving the 0.1.2 boot order: when the
    * service is not up yet at install time, poll until it appears (bounded),
@@ -100,17 +115,22 @@ export function apply(ctx: Context): void {
       unsubscribe?.()
     }
   }
+  /** View selection and the Host catalog have independent lifetimes in 0.1.7. */
+  const currentSubscribe = (callback: () => void): (() => void) => {
+    const disposers = [currentBinding()?.subscribe(callback), sessionsOf()?.list?.subscribe(callback)]
+    return () => { for (const dispose of disposers) dispose?.() }
+  }
   // 导航栏 hover 卡的时间行要知道当前会话 id(去查 turn-times 路由);惰性读取,
   // 因为 0.1.2 起 sessions 服务在插件 apply 之后才注册(apply 时捕获=永远 undefined)。
   const runningSource = {
-    currentId: (): string | undefined => sessionsOf()?.list?.getSnapshot().current,
+    currentId: currentSessionId,
   }
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
   ctx.effect(() => installArchiveDelete(store, () => sessionsOf() as ArchiveSessionsFace | undefined, () => ctx.get('workspaces') as ArchiveWorkspacesFace | undefined), 'ypuddin-dsh-tools: archive-delete')
   ctx.effect(() => installPasteToFile(store), 'ypuddin-dsh-tools: paste-file')
   const sessionSource: GitSessionSource & { sidebarRight: () => { isExpanded(): boolean; toggleExpanded(): void } | undefined } = {
-    get: () => sessionsOf()?.list?.getSnapshot().current,
-    subscribe: lazySubscribe,
+    get: currentSessionId,
+    subscribe: currentSubscribe,
     sidebarRight: () => ctx.get('sidebarRight') as { isExpanded(): boolean; toggleExpanded(): void } | undefined,
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
@@ -139,8 +159,20 @@ export function apply(ctx: Context): void {
   // 0.1.5 起思考/出字、工具调用、审批等待不在会话快照上,分别来自 uiConversation
   // 的 chat 视图与 uiSession.pendingInteractions(activity.ts 两处都读,旧宿主拿不到
   // 这两个服务就退回快照字段)。
+  const activitySessions: PetSources['sessions'] = {
+    list: {
+      getSnapshot: () => ({
+        current: currentSessionId(),
+        byId: sessionsOf()?.list?.getSnapshot().byId,
+      }),
+      subscribe: currentSubscribe,
+    },
+    binding: (id: string) => sessionsOf()?.binding?.(id),
+  }
   const petSources: PetSources = {
-    get sessions() { return sessionsOf() as PetSources['sessions'] },
+    sessions: activitySessions,
+    get currentBinding() { return currentBinding() },
+    get sessionStatus() { return uiSessionOf()?.sessionStatus },
     get connection() { return ctx.get('connection') as PetSources['connection'] },
     get conversation() { return ctx.get('uiConversation') as PetSources['conversation'] },
     get pendingInteractions() {
@@ -155,10 +187,8 @@ export function apply(ctx: Context): void {
   ctx.effect(() => installThemes(store, () => ctx.get('theme') as StardewThemeService | undefined), 'ypuddin-dsh-tools: themes')
   const props: Props = { store }
   const injectProps = () => props
-  // rc.7 made `settings.plugin.item` a KEYED slot: the tab pairs each settings
-  // namespace the Host serves with the card registered under that key. (rc.5
-  // was a `list` slot keyed by id/order — incompatible; do not carry both.)
-  slots.inject('settings.plugin.item', () => slots.register({ name: 'settings.plugin.item', key: 'ypuddin-dsh-tools', inject: injectProps }, FeatureCard))
+  // 0.1.7 owns plugin configuration pages through feature-contributed tabs.
+  slots.inject('settings.plugins.tab', () => slots.register({ name: 'settings.plugins.tab', id: 'ypuddin-dsh-tools', order: 100, label: 'YPuddin DSH Tools', inject: injectProps }, FeatureCard))
   // 工作台入口。0.1.5 起 DSH 有了原生右侧栏,其「展开侧栏」钮挂在 single 槽
   // conversation.session.header.corner;工作台开启时我们以 priority -100 在同一
   // 槽注册角钮把它顶掉(点开的是工作台),关闭即注销、原生钮回来——用户要的就是

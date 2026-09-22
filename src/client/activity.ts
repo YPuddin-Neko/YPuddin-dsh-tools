@@ -33,6 +33,11 @@ export interface ActivitySnapLike {
   pending?: { kind?: string }[]
 }
 
+/** 0.1.7 Session face also exposes projections on the selected binding. */
+export interface ActivitySessionSource extends Obs<ActivitySnapLike> {
+  projections?: { faceOf(key: string): Obs<unknown> | undefined }
+}
+
 /** 0.1.5 ChatSnapshot 里的兼容投影(只关心这两项)。 */
 export interface ChatLegacyLike {
   legacy?: {
@@ -47,10 +52,14 @@ export interface ActivitySources {
     list?: Obs<{ current?: string }>
     binding?(id: string): { session?: Obs<ActivitySnapLike> } | undefined
   }
+  /** DSH 0.1.7's selected Session binding. */
+  currentBinding?: Obs<{ key?: string; hooks?: { session?: ActivitySessionSource } }>
   /** `ctx.uiConversation`(0.1.5+)。 */
   conversation?: { binding(id: string): { target(name: 'chat'): Obs<ChatLegacyLike | undefined> } }
   /** `ctx.uiSession.pendingInteractions`(0.1.5+)。 */
   pendingInteractions?: Obs<ReadonlyMap<string, unknown>>
+  /** DSH 0.1.7's unified running/pending status projection. */
+  sessionStatus?: Obs<ReadonlyMap<string, { running?: boolean; pendingInteraction?: unknown }>>
 }
 
 /** 一次推导的结果。 */
@@ -112,6 +121,10 @@ export class ActivityFeed implements Obs<ActivityState> {
     if (list !== undefined) this.rootUnsubs.push(list.subscribe(() => { this.recompute() }))
     const pending = this.sources.pendingInteractions
     if (pending !== undefined) this.rootUnsubs.push(pending.subscribe(() => { this.recompute() }))
+    const current = this.sources.currentBinding
+    if (current !== undefined) this.rootUnsubs.push(current.subscribe(() => { this.recompute() }))
+    const status = this.sources.sessionStatus
+    if (status !== undefined) this.rootUnsubs.push(status.subscribe(() => { this.recompute() }))
     this.recompute()
   }
 
@@ -132,17 +145,22 @@ export class ActivityFeed implements Obs<ActivityState> {
 
   /** Re-resolve the current session's faces when the selection changes. */
   private rebind(): void {
-    const current = this.sources.sessions?.list?.getSnapshot().current ?? ''
-    if (current === this.boundSession) return
+    const current = this.sources.sessions?.list?.getSnapshot().current
+      ?? this.sources.currentBinding?.getSnapshot().key
+      ?? ''
+    let session: Obs<ActivitySnapLike> | undefined
+    try {
+      session = this.sources.sessions?.binding?.(current)?.session
+        ?? (this.sources.currentBinding?.getSnapshot().key === current
+          ? this.sources.currentBinding.getSnapshot().hooks?.session
+          : undefined)
+    } catch { /* a generation may have just been released */ }
+    if (current === this.boundSession && this.session === session && session !== undefined) return
     this.boundSession = current
     this.unbind()
     this.lastBucket = undefined
     if (current.length === 0) return
-    try {
-      this.session = this.sources.sessions?.binding?.(current)?.session
-    } catch {
-      this.session = undefined
-    }
+    this.session = session
     if (this.session !== undefined) this.unsubs.push(this.session.subscribe(() => { this.recompute() }))
     try {
       this.chat = this.sources.conversation?.binding(current).target('chat')
@@ -158,9 +176,11 @@ export class ActivityFeed implements Obs<ActivityState> {
     const now = Date.now()
     const snap = this.session?.getSnapshot()
     const legacy = this.chat?.getSnapshot()?.legacy
-    const running = snap?.running === true
+    const status = this.sources.sessionStatus?.getSnapshot().get(this.boundSession)
+    const running = snap?.running === true || status?.running === true
     const pendingMap = this.sources.pendingInteractions?.getSnapshot()
     const waiting = (snap?.pending?.length ?? 0) > 0
+      || status?.pendingInteraction !== undefined
       || (pendingMap !== undefined && this.boundSession.length > 0 && pendingMap.has(this.boundSession))
     let activity: Activity | undefined
     let toolName: string | undefined

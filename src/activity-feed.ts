@@ -14,9 +14,11 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/activity-feed
  */
 
+import { toolResultOf } from './session-result.ts'
+import { resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { resolveSessionCwd } from './git.ts'
@@ -63,19 +65,13 @@ function callFields(ev: LogEvent): { callId: string; name: string; args: Record<
   } catch { return undefined }
 }
 
-/** 结果文本:tool/result 的 content[0].content[] 里的 text 拼起来。 */
+/** Normalize v3/v4 result messages before extracting notices and status. */
 function resultText(ev: LogEvent): { callId: string; text: string; isError: boolean } | undefined {
-  const data = ev.data as { message?: { source?: { callId?: unknown }; content?: unknown } } | undefined
-  const content = data?.message?.content
-  if (!Array.isArray(content)) return undefined
-  const block = content[0] as { toolCallId?: unknown; content?: unknown; isError?: unknown } | undefined
-  const callId = typeof data?.message?.source?.callId === 'string' ? data.message.source.callId
-    : typeof block?.toolCallId === 'string' ? block.toolCallId : undefined
-  if (callId === undefined || block === undefined) return undefined
-  const texts = Array.isArray(block.content)
-    ? (block.content as { type?: unknown; text?: unknown }[]).filter(b => b?.type === 'text').map(b => String(b.text))
-    : []
-  return { callId, text: texts.join('\n'), isError: block.isError === true }
+  const result = toolResultOf(ev.data)
+  if (result === undefined) return undefined
+  const texts = (result.content as { type?: unknown; text?: unknown }[])
+    .filter(block => block?.type === 'text').map(block => String(block.text))
+  return { callId: result.callId, text: texts.join('\n'), isError: result.isError }
 }
 
 /** 用户消息里的文本块(子代理/后台任务的完成通知都是 user 消息)。 */
@@ -86,7 +82,7 @@ function messageTexts(ev: LogEvent): string[] {
 }
 
 /** 一趟扫完:来源 + 智能体 + 进程 + maxSeq。 */
-function extractActivity(events: readonly unknown[], root: string | undefined): {
+export function extractActivity(events: readonly unknown[], root: string | undefined): {
   sources: SourceItem[]
   agents: ActivityRow[]
   processes: ActivityRow[]
@@ -131,8 +127,9 @@ function extractActivity(events: readonly unknown[], root: string | undefined): 
         continue
       }
       if (READ_TOOLS.has(call.name)) {
-        const path = call.args.file_path ?? call.args.path
-        if (typeof path !== 'string' || path.length === 0) continue
+        const given = call.args.file_path ?? call.args.path
+        if (typeof given !== 'string' || given.length === 0) continue
+        const path = root === undefined ? given : resolve(root, given)
         const prev = sourcesByPath.get(path)
         sourcesByPath.set(path, { count: (prev?.count ?? 0) + 1, lastSeq: Math.max(prev?.lastSeq ?? 0, seq), lastTime: time ?? prev?.lastTime ?? null })
       }
@@ -148,8 +145,9 @@ function extractActivity(events: readonly unknown[], root: string | undefined): 
           agent.detail = result.text.slice(0, 200)
           agent.finishedAt = time
         } else {
-          const child = /started subagent ([0-9a-f-]{8,})/.exec(result.text)?.[1]
+          const child = /started subagent ([A-Za-z0-9_-]+)/.exec(result.text)?.[1]
           if (child !== undefined) { agent.id = child; agentByChild.set(child, agent) }
+          else { agent.status = 'completed'; agent.finishedAt = time }
         }
         continue
       }
@@ -168,7 +166,7 @@ function extractActivity(events: readonly unknown[], root: string | undefined): 
     }
     if (ev.type === 'user/message') {
       for (const text of messageTexts(ev)) {
-        const doneAgent = /Background subagent ([0-9a-f-]{8,}) (finished|failed|killed|cancelled)/.exec(text)
+        const doneAgent = /Background subagent ([A-Za-z0-9_-]+) (finished|failed|killed|cancelled)/.exec(text)
         if (doneAgent !== null) {
           const row = agentByChild.get(doneAgent[1] as string)
           if (row !== undefined && row.finishedAt === null) {

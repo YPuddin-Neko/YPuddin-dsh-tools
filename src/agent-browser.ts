@@ -24,7 +24,7 @@ import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 import type { HeadlessBrowser, PageElement } from './browser-host.ts'
 import type { ToolsSettings } from './settings.ts'
 

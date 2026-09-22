@@ -28,7 +28,8 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsPathOp, SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
+import { mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { settingsNamespace } from './constants.ts'
@@ -279,7 +280,7 @@ async function topUpPatch(baseURL: string, entry: ModelEntry, apiKey?: string, c
  * 就该自动补上,不该非要用户去点滑块的刷新钮。
  */
 async function probeOnce(ctx: Context): Promise<number> {
-  const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
+  const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
   let missing = 0
   for (const [key, provider] of Object.entries(pi?.providers ?? {})) {
     if (provider.baseURL === undefined) continue
@@ -327,7 +328,7 @@ async function probeOnce(ctx: Context): Promise<number> {
       ctx.logger.info(`model-probe: ${key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
       return out
     })
-    await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', key, 'models'], value: next }])
+    await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', key, 'models'], value: next }])
   }
   return missing
 }
@@ -339,7 +340,7 @@ async function probeOnce(ctx: Context): Promise<number> {
  * settings 路径不支持数组下标(字符串下标会把 models 变成对象),所以整段重写 models。
  */
 async function commitDetected(ctx: Context, at: { key: string; api?: string; modelId: string }, found: Detected): Promise<void> {
-  const route = (ctx.settings.get(NS_PIAI) as PiAiSection | undefined)?.providers?.[at.key]
+  const route = (readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined)?.providers?.[at.key]
   const models = route?.models ?? []
   const index = models.findIndex(m => m.id === at.modelId)
   const entry = models[index]
@@ -359,7 +360,7 @@ async function commitDetected(ctx: Context, at: { key: string; api?: string; mod
   }
   if (!changed) return
   const next = models.map((m, i) => (i === index ? patched : m))
-  await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', at.key, 'models'], value: next }])
+  await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', at.key, 'models'], value: next }])
   const levels = Object.keys(found.reasoningEfforts)
   ctx.logger.info(`model-probe: ${at.key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
 }
@@ -387,7 +388,7 @@ async function ladderOf(baseURL: string, modelId: string, apiKey?: string, cache
 }
 
 function findEntry(ctx: Context, provider: string, model: string): { key: string; baseURL: string; route: ProviderRoute; models: ModelEntry[]; index: number } | undefined {
-  const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
+  const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
   const route = pi?.providers?.[provider]
   // 协议不限:`reasoningEfforts` 是模型级字段,completions / responses /
   // anthropic-messages 都吃,梯子模式因此对三种路线都该成立。
@@ -453,7 +454,7 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
           const next = fresh.models.map((m, i) => (i === fresh.index
             ? { ...m, reasoningEfforts: { ...entry.reasoningEfforts as Record<string, string | null>, max: patch.wire } }
             : m))
-          await ctx.settings.mutate(NS_PIAI, [{ op: 'set', path: ['providers', fresh.key, 'models'], value: next }])
+          await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', fresh.key, 'models'], value: next }])
         }
       }
     }
@@ -484,7 +485,7 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
   const mapping = { ...current.reasoningEfforts, [key]: wire }
   const next = entry.models.map((m, i) => (i === entry.index ? { ...m, reasoningEfforts: mapping } : m))
   const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', entry.key, 'models'], value: next }]
-  await ctx.settings.mutate(NS_PIAI, ops)
+  await mutateSettingsNamespace(ctx, NS_PIAI, ops)
   ctx.logger.info(`effort-ladder: ${provider}/${model} 借格 ${key} → ${wire}`)
   respondJson(res, 200, { mapping })
 }
@@ -539,7 +540,7 @@ export function installModelProbe(ctx: Context, scope: SettingsScope<ToolsSettin
   run()
   const timers = [10_000, 40_000].map(delay => setTimeout(run, delay))
   const unwatch = scope.watch(() => { run() })
-  const unlisten = ctx.on('settings/updated', (ns: unknown) => { if (ns === NS_PIAI) run() })
+  const unlisten = ctx.on('settings/document-updated', (ns) => { if (ns === NS_PIAI) run() })
   return () => {
     for (const timer of timers) clearTimeout(timer)
     clearRetry()

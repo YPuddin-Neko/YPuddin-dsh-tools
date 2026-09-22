@@ -37,7 +37,7 @@ import type { Duplex } from 'node:stream'
 import { createServer, request } from 'node:http'
 import type { IncomingMessage, ServerResponse, Server, IncomingHttpHeaders } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (forward target, index tap).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { LOOPBACK_HOST, CONFIG_ROUTE_PATH } from './constants.ts'

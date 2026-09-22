@@ -26,7 +26,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 import { mem0Add, mem0Search, mem0List } from './memory.ts'
 import type { MemoryItem, MemorySettingsSlice } from './memory.ts'
 

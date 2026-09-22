@@ -1,3 +1,4 @@
+import { toolResultOf } from './session-result.ts'
 /**
  * 文件工作台 — the host half of the right-side file panel: a session-scoped
  * file API over the current conversation's workspace. The browser half names
@@ -33,7 +34,7 @@ import { createRequire } from 'node:module'
 import { basename, dirname, extname, join, relative, isAbsolute, sep } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
@@ -672,18 +673,16 @@ interface ToolPresentersFace {
  * unresolvable falls back to the global layer (presenters are pure display;
  * a miss degrades to "no view", never to an error).
  */
-async function presenterScope(ctx: Context, sessionId: string, agentPreset: unknown): Promise<unknown> {
+async function presenterScope(ctx: Context, sessionId: string, agentPreset: unknown): Promise<{ key: unknown } & AsyncDisposable> {
+  const empty = (key?: unknown) => ({ key, [Symbol.asyncDispose]: async () => {} })
   try {
     const live = (ctx.get('agents') as { get(id: string): unknown } | undefined)?.get(sessionId)
-    if (live !== undefined) return live
-  } catch { /* unknown ids may throw */ }
-  const presets = ctx.get('agentPresets') as { standingKeyFor(preset: unknown): Promise<unknown> } | undefined
-  if (presets === undefined) return undefined
-  try {
-    return await presets.standingKeyFor(agentPreset)
-  } catch {
-    return undefined
-  }
+    if (live !== undefined) return empty(live)
+  } catch { /* cold session */ }
+  const presets = ctx.get('agentPresets') as { acquireScope(id?: string): Promise<{ key: unknown } & AsyncDisposable> } | undefined
+  if (presets === undefined) return empty()
+  try { return await presets.acquireScope(typeof agentPreset === 'string' ? agentPreset : undefined) }
+  catch { return empty() }
 }
 
 /** Paths a mutation view reports — DSH's own deliverables vocabulary: a diff
@@ -737,7 +736,8 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
   if (tools === undefined) return { items: [] }
   // Presenters live in the scope chain (a preset registers its tools into its
   // standing layer); resolving without the scope would miss every preset tool.
-  const scope = await presenterScope(ctx, sessionId, agentPreset)
+  await using presentation = await presenterScope(ctx, sessionId, agentPreset)
+  const scope = presentation.key
   const calls = new Map<string, { name: string; args: unknown }>()
   const byPath = new Map<string, { count: number; lastSeq: number; lastTime: number | null }>()
   for (const raw of events as { type?: unknown; seq?: unknown; time?: unknown; data?: unknown }[]) {
@@ -751,11 +751,10 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
       continue
     }
     if (raw.type !== 'tool/result') continue
-    const data = raw.data as { message?: { content?: unknown; source?: { callId?: unknown } }; meta?: unknown }
-    const block = Array.isArray(data.message?.content) ? data.message.content[0] as { content?: unknown; isError?: unknown; toolCallId?: unknown } : undefined
-    const callId = typeof data.message?.source?.callId === 'string' ? data.message.source.callId
-      : typeof block?.toolCallId === 'string' ? block.toolCallId : undefined
-    if (callId === undefined || block === undefined || block.isError === true) continue
+    const data = raw.data as { meta?: unknown }
+    const block = toolResultOf(raw.data)
+    if (block === undefined || block.isError) continue
+    const callId = block.callId
     const call = calls.get(callId)
     if (call === undefined) continue
     const def = tools.get(call.name, scope)

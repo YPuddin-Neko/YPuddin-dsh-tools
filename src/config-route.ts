@@ -16,12 +16,13 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (config route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { CONFIG_ROUTE_PATH, MAX_CONFIG_BODY_BYTES, PLUGIN_VERSION } from './constants.ts'
 import { sampleOwnHostnames, isLoopbackHostname, bareHostname } from './hostnames.ts'
 import { REMOTE_ACCESS_FIELDS } from './remote-access.ts'
+import { validateToolsSettings } from './settings.ts'
 import type { ToolsSettings } from './settings.ts'
 import { listVisionCatalog } from './vision.ts'
 
@@ -118,7 +119,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'modelProbe' && typeof value === 'boolean') patch.modelProbe = value
     else if (key === 'subProvider' && typeof value === 'string') patch.subProvider = value
     else if (key === 'subModel' && typeof value === 'string') patch.subModel = value
-    else if (key === 'subEffort' && typeof value === 'string') patch.subEffort = value
+    else if (key === 'subEffort' && (value === '' || value === 'off' || value === 'minimal' || value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh' || value === 'max')) patch.subEffort = value
     else if (key === 'pluginsEnabled' && typeof value === 'boolean') patch.pluginsEnabled = value
     else if (key === 'mcpEnabled' && typeof value === 'boolean') patch.mcpEnabled = value
     else if (key === 'skillsEnabled' && typeof value === 'boolean') patch.skillsEnabled = value
@@ -216,6 +217,7 @@ async function handleConfigRoute(
       respond(403, { error: '「远程访问」的端口 / 白名单 / 开关只能在运行 DSH 的那台电脑上修改。' })
       return
     }
+    validateToolsSettings({ ...scope.get(), ...patch })
     await scope.update(patch)
   } catch (err) {
     respond(400, { error: err instanceof Error ? err.message : String(err) })

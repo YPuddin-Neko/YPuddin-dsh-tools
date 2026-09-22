@@ -563,8 +563,15 @@ class PetWidget {
 
   /** Re-resolve the current session's face when the selection changes. */
   private rebind(): void {
-    const current = this.sources.sessions?.list?.getSnapshot().current ?? ''
-    if (current === this.boundSession) return
+    const current = this.sources.sessions?.list?.getSnapshot().current
+      ?? this.sources.currentBinding?.getSnapshot().key
+      ?? ''
+    let nextSession: SessionFaceLike | undefined
+    try {
+      nextSession = this.sources.sessions?.binding?.(current)?.session
+        ?? this.sources.currentBinding?.getSnapshot().hooks?.session
+    } catch { /* released binding */ }
+    if (current === this.boundSession && nextSession === this.session) return
     this.boundSession = current
     this.faceUnsub?.()
     this.faceUnsub = undefined
@@ -573,11 +580,7 @@ class PetWidget {
     this.session = undefined
     this.ctxPercent = undefined
     if (current.length === 0) return
-    try {
-      this.session = this.sources.sessions?.binding?.(current)?.session
-    } catch {
-      this.session = undefined
-    }
+    this.session = nextSession
     if (this.session === undefined) return
     this.faceUnsub = this.session.subscribe(() => { this.update() })
     try {

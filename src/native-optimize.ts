@@ -20,7 +20,8 @@
 import { writeFile } from 'node:fs/promises'
 import { isSeq, isMap, isScalar } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsPathOp, SettingsScope } from '@deepseek-ai/dsh-settings'
+import { mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
+import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
 import { settingsNamespace } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
 import { patchPath, readPatch } from './manage-shared.ts'
@@ -242,14 +243,14 @@ function timeoutMsOf(seconds: number): number | undefined {
  */
 async function applyLlmIdleTimeout(ctx: Context, seconds: number): Promise<void> {
   const ms = timeoutMsOf(seconds)
-  if (ctx.settings.get(NS_DEEPSEEK) !== undefined) {
-    await ctx.settings.mutate(NS_DEEPSEEK, [
+  if (readSettingsNamespace(ctx, NS_DEEPSEEK) !== undefined) {
+    await mutateSettingsNamespace(ctx, NS_DEEPSEEK, [
       ms === undefined
         ? { op: 'unset', path: ['streamIdleTimeoutMs'] }
         : { op: 'set', path: ['streamIdleTimeoutMs'], value: ms },
     ])
   }
-  const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
+  const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
   const keys = Object.keys(pi?.providers ?? {})
   if (keys.length > 0) {
     const ops = keys.flatMap((key): SettingsPathOp[] => ms === undefined
@@ -261,7 +262,7 @@ async function applyLlmIdleTimeout(ctx: Context, seconds: number): Promise<void>
           { op: 'set', path: ['providers', key, 'streamIdleTimeoutMs'], value: ms },
           { op: 'set', path: ['providers', key, 'timeoutMs'], value: ms },
         ])
-    await ctx.settings.mutate(NS_PIAI, ops)
+    await mutateSettingsNamespace(ctx, NS_PIAI, ops)
   }
   const fetchLayer = await applyFetchTimeout(ms)
   if (fetchLayer === 'unavailable') {
@@ -273,7 +274,7 @@ async function applyLlmIdleTimeout(ctx: Context, seconds: number): Promise<void>
 function piAiNeedsStamp(ctx: Context, seconds: number): boolean {
   const ms = timeoutMsOf(seconds)
   if (ms === undefined) return false
-  const pi = ctx.settings.get(NS_PIAI) as PiAiSection | undefined
+  const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
   return Object.values(pi?.providers ?? {}).some((p) => p.streamIdleTimeoutMs !== ms || p.timeoutMs !== ms)
 }
 
@@ -317,7 +318,7 @@ export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSe
   const unwatch = scope.watch(() => { sync() })
   // 覆盖生效期间用户新添加的 provider 没有章:监听 llm-pi-ai 命名空间提交,
   // 缺章才补写(全部一致时不动笔,天然断掉自触发回环)。
-  const unlisten = ctx.on('settings/updated', (ns: unknown) => {
+  const unlisten = ctx.on('settings/document-updated', (ns) => {
     if (ns !== NS_PIAI || lastTimeoutSec === undefined || !piAiNeedsStamp(ctx, lastTimeoutSec)) return
     const sec = lastTimeoutSec
     enqueue(() => applyLlmIdleTimeout(ctx, sec), '新 provider 超时补章')

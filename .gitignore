@@ -12,3 +12,8 @@ lib/
 # pet-src/ 处理管线的调试截图
 assets/
 pet-src/
+
+# Local migration and browser verification outputs
+.test-build/
+.playwright-cli/
+output/playwright/

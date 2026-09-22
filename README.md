@@ -1,6 +1,6 @@
 # YPuddin DSH Tools
 
-`@ypuddin-neko/ypuddin-dsh-tools` 是 DSH Web 面板的个人工具箱插件:**一张卡片,十二个独立功能**,每个都在 **设置 → 插件 → YPuddin DSH Tools** 单独开关。开启的功能会在设置侧栏出现自己的页面;关掉即整体移除,互不影响。
+`@ypuddin-neko/ypuddin-dsh-tools` 是 DSH Web 面板的个人工具箱插件:**一张卡片,十二个独立功能**,每个都在 **设置 → 内置插件 → YPuddin DSH Tools** 单独开关。开启的功能会在设置侧栏出现自己的页面;关掉即整体移除,互不影响。
 
 | 功能 | 默认 | 一句话 |
 | --- | --- | --- |
@@ -17,9 +17,17 @@
 | 必应搜索 | 关 | web_search 改用无头 Chrome 开 bing.com(免费;登过微软账户还累计积分) |
 | 宠物 | 关 | 全身桌宠,动作跟随当前会话状态(VPet 式序列帧引擎) |
 
-所有设置**即改即生效**,无需重启 DSH;**但插件自身的代码改动(含纯客户端的)一律要重启一次 DSH**——0.1.5 起插件的 client bundle 走 combo URL `/plugins/??…&rev=<指纹>`,内容是**启动时的快照**,刷新页面拿不到新代码(实测:重建产物后往里加标记,页面关缓存重取仍是旧字节)。卡片会提示「重启 DSH 后生效」直到你重启。
+一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准；**但插件自身的代码改动(含纯客户端的)一律要重启一次 DSH**——0.1.5 起插件的 client bundle 走 combo URL `/plugins/??…&rev=<指纹>`,内容是**启动时的快照**,刷新页面拿不到新代码(实测:重建产物后往里加标记,页面关缓存重取仍是旧字节)。卡片会提示「重启 DSH 后生效」直到你重启。
 
-**兼容性**:需要 DSH `0.1.0-rc.7+`(设置卡片使用 rc.7 的 keyed `settings.plugin.item` 插槽契约)。
+**兼容性**:0.101.0 面向 DSH `0.1.7-alpha.1`。仍运行 0.1.6 的部署请保留插件 0.100.0；不要单独把新版插件装到旧宿主。
+
+0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
+
+本版同时适配当前会话 `uiSession.adapter.current`、审批等待 `sessionStatus`、v4 工具结果、冷会话预设作用域、原生工作过程折叠条及右侧栏深浅主题。记忆来源使用独立的 `ypuddin-memory` 标记；三类 mem0 凭据在官方配置描述接口中也声明为 secret。
+
+子代理模型/思考档位通过官方配置编辑器更新预设，新建会话生效。已有会话保留其预设版本。原配置恢复记录保存在 `<profile>/ypuddin-sub-tune.json`，撤销调优时仅恢复仍与插件写入值一致的字段，保留额外配置和用户后续修改。配置变化引起的后续写入离开原 HMR 事务后执行，避免新版的嵌套事务拒绝。
+
+开发检查：`pnpm typecheck`、`pnpm test:migration`、`pnpm bundle`。详细验收见 [0.1.7 迁移记录](docs/migration-0.1.7.md)。
 
 ## 安装
 
@@ -94,7 +102,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 - **顶部「对话 / 轨迹」页签主题化**:0.1.6 会话头部的两个页签(`header._tabs > button._tab[role=tab]`)原生是文字 + 2px 橙下划线;星露谷皮做成游戏菜单页签——每个一枚迷你木框,选中压深、橙字、加粗,原生下划线收掉。
 - **轮次状态条主题化**:0.1.5 在对话底部加了一条「深度求索中...」(ui-chat 的 `_turnStatus`,蓝色流光字,整轮常驻),它只知道"在跑"。星露谷皮把它换成迷你木框小条 + 像素图标,图标和文案跟当前活动走——思考中(金星)/ 落笔中(卷轴)/ 翻找中(放大镜)/ 敲打中(锤子)/ 施工中(齿轮,转)/ 取信中(信封)/ 叫帮手(祝尼魔)/ 干活中(宝箱)/ 等你回话(任务感叹号,跳)。活动来自和宠物同一份推导(`activity.ts`),`turn-status.ts` 在元素上打 `data-yp-activity` / `data-yp-label`,文案靠 `::after` 的 `attr()` 显示、官方文本节点 `font-size:0` 收起(时钟 span 单独把字号还回来,flex `order` 排定图标 / 文案 / 时钟);推导不可用时不打标记,官方原文原样保留。皮一关标记即摘。
 - **模型座窄列紧凑**:右侧栏展开后对话列可能只剩 ~400px,思考强度滑块座比它顶替掉的原生模型座宽,会把 composer 控件行挤到第二排;组件自己用 ResizeObserver 量 composer 卡片宽度,窄了在根上打 `data-narrow`,主题据此截断模型名并压低座位高度。不用 CSS 容器查询是因为 `container-type: inline-size` 会让卡片变成 containing block,把弹层拽歪。
-- **已归档会话可删除**(`optArchiveDelete`,默认开):DSH 0.1.6 自带的「已归档会话」设置页只有取消归档,DSH 也没有任何删除会话的路径。开启后插件往原生那页的每一行补上磁盘占用和一个两步确认的「删除」钮,走 `/ypuddin/archived` 路由:`node:fs.rm` 会话自己的目录(三重校验:定位到的文件名是 `session[.vN].jsonl*`、目录名等于 id 的编码段、不是持久化根),删后从工作区摘除并从归档集合里剪掉;正在运行的会话拒绝。行→id 的配对不靠 DOM(原生行里没有 id):按同一份 `workspaces.list` / `sessions.list` 客户端 store 复算原生的排序(归档集合倒序 + 只取有摘要的),按标题**顺序**配对,配不上的行不给钮。⚠️旧「会话归档」页的祖传 bug 也在此了结:`sessionPersistence.list()` 0.1.5 起返回 `{ header, revision, sizeBytes }` 快照,旧代码按 `row.id` 读,把每个归档会话都判成"文件缺失",随后的"清理死条目"扫除就把它们从工作区摘掉、从归档集合删掉——会话凭空消失,文件还在盘上。现在列表**只读**,任何写操作只在删除确认之后发生。
+- **已归档会话可删除**(`optArchiveDelete`,默认开):DSH 0.1.7 将归档会话合入左侧工作区列表。打开「视图选项 → 显示已归档 / 仅显示已归档」后,插件按每行的会话 ID 增加两步确认的「删除」钮(悬停显示磁盘占用),走 `/ypuddin/archived` 路由:`node:fs.rm` 会话自己的目录(三重校验:定位到的文件名是 `session[.vN].jsonl*`、目录名等于 id 的编码段、不是持久化根),删后从工作区摘除并从归档集合里剪掉;正在运行的会话拒绝。0.1.7 使用行的 `data-row-key` 提供的明确会话 ID,并核对归档集合;取消归档会立即移除删除按钮。⚠️旧「会话归档」页的祖传 bug 也在此了结:`sessionPersistence.list()` 0.1.5 起返回 `{ header, revision, sizeBytes }` 快照,旧代码按 `row.id` 读,把每个归档会话都判成"文件缺失",随后的"清理死条目"扫除就把它们从工作区摘掉、从归档集合删掉——会话凭空消失,文件还在盘上。现在列表**只读**,任何写操作只在删除确认之后发生。
 - **贴底跟随守卫**:补 DSH 原生的一处跟随漏洞——提交瞬间队列坞(40px)会在滚动容器内闪现再消失,内容先缩一口、浏览器夹取 scrollTop、内容长回来时滚动锚定又把它挪回去,这一挪偏离了 ChatView 自己的 observedTop 账本,原生便判成「读者接管」而放弃跟随,视图停在新消息上方百来像素(38 轮会话上实测稳定 116/156px,与本插件无关,关掉插件同样复现)。守卫只在「上一采样还贴着底、scrollTop 没往上动、gap 却变大」时重新贴底:往上滚一定让 scrollTop 变小,轮次导航跳转也只会往上,两者都落在规则之外,所以不与人抢滚动条。
 
 已退役:**会话统计条加宽**与**状态栏动态化**(0.76.0 删除)——DSH 0.1.5 把统计行重做成药丸按钮 + 弹面板(`StatsPills`),旧定位器全落空;而新增的宿主包 `session/session-stats` 通过 `sessionStats` 投影提供全量日志的轮次/步数/耗时(分页无关、事件到就更新),正是这两项当初要补的洞,故不重写。
@@ -105,7 +113,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 官方「标准模式」一句话没说就给模型 **28 个工具(schema ≈ 8.5k tokens)+ 约 2k tokens 系统提示 ≈ 11k tokens** 固定开销。DeepSeek V4 是 128k+ 窗口、又是对着这套脚手架训的,无感;32k 窗口的本地模型上来就丢 1/3,还得在 28 个工具里挑对——这是"第三方模型在标准模式下效果差一截"的主要机械原因(另两个:pi-ai 路线不声明 `reasoningEfforts` 就整轮不思考、`developer` 角色发系统提示看网关脸色)。
 
-插件把一个精简预设写进 `<DSH_HOME>/.agent-presets/yp-lite/`(DSH 的用户预设根,发现不缓存,落地即出现在首页模式下拉)。**干活的能力全保留**:读 / 写 / 编辑 / glob / grep / bash / 待办 / 提问 / 技能(用户装的技能照常可用)/ 目标 / 网页(`web_search` + `web_fetch`)/ 计划模式 / 子代理 / 工作流;**砍掉的是管理性开销**:后台代理三件套(`list_agents` / `send_message` / `interrupt_agent`,≈ 840 tokens)、后台任务 `job_*` 三件(≈ 460)、ralph、产物。子代理是 spawn + fork 两把 one-shot——派出去等结果;`run_in_background` 关掉(没带 `tool-jobs` 领不了结果);`maxDepth: 1` 子代理不能再派子代理(本地模型一次只服务一个请求,嵌套只会排队)。系统提示更短,工具结果超 4KB 只留头 2KB + 尾 512B,压缩 0.7 提前触发、近期对话多留到 0.2。
+插件保留 `<DSH_HOME>/.agent-presets/yp-lite/` 中的可编辑预设文件，并主动向 0.1.7 的 `agentPresets` 注册 `yp-lite`。官方已停止扫描旧目录；这里由插件负责加载，仍尊重移除 `yp-managed` 标记后的用户修改。**干活的能力全保留**:读 / 写 / 编辑 / glob / grep / bash / 待办 / 提问 / 技能(用户装的技能照常可用)/ 目标 / 网页(`web_search` + `web_fetch`)/ 计划模式 / 子代理 / 工作流;**砍掉的是管理性开销**:后台代理三件套(`list_agents` / `send_message` / `interrupt_agent`,≈ 840 tokens)、后台任务 `job_*` 三件(≈ 460)、ralph、产物。子代理是 spawn + fork 两把 one-shot——派出去等结果;`run_in_background` 关掉(没带 `tool-jobs` 领不了结果);`maxDepth: 1` 子代理不能再派子代理(本地模型一次只服务一个请求,嵌套只会排队)。系统提示更短,工具结果超 4KB 只留头 2KB + 尾 512B,压缩 0.7 提前触发、近期对话多留到 0.2。
 
 实测固定开销 **≈ 8.3k tokens(标准 ≈ 10.8k,省 23%)**;技能目录 / 目标 / 工作流各自还会往系统提示加段落,装的技能越多目录越长。各工具 schema 开销(chars/3.6 估算):`workflow` 1143、`bash` 922、子代理两把各 ≈ 430、目标三件 ≈ 660、`skill` 122、网页两件 ≈ 210——技能和网页几乎免费,最贵的是工作流;给窄窗口本地模型再瘦身,删 `delegation` 组(工作流)最划算,删掉文件头标记后手改即可。本插件宿主侧注册的 `browser` / `read_image` 任何预设都带,不在预设控制范围内。
 
@@ -262,7 +270,7 @@ DSH 0.1.5 的原生右侧栏(文件树 + 文本预览)功能有限,而工作台�
 
 状态切换为**帧边界硬切**(≤42ms 响应,统一画布保证零跳位);工具调用间隙有 1.5s 防抖,不会在工位和思考之间来回横跳。悬停有文字提示;点击预留了 `touch` 反应钩子(放入素材即激活)。
 
-**状态信号从哪来**(`src/client/activity.ts`,宠物与主题的轮次状态条共用一份推导):DSH 0.1.5 把助手流内嵌进 `assistant/attempt` 后,`SessionSnapshot` 瘦成了 running / queue / openState / lastAgentError,原先读的 `partial.blocks`(思考 vs 出字)、`runningCalls`(在跑的工具)、`pending`(审批 / 提问等待)都不在快照上了——0.83.0 之前的宠物在 0.1.5 上整轮都是"思考"。现在:思考 / 出字与工具调用读 `ctx.uiConversation.binding(id).target('chat')` 的 `legacy.partial` / `legacy.runningCalls`(官方留给 StatsPills 的兼容投影,流式期间逐块更新),等待读 `ctx.uiSession.pendingInteractions`(按会话 id 的 Map);旧宿主这些还在快照上,两处都读、谁有值用谁。
+**状态信号从哪来**(`src/client/activity.ts`,宠物与主题的轮次状态条共用一份推导):DSH 0.1.5 把助手流内嵌进 `assistant/attempt` 后,`SessionSnapshot` 瘦成了 running / queue / openState / lastAgentError,原先读的 `partial.blocks`(思考 vs 出字)、`runningCalls`(在跑的工具)、`pending`(审批 / 提问等待)都不在快照上了——0.83.0 之前的宠物在 0.1.5 上整轮都是"思考"。现在:思考 / 出字与工具调用读 `ctx.uiConversation.binding(id).target('chat')` 的 `legacy.partial` / `legacy.runningCalls`(官方留给 StatsPills 的兼容投影,流式期间逐块更新),当前会话读 `ctx.uiSession.adapter.current`，等待读 `ctx.uiSession.sessionStatus` 的 `pendingInteraction`。
 
 **素材协议**(`<profile>/pet-assets/`,丢文件 + 刷新页面即热换,无需重建插件):
 

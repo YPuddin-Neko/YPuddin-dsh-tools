@@ -1,155 +1,110 @@
-/**
- * 子代理调优(`subProvider`/`subModel`/`subEffort`)— 给 `tool-subagent`
- * (spawn/continuable,通用委派工具)配置子代理专属的模型路由与思考档位:
- * 补丁层覆盖该行的 `config.agentOptions`,loader 热重载,新委派即生效。
- * fork 版(`tool-subagent-fork`)刻意继承父路由以复用 KV 缓存,不碰。
- *
- * 补丁语义是整键替换(include 的 `target[key]=value`),所以覆盖行必须带全量
- * config——基座三元组(provider/toolName/backgroundMode)从 dsh-base 包内的
- * cordis.patch.yml 现读现抄,上游改默认时跟着走;读不到才退回本地常量。
- *
- * 三个字段全空 = 移除覆盖行,子代理回到完全继承父会话。档位与父路由的
- * 兼容性由原生 preflight 在委派时校验(路由不支持的档位会拒绝该次委派)。
- *
- * @module @ypuddin-neko/ypuddin-dsh-tools/sub-tune
- */
-
-import { readFile, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
-import { parse as parseYaml, isSeq } from 'yaml'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+/** Child-model defaults applied to 0.1.7's declarative Agent presets. */
+import { readFile, writeFile, rename } from 'node:fs/promises'
+import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-config-editor'
+import { afterConfigChange } from './settings-compat.ts'
+import type { SettingsScope } from './settings-compat.ts'
 import type { ToolsSettings } from './settings.ts'
-import { patchPath, readPatch } from './manage-shared.ts'
+import { profileDir } from './manage-shared.ts'
 
-/** 通用委派工具在 dsh-base 组合里的行 id。 */
-const SUB_ID = 'tool-subagent'
-/** 该行的包名(name 校验,防呆)。 */
-const SUB_PKG = '@deepseek-ai/dsh-tool-subagent'
-/** dsh-base 读不到时的基座 config 兜底(与 2026-09 dsh-base 一致)。 */
-const FALLBACK_BASE = { provider: 'spawn', toolName: 'subagent', backgroundMode: 'continuable' }
-
-/** 是否为本功能写的覆盖行:同 id、无 name、无 insert 的纯 config 覆盖。 */
-function isSubTuneRow(row: unknown): boolean {
-  if (typeof row !== 'object' || row === null) return false
-  const r = row as Record<string, unknown>
-  return r.id === SUB_ID && !('name' in r) && !('insert' in r)
-}
-
-/** 深走 dsh-base 补丁数据,找 tool-subagent 行的基座 config。 */
-function findBaseConfig(node: unknown): Record<string, unknown> | undefined {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const found = findBaseConfig(item)
-      if (found !== undefined) return found
-    }
-    return undefined
-  }
-  if (typeof node !== 'object' || node === null) return undefined
-  const record = node as Record<string, unknown>
-  if (record.id === SUB_ID && record.name === SUB_PKG
-    && typeof record.config === 'object' && record.config !== null) {
-    return { ...record.config as Record<string, unknown> }
-  }
-  for (const value of Object.values(record)) {
-    const found = findBaseConfig(value)
-    if (found !== undefined) return found
-  }
-  return undefined
-}
-
-/** 从安装的 dsh-base 包里读基座 config;失败退回常量。 */
-async function baseSubagentConfig(): Promise<Record<string, unknown>> {
-  try {
-    const require = createRequire(import.meta.url)
-    // exports 未列 package.json 子路径时退回主入口再上溯包根。
-    let root: string
-    try {
-      root = dirname(require.resolve('@deepseek-ai/dsh-base/package.json'))
-    } catch {
-      let dir = dirname(require.resolve('@deepseek-ai/dsh-base'))
-      for (let hops = 0; hops < 5; hops += 1) {
-        try {
-          const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as { name?: string }
-          if (pkg.name === '@deepseek-ai/dsh-base') break
-        } catch { /* 继续上溯 */ }
-        dir = dirname(dir)
-      }
-      root = dir
-    }
-    // dsh-base 的补丁文件带 !!js 表达式;当纯字符串收下,免得解析告警刷屏
-    // (我们只取 tool-subagent 行,那里没有 js 值)。
-    const jsAsString = { tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }
-    const doc = parseYaml(
-      await readFile(join(root, 'cordis.patch.yml'), 'utf8'),
-      { customTags: [jsAsString as never] },
-    ) as unknown
-    return findBaseConfig(doc) ?? FALLBACK_BASE
-  } catch {
-    return FALLBACK_BASE
-  }
-}
-
-/** 期望的调优值;全空表示撤销覆盖。 */
 export interface SubTune { provider: string; model: string; effort: string }
+type Options = Record<string, unknown>
+type SavedOptions = { before: Options; applied: Options }
+type Ledger = Record<string, SavedOptions>
 
-/** 是否声明了任何调优(路由成对性由设置页保证,这里再兜一道)。 */
-function tuneActive(tune: SubTune): boolean {
-  return (tune.provider.length > 0 && tune.model.length > 0) || tune.effort.length > 0
+export function childModelDefaults(value: Pick<ToolsSettings, 'uiOptimize' | 'subProvider' | 'subModel' | 'subEffort'>): Options {
+  if (!value.uiOptimize) return {}
+  const provider = value.subProvider.trim(), model = value.subModel.trim(), effort = value.subEffort.trim()
+  return {
+    ...(provider && model ? { provider, model } : {}),
+    ...(effort ? { reasoningEffort: effort } : {}),
+  }
 }
 
-/** 把补丁文件带到期望状态(幂等;只增删本功能的行,写后 loader 热重载)。 */
-async function applySubTune(tune: SubTune): Promise<void> {
-  const doc = await readPatch()
-  const seq = doc.contents
-  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
-  const rows = doc.toJS() as unknown
-  if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
-
-  const active = tuneActive(tune)
-  let wantedRow: Record<string, unknown> | undefined
-  if (active) {
-    const base = await baseSubagentConfig()
-    const route = tune.provider.length > 0 && tune.model.length > 0
-      ? { provider: tune.provider, model: tune.model }
-      : {}
-    const effort = tune.effort.length > 0 ? { reasoningEffort: tune.effort } : {}
-    wantedRow = { id: SUB_ID, config: { ...base, agentOptions: { ...route, ...effort } } }
-  }
-
-  const mine = rows.filter(isSubTuneRow)
-  if (!active && mine.length === 0) return
-  if (active && mine.length === 1 && JSON.stringify(mine[0]) === JSON.stringify(wantedRow)) return
-
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    if (isSubTuneRow(rows[i])) doc.deleteIn([i])
-  }
-  if (wantedRow !== undefined) seq.add(doc.createNode(wantedRow))
-  await writeFile(patchPath(), doc.toString(), 'utf8')
+/** Restore only fields still owned by our last write; retain unrelated and user-edited options. */
+export function tunePresetPlugins(plugins: unknown[], defaults: Options, ledger: Ledger, prefix: string): unknown[] {
+  return plugins.map((input, index) => {
+    if (typeof input !== 'object' || input === null) return input
+    const row = input as Record<string, unknown>
+    const key = `${prefix}/${String(row.id ?? index)}`
+    if (row.group === true && Array.isArray(row.config)) {
+      return { ...row, config: tunePresetPlugins(row.config, defaults, ledger, key) }
+    }
+    if (row.name !== '@deepseek-ai/dsh-tool-subagent' || typeof row.config !== 'object' || row.config === null) return row
+    const config = row.config as Options
+    if (config.provider !== 'spawn') return row
+    const options = { ...config.agentOptions as Options | undefined }
+    const previous = ledger[key]
+    if (previous) {
+      for (const [field, value] of Object.entries(previous.applied)) {
+        if (!isDeepStrictEqual(options[field], value)) continue
+        if (Object.hasOwn(previous.before, field)) options[field] = previous.before[field]
+        else delete options[field]
+      }
+    }
+    const before = { ...options }
+    Object.assign(options, defaults)
+    if (Object.keys(defaults).length) ledger[key] = { before, applied: { ...defaults } }
+    else delete ledger[key]
+    const next = { ...config }
+    if (Object.keys(options).length) next.agentOptions = options
+    else delete next.agentOptions
+    return { ...row, config: next }
+  })
 }
 
-/** 安装设置监听:值变化才动笔,uiOptimize 总开关关闭时撤销覆盖。 */
-export function installSubTune(scope: SettingsScope<ToolsSettings>): () => void {
-  let last: string | undefined
-  let chain: Promise<void> = Promise.resolve()
-  const sync = (): void => {
-    const value = scope.get()
-    const master = value.uiOptimize === true
-    const tune: SubTune = master
-      ? {
-          provider: value.subProvider.trim(),
-          model: value.subModel.trim(),
-          effort: value.subEffort.trim(),
+export function installSubTune(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
+  const fiber = ctx.inject(['configEditor'], child => {
+    let stopped = false
+    let last = ''
+    let chain = Promise.resolve()
+    const path = join(profileDir(), 'ypuddin-sub-tune.json')
+    const apply = async (defaults: Options): Promise<void> => {
+      await ctx.root.loader.await()
+      if (stopped) return
+      let ledger: Ledger = {}
+      try { ledger = JSON.parse(await readFile(path, 'utf8')) as Ledger }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+      for (const entry of child.configEditor.entries()) {
+        if (stopped) break
+        if (entry.options.name !== '@deepseek-ai/dsh-agent-preset') continue
+        const config = entry.options.config as Options | undefined
+        if (!Array.isArray(config?.plugins)) continue
+        const nextLedger = structuredClone(ledger)
+        const plugins = tunePresetPlugins(config.plugins, defaults, nextLedger, entry.options.id)
+        if (isDeepStrictEqual(config.plugins, plugins)) continue
+        const persist = async (value: Ledger): Promise<void> => {
+          await writeFile(`${path}.tmp`, JSON.stringify(value, null, 2), { mode: 0o600 })
+          await rename(`${path}.tmp`, path)
         }
-      : { provider: '', model: '', effort: '' }
-    const key = JSON.stringify(tune)
-    if (key === last) return
-    last = key
-    chain = chain
-      .then(() => applySubTune(tune))
-      .catch((error: unknown) => { console.warn('[ypuddin-dsh-tools] 子代理调优写入失败:', error) })
-  }
-  sync()
-  const unwatch = scope.watch(() => { sync() })
-  return unwatch
+        // Keep restoration records until the profile edit has actually succeeded.
+        await persist({ ...ledger, ...nextLedger })
+        try {
+          await child.configEditor.edit(entry, current => ({
+            ...current,
+            plugins: tunePresetPlugins(current.plugins as unknown[], defaults, structuredClone(ledger), entry.options.id),
+          }))
+        } catch (error) { await persist(ledger); throw error }
+        await persist(nextLedger)
+        ledger = nextLedger
+      }
+    }
+    child.effect(() => {
+      const sync = (): void => {
+        const defaults = childModelDefaults(scope.get())
+        const signature = JSON.stringify(defaults)
+        if (signature === last) return
+        last = signature
+        chain = chain.then(() => afterConfigChange(() => apply(defaults))).catch((error: unknown) => {
+          last = ''; console.warn('[ypuddin-dsh-tools] 子代理调优失败:', error)
+        })
+      }
+      const off = scope.watch(sync)
+      sync()
+      return async () => { stopped = true; off(); await chain }
+    })
+  })
+  return () => { void fiber.dispose() }
 }

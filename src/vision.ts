@@ -29,9 +29,11 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { GenerateOptions, Message, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-settings'
+import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { settingsNamespace } from './constants.ts'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import { readSettingsNamespace, updateSettingsNamespace } from './settings-compat.ts'
+import type { SettingsScope } from './settings-compat.ts'
 
 const PI_AI_NAMESPACE = settingsNamespace('llm-pi-ai')
 
@@ -69,8 +71,7 @@ interface PiAiSettingsLike {
 }
 
 function piAiSettings(ctx: Context): PiAiSettingsLike | undefined {
-  const value = ctx.get('settings')?.get(PI_AI_NAMESPACE)
-  return typeof value === 'object' && value !== null ? value as PiAiSettingsLike : undefined
+  return readSettingsNamespace(ctx, PI_AI_NAMESPACE) as PiAiSettingsLike | undefined
 }
 
 /**
@@ -113,11 +114,17 @@ export function listVisionCatalog(ctx: Context): VisionCatalogEntry[] {
 }
 
 /** Whether any message content block carries an image (including nested tool results). */
-export function messagesHaveImage(messages: readonly Message[]): boolean {
-  const blockHasImage = (blocks: readonly { type: string; content?: readonly { type: string }[] }[]): boolean =>
-    blocks.some(block => block.type === 'image'
-      || (block.type === 'tool-result' && block.content !== undefined && blockHasImage(block.content as never)))
-  return messages.some(message => blockHasImage(message.content as never))
+export function messagesHaveImage(messages: readonly { content: unknown }[]): boolean {
+  const blockHasImage = (value: unknown): boolean => {
+    if (!Array.isArray(value)) return false
+    return value.some((block: unknown) => {
+      if (typeof block !== 'object' || block === null) return false
+      const candidate = block as { type?: unknown; content?: unknown }
+      return candidate.type === 'image'
+        || (candidate.type === 'tool-result' && blockHasImage(candidate.content))
+    })
+  }
+  return messages.some(message => blockHasImage(message.content))
 }
 
 /**
@@ -220,15 +227,15 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
         if (changed) providerPatches[pid] = { models: nextModels }
       }
       if (Object.keys(providerPatches).length > 0) {
-        await visionCtx.settings.update(PI_AI_NAMESPACE, { providers: providerPatches })
+        await updateSettingsNamespace(visionCtx, PI_AI_NAMESPACE, { providers: providerPatches })
       }
       if (managedDirty) await scope.update({ visionManaged: managed })
     })
 
     visionCtx.effect(() => {
       const unwatchOwn = scope.watch(() => { sync() })
-      const unwatchPi = visionCtx.on('settings/updated', (ns: string) => {
-        if (ns === String(PI_AI_NAMESPACE)) sync()
+      const unwatchPi = visionCtx.on('settings/document-updated', (ns) => {
+        if (ns === PI_AI_NAMESPACE) sync()
       })
       sync()
       return () => {

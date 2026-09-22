@@ -19,10 +19,16 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { mem0Add, mem0Search } from './memory.ts'
 import type { MemorySettingsSlice } from './memory.ts'
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'ypuddin-memory': { kind: 'ypuddin-memory'; form: 'recall' }
+  }
+}
 
 /** The auto-memory slice of the toolbox settings. */
 export interface MemoryAutoSettings extends MemorySettingsSlice {
@@ -125,7 +131,7 @@ export function installMemoryAuto(ctx: Context, scope: SettingsScope<MemoryAutoS
       if (facts.length === 0 || payload.signal.aborted) return decision
       const recalled = createUserMessage({
         content: [{ type: 'text', text: renderRecall(facts) }],
-        source: { kind: 'plugin', plugin: 'ypuddin-dsh-tools', form: 'recall' },
+        source: { kind: 'ypuddin-memory', form: 'recall' },
       })
       // Fold it in right after the claimed batch: the user's own prompt leads,
       // the recalled context follows it.

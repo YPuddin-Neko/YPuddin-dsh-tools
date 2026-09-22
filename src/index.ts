@@ -22,11 +22,12 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools
  */
 
+import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
 import { SETTINGS_NAMESPACE } from './constants.ts'
+import type { ToolsSettings, ToolsConfig } from './settings.ts'
 import { Config, validateToolsSettings } from './settings.ts'
-import type { ToolsSettings } from './settings.ts'
+import { plainConfig, createSettingsScope } from './settings-compat.ts'
 import { installConfigRoute } from './config-route.ts'
 import { installRemoteAccess } from './remote-access.ts'
 import { installSandboxEscalationFix } from './sandbox-escalation.ts'
@@ -54,8 +55,8 @@ import { installMemoryAuto } from './memory-auto.ts'
 
 // Public surface: identity + settings.
 export { SETTINGS_NAMESPACE }
-export { Config, validateToolsSettings }
-export type { ToolsSettings }
+export { Config, validateToolsSettings } from './settings.ts'
+export type { ToolsSettings, ToolsConfig }
 export { PLUGIN_VERSION, CONFIG_ROUTE_PATH } from './constants.ts'
 
 // Public surface: per-feature testable helpers.
@@ -78,19 +79,22 @@ export const name = 'ypuddin-dsh-tools'
 export const inject = ['settings', 'webServer']
 
 /**
- * Register the settings section and mount every feature: the config route, the
+ * Read volatile configuration and mount every feature: the config route, the
  * remote-access proxy + shims, the sandbox-escalation fix, the vision feature,
  * and the three management routes (插件 / MCP / Skills). Each `install*` is
  * reconciled live against the settings value.
  * @param ctx - plugin context carrying settings and webServer.
  * @param config - composition-layer defaults from cordis.yml (schema-resolved).
  */
-export function apply(ctx: Context, config?: ToolsSettings): void {
-  const scope: SettingsScope<ToolsSettings> = ctx.settings.register(SETTINGS_NAMESPACE, Config, {
-    ...(config === undefined ? {} : { base: config }),
-    applies: 'live',
-    validate: validateToolsSettings,
+export function apply(ctx: Context, config: ToolsConfig): void {
+  ctx.effect(() => ctx.settings.configure({ auto: false }, ctx.fiber))
+  validateToolsSettings(plainConfig(config) as ToolsSettings)
+  ctx.on('internal/config', function (this: import('@deepseek-ai/cordis').Fiber, _raw, next) {
+    const raw = next()
+    if (this === ctx.fiber) validateToolsSettings(plainConfig(Config(raw as Partial<ToolsSettings>)) as ToolsSettings)
+    return raw
   })
+  const scope = createSettingsScope(ctx, config)
   ctx.effect(() => installConfigRoute(ctx, scope), 'ypuddin-dsh-tools: config route')
   ctx.effect(() => installRemoteAccess(ctx, scope), 'ypuddin-dsh-tools: remote access')
   ctx.effect(() => installSandboxEscalationFix(
@@ -103,8 +107,8 @@ export function apply(ctx: Context, config?: ToolsSettings): void {
   ctx.effect(() => installModelProbe(ctx, scope), 'ypuddin-dsh-tools: model-probe')
   ctx.effect(() => installActivityFeed(ctx, scope), 'ypuddin-dsh-tools: activity-feed')
   ctx.effect(() => installEffortLadderRoute(ctx, scope), 'ypuddin-dsh-tools: effort-ladder')
-  ctx.effect(() => installSubTune(scope), 'ypuddin-dsh-tools: sub-tune')
-  ctx.effect(() => installLitePreset(scope, line => { ctx.logger.info(line) }), 'ypuddin-dsh-tools: lite-preset')
+  ctx.effect(() => installSubTune(ctx, scope), 'ypuddin-dsh-tools: sub-tune')
+  ctx.effect(() => installLitePreset(ctx, scope, line => { ctx.logger.info(line) }), 'ypuddin-dsh-tools: lite-preset')
   ctx.effect(() => installTurnTimes(ctx, scope), 'ypuddin-dsh-tools: turn-times')
   ctx.effect(() => installPlugins(ctx, scope), 'ypuddin-dsh-tools: plugins')
   ctx.effect(() => installMcp(ctx, scope), 'ypuddin-dsh-tools: mcp')

@@ -769,13 +769,14 @@ body[${ATTR}] .yp-seat-check { color: #E08914; }
    面板套 frame-menu 大框、停靠标签条做成木质页签(选中页签压深+顶部橙线)、
    文件树与文本预览的行去圆角改像素高亮。类名走 [class*='_local'] 子串,
    与 dockkit 的 pane/tab/strip 同名局部类共用一套规则 ---- */
-body[${ATTR}] [class*='_rightbarCol'] [class*='_panel']:not([class*='_panelBody']) {
+body[${ATTR}] [data-sidebar-right-panel][data-sidebar-right-open] {
+  box-sizing: border-box;
   border: 12px solid transparent;
   border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
   border-radius: 0;
   box-shadow: none;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) [class*='_rightbarCol'] [class*='_panel']:not([class*='_panelBody']) {
+body[${ATTR}]:not([data-ds-dark-theme]) [data-sidebar-right-panel][data-sidebar-right-open] {
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
   background: none;
 }
@@ -955,7 +956,7 @@ body[${ATTR}] .yp-seat[data-narrow] .yp-seat-trigger-model {
    data-yp-label;拿不到活动时不打标记,官方原文原样保留)。文案靠 ::after 的
    attr() 出,官方那个文本节点用 font-size:0 收起——时钟 span 单独把字号还回来。
    flex 的 order 把图标 / 文案 / 时钟排成固定顺序,不受 DOM 里文本节点位置影响 ---- */
-body[${ATTR}] [class*='_turnStatus'][role='status'] {
+body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) {
   height: auto;
   min-height: 26px;
   padding: 1px 10px 1px 6px;
@@ -968,14 +969,14 @@ body[${ATTR}] [class*='_turnStatus'][role='status'] {
   -webkit-text-fill-color: #5B2B2A;
   animation: none;
 }
-body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'] {
+body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) {
   border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
   background: var(--dsw-alias-layer-3, #2B211C);
   color: #F3E2B6;
   -webkit-text-fill-color: #F3E2B6;
 }
-body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label] { font-size: 0; }
-body[${ATTR}] [class*='_turnStatus'][role='status']::before {
+body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label] { font-size: 0; }
+body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])::before {
   content: '';
   order: 0;
   width: 20px;
@@ -989,7 +990,7 @@ body[${ATTR}] [class*='_turnStatus'][role='status']::before {
 }
 /* 流光文字:照官方的 background-clip: text 打法,但高光带是硬边的(游戏 UI 的高光
    都是硬边像素),从右往左扫;色带是棱彩碎片那六色,亮暗两种底色共用。 */
-body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after {
+body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after {
   content: attr(data-yp-label);
   order: 1;
   font-size: var(--dsh-content-font-size, 14px);
@@ -1010,37 +1011,37 @@ body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after {
   -webkit-text-fill-color: transparent;
   animation: yp-turn-shimmer 2.2s linear infinite;
 }
-body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'][data-yp-label]::after {
+body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after {
   background-image: linear-gradient(90deg,
     #F3E2B6 0%, #F3E2B6 34%,
     #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
     #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
     #F3E2B6 66%, #F3E2B6 100%);
 }
-body[${ATTR}] [class*='_turnStatus'][role='status'] > [class*='_turnStatusClock'] {
+body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) > [class*='_turnStatusClock'] {
   order: 2;
   margin-left: 2px;
   font-size: var(--dsh-content-font-size-secondary, 13px);
   color: #8A5A3C;
   -webkit-text-fill-color: #8A5A3C;
 }
-body[${ATTR}][data-ds-dark-theme] [class*='_turnStatus'][role='status'] > [class*='_turnStatusClock'] {
+body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) > [class*='_turnStatusClock'] {
   color: #C9A66B;
   -webkit-text-fill-color: #C9A66B;
 }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='thinking']::before { animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-run']::before {
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='thinking']::before { animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-run']::before {
   background-image: url('${ASSET}/deco-gear.png');
   animation: yp-turn-icon-spin 1.6s steps(8, end) infinite;
 }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-chest.png'); }
-body[${ATTR}] [class*='_turnStatus'][data-yp-activity='waiting']::before {
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='waiting']::before {
   background-image: url('${ASSET}/deco-excl.png');
   animation: yp-turn-icon-bob 0.6s steps(2, end) infinite;
 }
@@ -1049,8 +1050,8 @@ body[${ATTR}] [class*='_turnStatus'][data-yp-activity='waiting']::before {
 @keyframes yp-turn-star-twinkle { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.15); filter: brightness(1.3); } }
 @keyframes yp-turn-shimmer { to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  body[${ATTR}] [class*='_turnStatus'][role='status']::before { animation: none; }
-  body[${ATTR}] [class*='_turnStatus'][role='status'][data-yp-label]::after { animation: none; background-position: 0 0; background-size: 100% 100%; }
+  body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])::before { animation: none; }
+  body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after { animation: none; background-position: 0 0; background-size: 100% 100%; }
 }
 
 /* ---- 点睛 ---- */

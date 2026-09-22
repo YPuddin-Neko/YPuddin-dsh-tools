@@ -193,7 +193,7 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'optArchiveDelete', label: '已归档会话可删除',
-        hint: 'DSH 自带的「已归档会话」页只能取消归档;开启后每行多一个「删除」,从硬盘删掉该会话目录并回收磁盘(两步确认,不可恢复;正在运行的会话拒绝删除)。',
+        hint: '侧栏「视图选项 → 显示已归档」中,已归档行会增加「删除」,从硬盘删掉该会话目录并回收磁盘(两步确认,不可恢复;正在运行的会话拒绝删除)。',
         onError: setErr,
       }),
       h(SwitchRow, {
@@ -240,7 +240,7 @@ export function UiOptimizePage(props: Props) {
       h(SelectRow, {
         store: props.store,
         label: '子代理模型',
-        hint: '委派出去的子代理固定用这个模型;不选=继承父会话。写补丁层,热重载,新委派生效。',
+        hint: '委派出去的子代理固定用这个模型;不选=继承父会话。更新 Agent 预设,新建会话后生效。',
         value: subRouteValue,
         options: subRouteOptions,
         patchOf: (value: string) => {

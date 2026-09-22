@@ -11,7 +11,7 @@
 import type { RemoteAccessStore } from './store.ts'
 import { ActivityFeed, type ActivitySources, type ActivityState } from './activity.ts'
 
-const SELECTOR = "[class*='_turnStatus'][role='status']"
+const SELECTOR = "[class*='_turnStatus'][role='status'], button[data-turn-process]"
 const ACTIVITY_ATTR = 'data-yp-activity'
 const LABEL_ATTR = 'data-yp-label'
 
@@ -35,9 +35,11 @@ function keyOf(state: ActivityState): string | undefined {
 
 function paint(el: Element, state: ActivityState): void {
   const key = keyOf(state)
-  if (key === undefined) {
-    el.removeAttribute(ACTIVITY_ATTR)
-    el.removeAttribute(LABEL_ATTR)
+  if (key === undefined) { clear(el); return }
+  // New disclosures own duration text and collapse state; retain both.
+  if (el.hasAttribute('data-turn-process')) {
+    el.setAttribute('data-yp-turn-status', '')
+    el.setAttribute(ACTIVITY_ATTR, key)
     return
   }
   if (el.getAttribute(ACTIVITY_ATTR) !== key) el.setAttribute(ACTIVITY_ATTR, key)
@@ -48,6 +50,7 @@ function paint(el: Element, state: ActivityState): void {
 function clear(el: Element): void {
   el.removeAttribute(ACTIVITY_ATTR)
   el.removeAttribute(LABEL_ATTR)
+  el.removeAttribute('data-yp-turn-status')
 }
 
 /**
@@ -65,7 +68,12 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
   const elements = (): Element[] => Array.from(document.querySelectorAll(SELECTOR))
   const repaint = (): void => {
     const state = feed.getSnapshot()
-    for (const el of elements()) paint(el, state)
+    const rows = elements()
+    const latest = rows.at(-1)
+    for (const el of rows) {
+      if (el === latest && (state.running || state.waiting)) paint(el, state)
+      else clear(el)
+    }
   }
   // 只有条子在场时才订阅推导(轮次结束条子卸载,推导也跟着停)。
   const syncFeed = (): void => {

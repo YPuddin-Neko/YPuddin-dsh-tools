@@ -91,11 +91,16 @@ export function installArchiveDelete(
   }
 
   /** Native rows of the archived page: `li` with an identity block holding a title span, inside the settings dialog. */
-  const nativeRows = (): HTMLElement[] =>
-    document.querySelector("[role='dialog']") === null
-      ? []
-      : Array.from(document.querySelectorAll<HTMLElement>("[role='dialog'] li[class*='_row']"))
+  const nativeRows = (): HTMLElement[] => {
+    // 0.1.7 renders archived sessions in the workspace tree with an explicit id.
+    const treeRows = Array.from(document.querySelectorAll<HTMLElement>('[data-row-key^="session:"]'))
+    if (treeRows.length) {
+      const archived = new Set(workspaces()?.list?.getSnapshot().archivedSessionIds ?? [])
+      return treeRows.filter(row => row.dataset.ypArch !== undefined || archived.has(row.dataset.rowKey?.slice(8) ?? ''))
+    }
+    return Array.from(document.querySelectorAll<HTMLElement>("[role='dialog'] li[class*='_row']"))
       .filter(row => row.querySelector("[class*='_identity'] > [class*='_title']") !== null && row.querySelector('button') !== null)
+  }
 
   const refreshSizes = (): void => {
     if (sizesInFlight !== undefined || (sizes !== undefined && Date.now() - sizes.at < SIZE_TTL_MS)) return
@@ -114,7 +119,11 @@ export function installArchiveDelete(
       const id = row.dataset.ypArch
       if (id === undefined) continue
       const meta = row.querySelector<HTMLElement>("[class*='_meta']")
-      if (meta === null) continue
+      if (meta === null) {
+        const button = row.querySelector<HTMLButtonElement>('.yp-arch-del')
+        if (button) button.title = `从硬盘删除该会话目录并回收 ${fmtBytes(sizes.bytes.get(id) ?? null)}(不可恢复)`
+        continue
+      }
       let tag = meta.querySelector<HTMLElement>('.yp-arch-size')
       if (tag === null) {
         tag = document.createElement('span')
@@ -178,10 +187,17 @@ export function installArchiveDelete(
     if (byId === undefined || archived === undefined) return
     ensureStyle()
     // Candidates in the native page's order (newest archive first), summaries only.
+    const archivedSet = new Set(archived)
     const candidates = [...archived].reverse().filter(id => byId[id] !== undefined)
     const consumed = new Set<string>()
     for (const row of rows) {
       const stamped = row.dataset.ypArch
+      if (stamped !== undefined && !archivedSet.has(stamped)) {
+        row.querySelector('.yp-arch-del')?.remove()
+        row.querySelector('.yp-arch-size')?.remove()
+        delete row.dataset.ypArch
+        continue
+      }
       if (stamped !== undefined) {
         // Keep stamped rows out of the candidate pool so newcomers pair correctly.
         if (row.querySelector('.yp-arch-del') !== null) { consumed.add(stamped); continue }
@@ -191,7 +207,10 @@ export function installArchiveDelete(
     for (const row of rows) {
       if (row.dataset.ypArch !== undefined) continue
       const title = row.querySelector("[class*='_identity'] > [class*='_title']")?.textContent ?? ''
-      const id = candidates.find(candidate => !consumed.has(candidate) && byId[candidate]?.displayTitle === title)
+      const explicit = row.dataset.rowKey?.startsWith('session:') ? row.dataset.rowKey.slice(8) : undefined
+      const id = explicit !== undefined
+        ? (archivedSet.has(explicit) ? explicit : undefined)
+        : candidates.find(candidate => !consumed.has(candidate) && byId[candidate]?.displayTitle === title)
       if (id === undefined) continue
       consumed.add(id)
       graftRow(row, id)

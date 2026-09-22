@@ -17,7 +17,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { isSeq } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsScope } from '@deepseek-ai/dsh-settings'
+import type { SettingsScope } from './settings-compat.ts'
 import type {} from '@deepseek-ai/dsh-web'
 import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
 import type { HeadlessBrowser } from './browser-host.ts'
@@ -121,11 +121,11 @@ export class BingSearchProvider implements WebSearchProvider {
   }
 
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    if (signal?.aborted === true) throw new Error('必应搜索已取消')
+    if (signal?.aborted) throw new Error('必应搜索已取消')
     const gap = MIN_INTERVAL_MS - (Date.now() - this.lastSearchAt)
     if (gap > 0) await new Promise(r => setTimeout(r, gap))
     this.lastSearchAt = Date.now()
-    if (signal?.aborted === true) throw new Error('必应搜索已取消')
+    if (signal?.aborted) throw new Error('必应搜索已取消')
 
     const maxResults = request.maxResults ?? 10
     const tab = await this.browser.newTab('about:blank')
@@ -136,7 +136,7 @@ export class BingSearchProvider implements WebSearchProvider {
       let parsed: { results?: number; captcha?: boolean; consent?: boolean } = {}
       const deadline = Date.now() + WAIT_MAX_MS
       while (Date.now() < deadline) {
-        if (signal?.aborted === true) throw new Error('必应搜索已取消')
+        if (signal?.aborted) throw new Error('必应搜索已取消')
         const raw = await this.browser.evaluate(tab.id, STATE_JS).catch(() => undefined)
         if (typeof raw === 'string') {
           try { parsed = JSON.parse(raw) as typeof parsed } catch { /* 解析失败按未就绪继续等 */ }

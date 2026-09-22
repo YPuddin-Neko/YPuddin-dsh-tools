@@ -7,6 +7,7 @@
  */
 
 import z from '@deepseek-ai/schemastery'
+import type { Volatile } from '@deepseek-ai/cordis'
 import { validateRemoteAccessSettings } from './remote-access.ts'
 import type { RemoteAccessSettings } from './remote-access.ts'
 import { validateVisionSettings } from './vision.ts'
@@ -46,7 +47,7 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   /** 子代理模型路由 model id(与 subProvider 成对)。 */
   subModel: string
   /** 子代理思考档位(off/low/medium/high/xhigh/max;空=不干预)。档位需子代理生效路由支持,否则该次委派被原生校验拒绝。 */
-  subEffort: string
+  subEffort: '' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   /** 插件管理: enable/disable profile plugins + install/remove packages via the plugins route; off by default. */
   pluginsEnabled: boolean
   /** MCP 管理: add/remove MCP servers by editing the hot-reloaded patch layer; off by default. */
@@ -117,65 +118,68 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   memoryEmbApiKey: string
 }
 
+/** 0.1.7's live Config shape: every toolbox field is a Volatile reference. */
+export type ToolsConfig = { [K in keyof ToolsSettings]: Volatile<ToolsSettings[K]> }
+
 /** Schema and composition-layer defaults for the toolbox settings section. */
-export const Config: z<ToolsSettings> = z.object({
-  enabled: z.boolean().default(false),
-  port: z.natural().min(1).max(65535).default(3081),
-  allowedClientIps: z.array(z.string()).default([]),
-  sandboxEscalationFix: z.boolean().default(true),
-  visionEnabled: z.boolean().default(false),
-  visionGlobalModel: z.string().default(''),
-  visionModels: z.array(z.string()).default([]),
-  visionManaged: z.dict(z.union([z.array(z.string()), z.const(null)])).default({}),
-  uiOptimize: z.boolean().default(false),
-  optRailAnim: z.boolean().default(true),
-  optStickBottom: z.boolean().default(true),
-  optPasteFile: z.boolean().default(true),
-  optArchiveDelete: z.boolean().default(true),
-  pasteFileChars: z.number().step(1).min(500).default(4000),
-  litePresetEnabled: z.boolean().default(true),
-  optNoAutoOpen: z.boolean().default(false),
-  optThinkEffort: z.boolean().default(true),
-  imageMaxMb: z.natural().min(0).max(200).default(0),
-  llmIdleTimeoutSec: z.natural().min(0).max(86400).default(0),
-  modelProbe: z.boolean().default(true),
-  subProvider: z.string().default(''),
-  subModel: z.string().default(''),
-  subEffort: z.union([z.const(''), z.const('off'), z.const('minimal'), z.const('low'), z.const('medium'), z.const('high'), z.const('xhigh'), z.const('max')]).default(''),
-  pluginsEnabled: z.boolean().default(false),
-  mcpEnabled: z.boolean().default(false),
-  skillsEnabled: z.boolean().default(false),
-  gitEnabled: z.boolean().default(false),
-  workbenchEnabled: z.boolean().default(false),
-  activityEnabled: z.boolean().default(true),
-  workbenchWebMode: z.union([z.const('proxy'), z.const('direct'), z.const('unlock')]).default('proxy'),
-  workbenchTermFontSize: z.number().min(9).max(22).default(12.5),
-  browserExecutable: z.string().default(''),
-  agentBrowserEnabled: z.boolean().default(true),
-  agentBrowserPip: z.boolean().default(true),
-  bingSearchEnabled: z.boolean().default(false),
-  petEnabled: z.boolean().default(false),
-  petSize: z.natural().min(120).max(600).default(320),
-  petOpacity: z.natural().min(20).max(100).default(100),
-  petShowBadge: z.boolean().default(true),
-  petGaze: z.boolean().default(true),
-  petBlink: z.boolean().default(true),
-  petWag: z.boolean().default(true),
-  themeEnabled: z.boolean().default(false),
-  themeActive: z.string().default('stardew'),
-  themePixelFont: z.boolean().default(true),
-  themeCursor: z.boolean().default(true),
-  memoryEnabled: z.boolean().default(false),
-  mem0Url: z.string().default(''),
-  mem0ApiKey: z.string().default(''),
-  memoryUserId: z.string().default('me'),
-  memoryAgentId: z.string().default('dsh'),
-  memoryToolEnabled: z.boolean().default(true),
-  memoryAutoRecall: z.boolean().default(true),
-  memoryAutoCapture: z.boolean().default(true),
-  memoryRecallLimit: z.natural().min(1).max(20).default(6),
-  memoryLlmApiKey: z.string().default(''),
-  memoryEmbApiKey: z.string().default(''),
+export const Config = z.object({
+  enabled: z.boolean().default(false).volatile(),
+  port: z.natural().min(1).max(65535).default(3081).volatile(),
+  allowedClientIps: z.array(z.string()).default([]).volatile(),
+  sandboxEscalationFix: z.boolean().default(true).volatile(),
+  visionEnabled: z.boolean().default(false).volatile(),
+  visionGlobalModel: z.string().default('').volatile(),
+  visionModels: z.array(z.string()).default([]).volatile(),
+  visionManaged: z.dict(z.union([z.array(z.string()), z.const(null)])).default({}).volatile(),
+  uiOptimize: z.boolean().default(false).volatile(),
+  optRailAnim: z.boolean().default(true).volatile(),
+  optStickBottom: z.boolean().default(true).volatile(),
+  optPasteFile: z.boolean().default(true).volatile(),
+  optArchiveDelete: z.boolean().default(true).volatile(),
+  pasteFileChars: z.number().step(1).min(500).default(4000).volatile(),
+  litePresetEnabled: z.boolean().default(true).volatile(),
+  optNoAutoOpen: z.boolean().default(false).volatile(),
+  optThinkEffort: z.boolean().default(true).volatile(),
+  imageMaxMb: z.natural().min(0).max(200).default(0).volatile(),
+  llmIdleTimeoutSec: z.natural().min(0).max(86400).default(0).volatile(),
+  modelProbe: z.boolean().default(true).volatile(),
+  subProvider: z.string().default('').volatile(),
+  subModel: z.string().default('').volatile(),
+  subEffort: z.union([z.const(''), z.const('off'), z.const('minimal'), z.const('low'), z.const('medium'), z.const('high'), z.const('xhigh'), z.const('max')]).default('').volatile(),
+  pluginsEnabled: z.boolean().default(false).volatile(),
+  mcpEnabled: z.boolean().default(false).volatile(),
+  skillsEnabled: z.boolean().default(false).volatile(),
+  gitEnabled: z.boolean().default(false).volatile(),
+  workbenchEnabled: z.boolean().default(false).volatile(),
+  activityEnabled: z.boolean().default(true).volatile(),
+  workbenchWebMode: z.union([z.const('proxy'), z.const('direct'), z.const('unlock')]).default('proxy').volatile(),
+  workbenchTermFontSize: z.number().min(9).max(22).default(12.5).volatile(),
+  browserExecutable: z.string().default('').volatile(),
+  agentBrowserEnabled: z.boolean().default(true).volatile(),
+  agentBrowserPip: z.boolean().default(true).volatile(),
+  bingSearchEnabled: z.boolean().default(false).volatile(),
+  petEnabled: z.boolean().default(false).volatile(),
+  petSize: z.natural().min(120).max(600).default(320).volatile(),
+  petOpacity: z.natural().min(20).max(100).default(100).volatile(),
+  petShowBadge: z.boolean().default(true).volatile(),
+  petGaze: z.boolean().default(true).volatile(),
+  petBlink: z.boolean().default(true).volatile(),
+  petWag: z.boolean().default(true).volatile(),
+  themeEnabled: z.boolean().default(false).volatile(),
+  themeActive: z.string().default('stardew').volatile(),
+  themePixelFont: z.boolean().default(true).volatile(),
+  themeCursor: z.boolean().default(true).volatile(),
+  memoryEnabled: z.boolean().default(false).volatile(),
+  mem0Url: z.string().default('').volatile(),
+  mem0ApiKey: z.string().role('secret').default('').volatile(),
+  memoryUserId: z.string().default('me').volatile(),
+  memoryAgentId: z.string().default('dsh').volatile(),
+  memoryToolEnabled: z.boolean().default(true).volatile(),
+  memoryAutoRecall: z.boolean().default(true).volatile(),
+  memoryAutoCapture: z.boolean().default(true).volatile(),
+  memoryRecallLimit: z.natural().min(1).max(20).default(6).volatile(),
+  memoryLlmApiKey: z.string().role('secret').default('').volatile(),
+  memoryEmbApiKey: z.string().role('secret').default('').volatile(),
 })
 
 /** Whole-section validation: the remote-access fields plus the vision and memory fields. */

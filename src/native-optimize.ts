@@ -17,14 +17,13 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/native-optimize
  */
 
-import { writeFile } from 'node:fs/promises'
 import { isSeq, isMap, isScalar } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import { mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
 import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
 import { settingsNamespace } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
-import { patchPath, readPatch } from './manage-shared.ts'
+import { readPatch, withPatchLock, writePatch } from './manage-shared.ts'
 import { applyFetchTimeout, MAX_TIMER_DELAY_MS } from './fetch-timeout.ts'
 
 /** Base row id of the auto directory-picker chooser (dsh-web-app bundle). */
@@ -61,6 +60,7 @@ function isAutoOpenRow(row: unknown): boolean {
  * @param on - true → never auto-open; false → stock behavior restored.
  */
 async function applyAutoOpenSwap(on: boolean): Promise<void> {
+  return withPatchLock(async () => {
   const doc = await readPatch()
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
@@ -93,7 +93,8 @@ async function applyAutoOpenSwap(on: boolean): Promise<void> {
       if (isAutoOpenRow(rows[i])) { doc.deleteIn([i]); changed = true }
     }
   }
-  if (changed) await writeFile(patchPath(), doc.toString(), 'utf8')
+  if (changed) await writePatch(doc.toString())
+  })
 }
 
 /** A plain `{id, disabled}` toggle row for `id` (same shape 插件管理 writes). */
@@ -117,6 +118,7 @@ function isOwnInsert(row: unknown, id: string): boolean {
  * @param on - true → browse pair composed; false → stock auto/native restored.
  */
 async function applyPickerSwap(on: boolean): Promise<void> {
+  return withPatchLock(async () => {
   const doc = await readPatch()
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
@@ -148,7 +150,8 @@ async function applyPickerSwap(on: boolean): Promise<void> {
     })
     for (const i of doomed.reverse()) { doc.deleteIn([i]); changed = true }
   }
-  if (changed) await writeFile(patchPath(), doc.toString(), 'utf8')
+  if (changed) await writePatch(doc.toString())
+  })
 }
 
 /** Whether a row is our image-limit override for `attachment-local`. */
@@ -168,6 +171,7 @@ function isImageLimitRow(row: unknown): boolean {
  * @param mb - single-image cap in MB, or 0 to restore the default.
  */
 async function applyImageLimit(mb: number): Promise<void> {
+  return withPatchLock(async () => {
   const doc = await readPatch()
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
@@ -205,7 +209,8 @@ async function applyImageLimit(mb: number): Promise<void> {
     }))
     changed = true
   }
-  if (changed) await writeFile(patchPath(), doc.toString(), 'utf8')
+  if (changed) await writePatch(doc.toString())
+  })
 }
 
 /**

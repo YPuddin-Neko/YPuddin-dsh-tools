@@ -8,13 +8,35 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/manage-shared
  */
 
-import { readFile } from 'node:fs/promises'
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { parseDocument } from 'yaml'
 import { sampleOwnHostnames } from './hostnames.ts'
 import { classifyConfigRequest } from './config-route.ts'
+
+let patchQueue: Promise<void> = Promise.resolve()
+
+/** Serialize profile patch mutations so concurrent feature startup cannot lose rows. */
+export function withPatchLock<T>(operation: () => Promise<T>): Promise<T> {
+  const run = patchQueue.then(operation)
+  patchQueue = run.then(() => undefined, () => undefined)
+  return run
+}
+
+/** Replace the watched patch atomically; HMR never sees a truncated document. */
+export async function writePatch(text: string): Promise<void> {
+  const target = patchPath()
+  const temp = `${target}.tmp-${process.pid}-${Date.now()}`
+  await writeFile(temp, text, 'utf8')
+  try {
+    await rename(temp, target)
+  } catch (error) {
+    await unlink(temp).catch(() => undefined)
+    throw error
+  }
+}
 
 /** The web profile directory (where the patch file and plugin deps live). */
 export function profileDir(): string {

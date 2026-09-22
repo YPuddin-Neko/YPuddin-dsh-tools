@@ -12,7 +12,6 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/mcp
  */
 
-import { writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isSeq } from 'yaml'
 import type { parseDocument } from 'yaml'
@@ -21,7 +20,7 @@ import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
-import { patchPath, readPatch, readBody, denied, respondJson, MAX_MANAGE_BODY_BYTES } from './manage-shared.ts'
+import { readPatch, readBody, denied, respondJson, MAX_MANAGE_BODY_BYTES, withPatchLock, writePatch } from './manage-shared.ts'
 
 /** Web route the browser half manages MCP servers through. */
 export const MCP_ROUTE_PATH = '/ypuddin/mcp'
@@ -103,6 +102,7 @@ function validServerName(name: string): boolean {
  * @param server - the server config from the UI.
  */
 async function addMcp(server: McpServer): Promise<void> {
+  return withPatchLock(async () => {
   if (!validServerName(server.serverName)) throw new Error('serverName 只能是字母/数字/下划线/连字符,长度 1–32')
   const config: Record<string, unknown> = { serverName: server.serverName, transport: server.transport }
   if (server.transport === 'stdio') {
@@ -123,7 +123,8 @@ async function addMcp(server: McpServer): Promise<void> {
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
   seq.add(doc.createNode({ insert: [{ id: OWN_PREFIX + server.serverName, name: MCP_CLIENT, config }] }))
-  await writeFile(patchPath(), doc.toString(), 'utf8')
+  await writePatch(doc.toString())
+  })
 }
 
 /**
@@ -132,11 +133,13 @@ async function addMcp(server: McpServer): Promise<void> {
  * @param serverName - the server to remove.
  */
 async function removeMcp(serverName: string): Promise<void> {
+  return withPatchLock(async () => {
   const doc = await readPatch()
   const idx = mcpIndex(doc, serverName)
   if (idx < 0) return
   doc.deleteIn([idx])
-  await writeFile(patchPath(), doc.toString(), 'utf8')
+  await writePatch(doc.toString())
+  })
 }
 
 /**

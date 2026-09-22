@@ -20,7 +20,6 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/plugins
  */
 
-import { writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isSeq } from 'yaml'
@@ -29,7 +28,7 @@ import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
-import { patchPath, profileDir, readPatch, readBody, denied, respondJson, MAX_MANAGE_BODY_BYTES } from './manage-shared.ts'
+import { profileDir, readPatch, readBody, denied, respondJson, MAX_MANAGE_BODY_BYTES, withPatchLock, writePatch } from './manage-shared.ts'
 
 /** Web route the browser half manages plugins through. */
 export const PLUGINS_ROUTE_PATH = '/ypuddin/plugins'
@@ -104,6 +103,7 @@ function isToggleRow(row: unknown, id: string): boolean {
  * @param disabled - true to disable, false to enable.
  */
 async function setPluginDisabled(id: string, disabled: boolean): Promise<void> {
+  return withPatchLock(async () => {
   if (!validLocalId(id)) throw new Error('插件 id 非法(只能是字母/数字/. _ - ,不含冒号)')
   const doc = await readPatch()
   const seq = doc.contents
@@ -115,7 +115,8 @@ async function setPluginDisabled(id: string, disabled: boolean): Promise<void> {
     }
   }
   seq.add(doc.createNode({ id, disabled }))
-  await writeFile(patchPath(), doc.toString(), 'utf8')
+  await writePatch(doc.toString())
+  })
 }
 
 /**

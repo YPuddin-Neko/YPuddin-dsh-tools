@@ -14,14 +14,14 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/web-search-bing
  */
 
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { isSeq } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
 import type {} from '@deepseek-ai/dsh-web'
 import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
 import type { HeadlessBrowser } from './browser-host.ts'
-import { patchPath, readPatch } from './manage-shared.ts'
+import { readPatch, withPatchLock, writePatch } from './manage-shared.ts'
 import type { ToolsSettings } from './settings.ts'
 
 /** Provider 注册 id;`web.searchProvider` 指到它即选中必应。 */
@@ -46,6 +46,7 @@ function isBingRow(row: unknown): boolean {
 
 /** 把补丁文件带到期望状态(幂等;只增删本功能的行,写后 loader 热重载)。 */
 async function applySearchProviderPatch(bing: boolean): Promise<void> {
+  return withPatchLock(async () => {
   const doc = await readPatch()
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
@@ -61,7 +62,8 @@ async function applySearchProviderPatch(bing: boolean): Promise<void> {
     if (isBingRow(rows[i])) doc.deleteIn([i])
   }
   if (wantedRow !== undefined) seq.add(doc.createNode(wantedRow))
-  await writeFile(patchPath(), doc.toString(), 'utf8')
+  await writePatch(doc.toString())
+  })
 }
 
 /** 结果提取:在 bing.com 结果页里跑,返回 [{url,title,snippet}]。 */

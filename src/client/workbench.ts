@@ -2260,14 +2260,19 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
   const onToggle = (): void => { if (mounted) setOpen(!open) }
   window.addEventListener(WB_TOGGLE_EVENT, onToggle)
-  // The diff pill opens the panel STRAIGHT onto the git page (setOpen(true)
-  // lands on 文件 first, so the page call must follow it).
+  // The diff pill / activity panel open the panel STRAIGHT onto a page
+  // (setOpen(true) lands on 文件 first, so the page call must follow it).
+  // detail: 'git'(旧形)或 {page, rel?}——files+rel 时直接把那个文件开成页签。
   const onOpenPage = (e: Event): void => {
     if (!mounted) return
-    if ((e as CustomEvent<string>).detail === 'git') {
+    const detail = (e as CustomEvent<{ page?: unknown; rel?: unknown } | string>).detail
+    const page = typeof detail === 'string' ? detail : typeof detail?.page === 'string' ? detail.page : undefined
+    const rel = typeof detail === 'string' ? undefined : typeof detail?.rel === 'string' ? detail.rel : undefined
+    if (page === 'files' || page === 'git' || page === 'term' || page === 'dlv' || page === 'web') {
       if (!open) setOpen(true)
-      showPage('git')
-      gitPanel?.refresh()
+      showPage(page)
+      if (page === 'git') gitPanel?.refresh()
+      if (page === 'files' && rel !== undefined && rel.length > 0) void openFile(rel)
     }
   }
   window.addEventListener(WB_OPEN_PAGE_EVENT, onOpenPage)

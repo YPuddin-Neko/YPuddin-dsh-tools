@@ -91,7 +91,9 @@ select.yp-input{cursor:pointer}
 .yp-act-none{padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-tertiary)}
 .yp-act-jobrow,.yp-act-filerow{display:flex;align-items:center;gap:8px;width:100%;padding:5px 4px;border:none;border-radius:6px;background:transparent;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer}
 .yp-act-jobrow{cursor:default}
-.yp-act-filerow:hover{background:var(--dsw-alias-interactive-bg-hover)}
+button.yp-act-jobrow{cursor:pointer}
+.yp-act-filerow:hover,button.yp-act-jobrow:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.yp-act-jump{flex:none;margin-left:2px;color:var(--dsw-alias-label-tertiary)}
 .yp-act-joblabel,.yp-act-filename{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .yp-act-filedir{flex:0 1 auto;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:11px}
 .yp-act-filetime{flex:none;color:var(--dsw-alias-label-tertiary);font-size:11px}

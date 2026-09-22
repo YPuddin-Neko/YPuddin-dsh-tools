@@ -424,7 +424,9 @@ body[${ATTR}] .yp-act-none { color: #a98f6d; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-none { color: #9a8a6d; }
 body[${ATTR}] .yp-act-jobrow, body[${ATTR}] .yp-act-filerow { color: #5a3a24; border-radius: 0; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-jobrow, body[${ATTR}][data-ds-dark-theme] .yp-act-filerow { color: #e8d9b8; }
-body[${ATTR}] .yp-act-filerow:hover { background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-act-filerow:hover, body[${ATTR}] button.yp-act-jobrow:hover { background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-act-jump { color: #a0774a; }
+body[${ATTR}][data-ds-dark-theme] .yp-act-jump { color: #9a8a6d; }
 body[${ATTR}] .yp-act-filedir, body[${ATTR}] .yp-act-filetime { color: #a98f6d; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-filedir, body[${ATTR}][data-ds-dark-theme] .yp-act-filetime { color: #9a8a6d; }
 body[${ATTR}] .yp-act-close { color: #7A4632; border-radius: 0; }

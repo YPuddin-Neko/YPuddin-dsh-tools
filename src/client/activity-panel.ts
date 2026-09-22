@@ -18,6 +18,7 @@ import { useStore } from './store.ts'
 import type { Props } from './store.ts'
 import type { ActivityFeed, ActivityState } from './activity.ts'
 import type { Obs } from './activity.ts'
+import { WB_OPEN_PAGE_EVENT } from './workbench.ts'
 
 /** 面板要吃的注入:插件设置 store + 会话活动源(和宠物同一份推导)。 */
 export interface ActivityCornerProps extends Props { feed?: ActivityFeed }
@@ -66,8 +67,9 @@ function statusPill(status: string): ReactNode {
   return h('span', { className: `yp-act-pill yp-act-pill-${status}` }, STATUS_LABEL[status] ?? status)
 }
 
-/** 文件行:名字 + 目录 + 时间;点击复制绝对路径并在行内短暂反馈。 */
-function FileLine(props: { row: FileRow }): ReactNode {
+/** 文件行:名字 + 目录 + 时间。工作区内的文件点击拉到工作台打开;
+ * 区外的(粘贴附件等)点击复制绝对路径并在行内短暂反馈。 */
+function FileLine(props: { row: FileRow; onOpenFile?: (rel: string) => void }): ReactNode {
   const { row } = props
   const [copied, setCopied] = useState(false)
   const shown = row.rel ?? row.path
@@ -76,11 +78,13 @@ function FileLine(props: { row: FileRow }): ReactNode {
   const dir = row.rel !== null
     ? (cut >= 0 ? shown.slice(0, cut) : '')
     : row.path.slice(0, Math.max(0, row.path.length - name.length - 1))
+  const openable = row.rel !== null && props.onOpenFile !== undefined
   return h('button', {
     type: 'button',
     className: 'yp-act-filerow',
-    title: `${row.path}\n点击复制绝对路径`,
+    title: openable ? `${row.path}\n点击在工作台打开` : `${row.path}\n不在工作区内,点击复制绝对路径`,
     onClick: () => {
+      if (openable) { props.onOpenFile?.(row.rel as string); return }
       void navigator.clipboard?.writeText(row.path).then(() => {
         setCopied(true)
         window.setTimeout(() => { setCopied(false) }, 1200)
@@ -90,11 +94,28 @@ function FileLine(props: { row: FileRow }): ReactNode {
     h('span', { className: 'yp-act-filename' }, name),
     h('span', { className: 'yp-act-filedir' }, copied ? '已复制' : dir),
     h('span', { className: 'yp-act-filetime' }, timeLabel(row.lastTime)),
+    openable ? jumpHint() : null,
   )
 }
 
-function JobLine(props: { row: JobRow }): ReactNode {
+/** 行内的「↗」:可跳转行(文件/终端)的右下角提示。 */
+function jumpHint(): ReactNode {
+  return h('svg', { className: 'yp-act-jump', width: 10, height: 10, viewBox: '0 0 12 12', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    h('path', { d: 'M3 9 L9 3 M4.5 3 H9 V7.5' }),
+  )
+}
+
+function JobLine(props: { row: JobRow; onOpenTerm?: () => void }): ReactNode {
   const { row } = props
+  if (props.onOpenTerm !== undefined) {
+    const jump = (): void => { props.onOpenTerm?.() }
+    return h('button', { type: 'button', className: 'yp-act-jobrow', title: `${row.detail ?? row.label}\n点击拉起到工作台终端`, onClick: jump },
+      h('span', { className: 'yp-act-joblabel' }, row.label),
+      statusPill(row.status),
+      h('span', { className: 'yp-act-filetime' }, timeLabel(row.finishedAt ?? row.startedAt)),
+      jumpHint(),
+    )
+  }
   return h('div', { className: 'yp-act-jobrow', title: row.detail ?? row.label },
     h('span', { className: 'yp-act-joblabel' }, row.label),
     statusPill(row.status),
@@ -266,6 +287,15 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   }
   const isCollapsed = (id: string): boolean => collapsed[id] === true
 
+  // 行点击 → 拉起侧边工作台并直达目标(文件页签 / 终端页)。跳转即"已读",
+  // 抽屉按手动关闭处理(这波活动的自动弹出不再骚扰)。
+  const jumpTo = (page: 'files' | 'term', rel?: string): void => {
+    window.dispatchEvent(new CustomEvent(WB_OPEN_PAGE_EVENT, { detail: rel === undefined ? { page } : { page, rel } }))
+    close(true)
+  }
+  const openFile = (rel: string): void => { jumpTo('files', rel) }
+  const openTerm = (): void => { jumpTo('term') }
+
   if (!enabled) return null
   const open = view === 'open'
   const dataOpen = (open && dataReady) ? 'true' : 'false'
@@ -296,9 +326,9 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
         ? h('div', { className: 'yp-act-none' }, sessionId.length === 0 ? '开始对话后,这里的智能体、产物、进程、来源会实时出现。' : '加载中…')
         : h('div', { className: 'yp-act-body' },
             h(Section, { id: 'agents', title: '智能体', count: feed.agents.length, collapsed: isCollapsed('agents'), onToggle: () => { toggleSection('agents') } }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
-            h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.id, row }))),
-            h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row }))),
-            h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row }))),
+            h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.id, row, onOpenTerm: openTerm }))),
+            h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row, onOpenFile: openFile }))),
+            h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row, onOpenFile: openFile }))),
           ),
     ),
   )

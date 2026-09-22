@@ -19,7 +19,8 @@
  */
 
 import { spawn } from 'node:child_process'
-import { isAbsolute, basename } from 'node:path'
+import { isAbsolute, basename, join } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from '@deepseek-ai/dsh-settings'
@@ -372,6 +373,74 @@ async function gitFileDiff(cwd: string, path: string, staged: boolean, untracked
   return { ok: true, diff: res.stdout.slice(0, 1024 * 1024) }
 }
 
+/** Working-tree line-change totals for the composer pill. */
+export interface GitNumstat {
+  repo: boolean
+  /** files touched (staged ∪ unstaged ∪ untracked, renames count once). */
+  files?: number
+  additions?: number
+  deletions?: number
+}
+
+/** Untracked files beyond this count still count as files but skip line reading. */
+const MAX_NUMSTAT_READS = 300
+/** Untracked files bigger than this count as changed but get no line read. */
+const MAX_NUMSTAT_FILE_BYTES = 1024 * 1024
+
+/**
+ * Sum `+`/`-`/files across the whole working tree: tracked stats from
+ * `git diff --numstat` (worktree vs index) plus `--cached` (index vs HEAD —
+ * works on an unborn HEAD too), untracked files counted from disk (NUL in the
+ * first 8KB marks binary → no lines; newlines counted, a missing trailing
+ * newline adds the last partial line). A partially-staged file appears in both
+ * diffs, so the file count dedupes by path while the line totals deliberately
+ * include both halves.
+ */
+async function gitNumstat(cwd: string): Promise<GitNumstat> {
+  const probe = await runGit(cwd, ['rev-parse', '--is-inside-work-tree'])
+  if (!probe.ok || probe.stdout.trim() !== 'true') return { repo: false }
+  const [unstaged, staged, others] = await Promise.all([
+    runGit(cwd, ['diff', '--numstat', '--']),
+    runGit(cwd, ['diff', '--cached', '--numstat', '--']),
+    runGit(cwd, ['ls-files', '--others', '--exclude-standard']),
+  ])
+  const files = new Set<string>()
+  let additions = 0
+  let deletions = 0
+  const eat = (text: string): void => {
+    for (const line of text.split('\n')) {
+      if (line.length === 0) continue
+      // numstat rows: "A\tD\tpath" — binary rows carry '-' for both numbers.
+      const parts = line.split('\t')
+      if (parts.length < 3) continue
+      const [a, d] = parts
+      if (a !== '-') additions += Number.parseInt(a, 10) || 0
+      if (d !== '-') deletions += Number.parseInt(d, 10) || 0
+      files.add(parts.slice(2).join('\t'))
+    }
+  }
+  eat(unstaged.stdout)
+  eat(staged.stdout)
+  const untracked = others.stdout.split('\n').filter((p) => p.length > 0)
+  let reads = 0
+  for (const rel of untracked) {
+    files.add(rel)
+    reads += 1
+    if (reads > MAX_NUMSTAT_READS) continue
+    try {
+      const meta = await stat(join(cwd, rel))
+      if (!meta.isFile() || meta.size === 0 || meta.size > MAX_NUMSTAT_FILE_BYTES) continue
+      const buf = await readFile(join(cwd, rel))
+      if (buf.subarray(0, 8192).includes(0)) continue
+      let lines = 0
+      for (const byte of buf) { if (byte === 10) lines += 1 }
+      if (buf.length > 0 && buf[buf.length - 1] !== 10) lines += 1
+      additions += lines
+    } catch { /* vanished mid-poll: next poll re-counts */ }
+  }
+  return { repo: true, files: files.size, additions, deletions }
+}
+
 /**
  * Switch branches (`git switch <name> --`): creates a tracking branch when the
  * name matches a remote branch, refuses (with git's own message) rather than
@@ -422,6 +491,7 @@ async function handleGitRoute(
       return
     }
     if (b.op === 'info') { respondJson(res, 200, await gitInfo(cwd)); return }
+    if (b.op === 'numstat') { respondJson(res, 200, await gitNumstat(cwd)); return }
     if (b.op === 'log') {
       const page = await gitLog(cwd, typeof b.skip === 'number' ? b.skip : 0, typeof b.count === 'number' ? b.count : 100)
       respondJson(res, page.error === undefined ? 200 : 400, page)

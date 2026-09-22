@@ -233,7 +233,13 @@ function findComposer(): HTMLElement | undefined {
  * sibling, so it takes real layout space above the composer and pushes the
  * conversation up instead of covering it.
  */
-function findComposerCard(): HTMLElement | undefined {
+export function findComposerCard(): HTMLElement | undefined {
+  // Stable attribute first (DSH ≥0.1.5): the placeholder-text heuristic below
+  // misses whenever the composer prompt is reworded (「随心输入」「描述你想要…」
+  // all failed it and silently starved the bar + pill).
+  for (const el of document.querySelectorAll<HTMLElement>('[data-composer-card]')) {
+    if (el.offsetParent !== null) return el
+  }
   const composer = findComposer()
   if (composer === undefined) return undefined
   let node: HTMLElement | null = composer.parentElement

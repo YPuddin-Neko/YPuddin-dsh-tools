@@ -80,6 +80,8 @@ const OPEN_KEY = 'yp-wb-open'
 export const WB_WIDTH_RESET_EVENT = 'ypuddin-wb-width-reset'
 /** Window event the header 工作台 button dispatches to toggle the panel. */
 export const WB_TOGGLE_EVENT = 'ypuddin-wb-toggle'
+/** Window event the diff pill dispatches to open the panel straight onto one page. */
+export const WB_OPEN_PAGE_EVENT = 'ypuddin-wb-open-page'
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 
 const PANEL_CSS = `
@@ -2258,6 +2260,17 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
   const onToggle = (): void => { if (mounted) setOpen(!open) }
   window.addEventListener(WB_TOGGLE_EVENT, onToggle)
+  // The diff pill opens the panel STRAIGHT onto the git page (setOpen(true)
+  // lands on 文件 first, so the page call must follow it).
+  const onOpenPage = (e: Event): void => {
+    if (!mounted) return
+    if ((e as CustomEvent<string>).detail === 'git') {
+      if (!open) setOpen(true)
+      showPage('git')
+      gitPanel?.refresh()
+    }
+  }
+  window.addEventListener(WB_OPEN_PAGE_EVENT, onOpenPage)
   closeBtn.addEventListener('click', () => { setOpen(false) })
 
   resizer.addEventListener('pointerdown', (e) => {
@@ -2344,6 +2357,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     delete document.body.dataset.ypWbDragging
     window.removeEventListener(WB_WIDTH_RESET_EVENT, onWidthReset)
     window.removeEventListener(WB_TOGGLE_EVENT, onToggle)
+    window.removeEventListener(WB_OPEN_PAGE_EVENT, onOpenPage)
     window.removeEventListener('resize', onPanelResize)
     if (searchTimer !== undefined) clearTimeout(searchTimer)
     if (hlRaf !== undefined) cancelAnimationFrame(hlRaf)

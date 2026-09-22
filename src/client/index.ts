@@ -30,6 +30,7 @@ import { installPasteToFile } from './paste-file.ts'
 import { UiOptimizePage } from './ui-optimize-page.ts'
 import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
+import { installDiffPill } from './diff-pill.ts'
 import { installWorkbench } from './workbench.ts'
 import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
@@ -113,6 +114,8 @@ export function apply(ctx: Context): void {
     sidebarRight: () => ctx.get('sidebarRight') as { isExpanded(): boolean; toggleExpanded(): void } | undefined,
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
+  // 改动提示牌:与分支条同一个 gitEnabled 闸门和会话句柄。
+  ctx.effect(() => installDiffPill(store, sessionSource), 'ypuddin-dsh-tools: diff-pill')
   // The workbench follows the same current-session handle as the git bar.
   ctx.effect(() => installWorkbench(store, sessionSource), 'ypuddin-dsh-tools: workbench')
   // The agent-browser picture-in-picture watch window: global, pops up on its

@@ -438,6 +438,15 @@ body[${ATTR}] .yp-act-pill-completed { background: rgba(120, 170, 220, .25); col
 body[${ATTR}][data-ds-dark-theme] .yp-act-pill-completed { color: #8ab4e0; }
 body[${ATTR}] .yp-act-pill-failed, body[${ATTR}] .yp-act-pill-killed { background: rgba(190, 60, 40, .22); color: #b3402e; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-pill-failed, body[${ATTR}][data-ds-dark-theme] .yp-act-pill-killed { color: #e08070; }
+/* 改动提示牌:奶油底木框边的小胶囊;暗色深棕底琥珀字 */
+body[${ATTR}] .yp-diffpill { background: #fdf3d8; border: 2px solid #a0774a; box-shadow: 3px 3px 0 rgba(60, 30, 20, .22); color: #7A4632; }
+body[${ATTR}] .yp-diffpill:hover { background: #f6e9c6; color: #5a3a24; }
+body[${ATTR}] .yp-diffpill-add { color: #2f7a1e; }
+body[${ATTR}] .yp-diffpill-del { color: #b3402e; }
+body[${ATTR}][data-ds-dark-theme] .yp-diffpill { background: #2b1e14; border-color: #6b4a2f; box-shadow: 3px 3px 0 rgba(0, 0, 0, .45); color: #E8B36A; }
+body[${ATTR}][data-ds-dark-theme] .yp-diffpill:hover { background: #3a2a1c; color: #ffd9a0; }
+body[${ATTR}][data-ds-dark-theme] .yp-diffpill-add { color: #8fd45a; }
+body[${ATTR}][data-ds-dark-theme] .yp-diffpill-del { color: #e08070; }
 
 /* ---- 工作区的文件夹 → 金色宝箱,开/合跟随行的展开态(projectRow 即
    treeitem,带 aria-expanded)。⚠️_folder 有两种 DOM 形态:侧栏行是

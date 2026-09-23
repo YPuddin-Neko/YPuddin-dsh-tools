@@ -5,11 +5,17 @@ node_modules
 /.pnpm-store/
 *.tsbuildinfo
 
-# Local test environments, browser recordings, screenshots and reports.
+# Local-only test source, fixtures, reports, environments and outputs.
+/local-tests/
+/tests/
+# Legacy output locations remain ignored.
 /.local/
 /.test-build/
 /.playwright-cli/
 /output/
+# Legacy report/template locations; current data lives under local-tests/.
+/docs/reports/
+/docs/templates/
 /coverage/
 /playwright-report/
 /test-results/

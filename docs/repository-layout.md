@@ -1,36 +1,33 @@
 # 代码与文件分布
 
-本项目是 DSH 插件，宿主和浏览器各有一个入口。保留现有 `src/` 宿主模块、`src/client/` 浏览器模块的边界；本次整理不搬动运行时代码，不把文件整理混入功能重写。
+本项目是 DSH 插件，宿主和浏览器各有一个入口。`src/` 保存宿主模块，`src/client/` 保存浏览器模块；运行时代码不因文件整理而重写。
 
 ```text
 YPuddin-dsh-tools/
-├── src/                       宿主入口和宿主功能模块
-│   ├── index.ts               注册 Config、路由、工具、后台同步
-│   ├── settings*.ts           设置 schema、迁移兼容层
+├── src/                       宿主入口和功能模块
 │   └── client/                浏览器入口、状态源、面板和主题
-├── tests/
-│   ├── unit/                  迁移逻辑、仓库边界和测试隔离检查
-│   ├── browser/               真实浏览器功能脚本
-│   ├── integration/           需要独立宿主或外网的测试
-│   ├── fixtures/              独立测试环境、模型和 MCP 夹具
-│   ├── support/               环境标记、路径校验
-│   └── run-browser-audit.mjs   顺序执行浏览器测试，检查 CLI 的实际结果
-├── scripts/                   仓库检查、主题素材生成工具
+├── scripts/                   仓库发布检查、主题素材生成工具
 ├── docs/
-│   ├── repository-layout.md   本文件
-│   ├── upgrade-process.md     后续升级的完整流程与功能矩阵
-│   ├── templates/             升级验收报告模板
-│   └── reports/               已完成批次的历史验收记录
+│   ├── repository-layout.md   公开的代码与目录说明
+│   └── upgrade-process.md     公开的升级流程与功能验收要求
+├── local-tests/               本机测试资料，整个目录不提交Git
+│   ├── unit/、browser/、integration/、fixtures/、support/
+│   ├── README.md、run.mjs      本机测试说明与执行入口
+│   ├── templates/、reports/    验收模板和具体批次记录
+│   ├── output/、.playwright-cli/、.build/
+│   └── environments/          独立测试运行目录
 ├── cordis.patch.yml           插件安装模板，必须提交
-├── package.json               插件元数据、npm 文件白名单、检查命令
+├── package.json               插件元数据、npm文件白名单、公开检查命令
 ├── pnpm-lock.yaml             开发依赖锁文件，必须提交
-├── tsconfig.json              TypeScript 配置
-└── tsdown.config.ts           宿主 ESM 与浏览器 CJS 构建配置
+├── tsconfig.json              TypeScript配置
+└── tsdown.config.ts           宿主ESM与浏览器CJS构建配置
 ```
+
+克隆公开仓库不会得到 `local-tests/`。维护者需单独保管和备份本机测试资料；执行升级时，另行取得资料或按升级流程重建测试，不能把缺少脚本视为验收通过。
 
 ## 功能代码位置
 
-| 功能 | 宿主 | 浏览器 |
+| 功能 | 宿主 | 浏览器（`src/client/`） |
 | --- | --- | --- |
 | 设置与版本 | `settings.ts`、`settings-compat.ts`、`config-route.ts`、`constants.ts` | `store.ts`、`card.ts`、`index.ts` |
 | 原生优化/思考强度 | `native-optimize.ts`、`model-probe.ts`、`turn-times.ts` | `ui-optimize.ts`、`model-seat.ts`、`paste-file.ts`、`turn-status.ts` |
@@ -42,26 +39,19 @@ YPuddin-dsh-tools/
 | 主题/宠物 | `theme-assets.ts`、`pet-assets.ts` | `theme-stardew.ts`、`stardew-icons.ts`、`themes.ts`、`pet.ts` |
 | 记忆 | `memory.ts`、`memory-auto.ts`、`memory-tool.ts` | `memory-page.ts` |
 
-后续拆分大文件应作为单独任务，保持入口与行为可验证；不要在升级同时重排全部实现文件，增加故障定位难度。
+## Git、npm与本机数据
 
-## Git、npm 与本机数据
-
-| 内容 | GitHub 源码 | npm 包 | 本机保留 |
+| 内容 | GitHub源码 | npm包 | 本机保留 |
 | --- | --- | --- | --- |
-| `src/`、测试、工具、文档、锁文件 | 是 | 由 `package.json.files` 决定 | 是 |
+| 源码、通用工具、公开文档、锁文件 | 是 | 由 `package.json.files` 决定 | 是 |
 | `lib/index.mjs`、类型声明、`lib/client.js` | 否，构建生成 | 是 | 是 |
-| sourcemap、`.test-build/`、`output/`、`.playwright-cli/` | 否 | 否 | 是 |
-| `.env*`、真实凭据、浏览器登录态、数据库、会话 | 否 | 否 | 是 |
+| `local-tests/` 的所有内容 | 否 | 否 | 是 |
+| 真实凭据、浏览器登录态、数据库、会话 | 否 | 否 | 是 |
 | `.env.example`、安装模板 `cordis.patch.yml` | 是，内容必须脱敏 | 按白名单 | 是 |
-| 主题游戏贴图、宠物素材、旧 `assets/`/`pet-src/` | 否 | 否 | 是 |
-| 备份压缩包、导出的安装包、`.local/` 实验目录 | 否 | 否 | 是 |
+| 游戏贴图、宠物素材、旧 `assets/`/`pet-src/`、备份压缩包 | 否 | 否 | 是 |
 
-忽略不等于删除。发现已跟踪的本机文件时，用指定路径的 `git rm --cached` 移出索引，保留磁盘文件；不要运行 `git clean`。`.gitignore` 也不会清除已经存在的 Git 历史。
+忽略不等于删除。已跟踪的本机文件只用指定路径的 `git rm --cached` 移出索引，不运行 `git clean`。旧Git提交中的文件不会被忽略规则清除，移出当前版本不等于改写历史。
 
-`pnpm check:repo` 同时检查 Git 索引与当前文件：强制跟踪的忽略项、符号链接、DSH 自定义数据根以及常见密钥/token 格式。只输出路径和问题类型，不输出密钥内容。它不是完整的秘密扫描器，不检查所有历史提交，提交前仍需人工审阅差异。
+`pnpm check:repo` 检查Git索引与当前文件中的忽略项误跟踪、符号链接、DSH数据根和常见密钥格式；只输出路径和问题类型，不输出密钥内容。它不是完整的秘密扫描器，不检查所有历史提交。
 
-`pnpm check:package` 在上述检查之后执行 `npm pack --dry-run --ignore-scripts --json`，核对实际包清单、必需文件和内容，不发布任何包。
-
-## 本次整理范围
-
-原有99个跟踪文件中未发现被忽略却仍在索引里的运行数据，没有跟踪符号链接。原始素材、备份、测试日志均保留在磁盘。新的测试代码从当前仓库定位夹具，以显式的 `YP_DSH_AUDIT_ROOT` 与生成标记代替开发机绝对路径。详细开发与验证步骤见 [升级流程](upgrade-process.md)。
+`pnpm check:package` 进一步执行 `npm pack --dry-run --ignore-scripts --json`，核对实际包清单、必需文件和内容，不发布任何包。运行时与发布辅助脚本留在公开仓库，测试代码集中在本机目录。

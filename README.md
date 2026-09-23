@@ -14,7 +14,7 @@
 | Git 工具 | 关 | 输入框上方的分支卡片(切分支/提交/推送)+ 分支泳道图谱 |
 | 文件工作台 | 关 | 右缘五页工作台:文件 · Git(工作树+历史) · 内嵌浏览器 · 真终端 · 任务(后台任务/子任务) |
 | 活动面板 | **开** | 工作台角钮左边的快报抽屉:当前会话的智能体 / 进程 / 产物 / 来源,有活动时自动弹出一次 |
-| 必应搜索 | 关 | web_search 改用无头 Chrome 开 bing.com(免费;登过微软账户还累计积分) |
+| 必应搜索 | 关 | web_search 改用无头 Chrome 开 bing.com 获取结果(不承诺 Rewards 积分) |
 | 宠物 | 关 | 全身桌宠,动作跟随当前会话状态(VPet 式序列帧引擎) |
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准；**但插件自身的代码改动(含纯客户端的)一律要重启一次 DSH**——0.1.5 起插件的 client bundle 走 combo URL `/plugins/??…&rev=<指纹>`,内容是**启动时的快照**,刷新页面拿不到新代码(实测:重建产物后往里加标记,页面关缓存重取仍是旧字节)。卡片会提示「重启 DSH 后生效」直到你重启。
@@ -27,7 +27,7 @@
 
 子代理模型/思考档位通过官方配置编辑器更新预设，新建会话生效。已有会话保留其预设版本。原配置恢复记录保存在 `<profile>/ypuddin-sub-tune.json`，撤销调优时仅恢复仍与插件写入值一致的字段，保留额外配置和用户后续修改。配置变化引起的后续写入离开原 HMR 事务后执行，避免新版的嵌套事务拒绝。
 
-开发检查：`pnpm typecheck`、`pnpm test:migration`、`pnpm bundle`。详细验收见 [0.1.7 迁移记录](docs/migration-0.1.7.md)。
+开发检查：`pnpm typecheck`、`pnpm test:migration`、`pnpm bundle`。详细验收见 [0.1.7 功能复审及覆盖边界](docs/migration-0.1.7-audit.md)；历史记录见 [迁移记录](docs/migration-0.1.7.md)。
 
 ## 安装
 
@@ -66,7 +66,7 @@ DSH 的 webserver 保持只绑 `127.0.0.1`,本插件**从不改绑它**。开启
 
 ## 沙盒升级修复
 
-DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个工具登记 `sandbox_permissions` + `justification` 参数——但这个枚举是注册表全局的,不随会话当前模式收窄。在 `danger-full-access`(或审批 `never`)下没有"更宽"可言,于是模型发起的任何升级都会在工具执行前被拒:`not strictly wider` / `invalid justification`。较弱的第三方模型会投机地填这些字段 → 被拒 → 重试,造成重复工具调用和"full access 有时不干活"(DSH discussion #468 / #340)。
+DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个工具登记 `sandbox_permissions` + `justification` 参数——但这个枚举是注册表全局的,不随会话当前模式收窄。在 `danger-full-access`(或审批 `never`)下没有"更宽"可言,0.1.7 已允许重复声明当前模式，但较窄/不支持的模式以及不完整的理由参数仍可能在执行前被拒:`not strictly wider` / `invalid justification`。较弱的第三方模型会投机地填这些字段 → 被拒 → 重试,造成重复工具调用和"full access 有时不干活"(DSH discussion #468 / #340)。
 
 本功能**按会话**给这四个工具套一层影子,其 `parameters` 从会话真实的沙盒模式和审批策略实时投影:
 
@@ -167,9 +167,9 @@ pi-ai 七档 `off / minimal / low / medium / high / xhigh / max` 显示为 **关
 
 ## 必应网页搜索(替代 DeepSeek 付费搜索)
 
-DSH 的 web_search 默认走 DeepSeek 自家的付费搜索。开启「必应搜索」(工作台设置页)后,搜索改用这台无头 Chrome 开 bing.com 抓结果——**免费**,而且**只要在「浏览器」分页打开 bing.com 登录一次微软账户,之后每次搜索都累计 Microsoft Rewards 积分**(积分只认网页登录态,API 调用一分不给,所以必须走真浏览器)。
+开启「必应搜索」(工作台设置页)后，搜索使用工作台的 Chrome 打开 bing.com 获取网页结果，不调用付费搜索 API。浏览器保留登录态；**Microsoft Rewards 是否计分未经验证，不保证自动搜索获得积分**。
 
-实现:注册一个 `WebSearchProvider`(id `bing`),`cordis.patch.yml` 里 `web` 行的 `searchProvider` 整键覆盖成它(补丁语义同子代理调优),关掉功能即还原 `deepseek-official`。结果从 `#b_results > li.b_algo` 解析,必应的跳转包装链接(`/ck/a?...&u=a1<base64url>`)解开成真实 URL。每次搜索开一个静默标签页、提取完即关;结果区偶发渲染不到位就 reload 重试一次再判空。
+实现:注册一个 `WebSearchProvider`(id `bing`),`cordis.patch.yml` 里 `web` 行的 `searchProvider` 整键覆盖成它(补丁语义同子代理调优),关掉功能撤销插件自己的覆盖，恢复先前的用户配置或宿主默认值。结果从 `#b_results > li.b_algo` 解析,必应的跳转包装链接(`/ck/a?...&u=a1<base64url>`)解开成真实 URL。每次搜索开一个静默标签页、提取完即关;结果区偶发渲染不到位就 reload 重试一次再判空。
 
 注意:①登录态存在 `$DSH_HOME/ypuddin-browser` 这个持久 profile 里,登一次长期有效;②必应偶尔会弹真人验证(异常访问拦截),在「浏览器」分页手动过一次就恢复;③这是网页抓取,必应改页面结构时提取可能失灵,到时候说一声我来适配。
 

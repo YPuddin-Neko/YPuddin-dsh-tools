@@ -60,6 +60,7 @@ export type Slots = {
 
 /** Loopback-route client: one GET on boot, merge-PUT on save, snapshot/subscribe for React. */
 export class RemoteAccessStore {
+  private requestVersion = 0
   private snapshot: ConfigSnapshot = { status: 'loading', value: undefined, writable: false, tier: 'local', visionCatalog: [] }
   private readonly listeners = new Set<() => void>()
 
@@ -73,8 +74,10 @@ export class RemoteAccessStore {
   }
 
   async load(): Promise<void> {
+    const version = ++this.requestVersion
     try {
       const res = await fetch(CONFIG_ROUTE_PATH)
+      if (version !== this.requestVersion) return
       if (!res.ok) {
         // 403 (a foreign/rebinding request) or an older DSH build whose config
         // route pinned to loopback and refuses this remote read: either way the
@@ -87,6 +90,7 @@ export class RemoteAccessStore {
       // than the running process", so the JSON parse throw lands in the same
       // restart hint as an explicit mismatch.
       const body = await res.json() as { value: ToolsSettings; version?: string; visionCatalog?: VisionCatalogEntry[]; scope?: ConfigTier }
+      if (version !== this.requestVersion) return
       const catalog = body.visionCatalog ?? []
       const tier: ConfigTier = body.scope === 'remote' ? 'remote' : 'local'
       if (body.version !== CLIENT_VERSION) {
@@ -95,6 +99,7 @@ export class RemoteAccessStore {
       }
       this.publish({ status: 'ready', value: body.value, writable: true, tier, visionCatalog: catalog })
     } catch {
+      if (version !== this.requestVersion) return
       this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', visionCatalog: [] })
     }
   }
@@ -105,6 +110,7 @@ export class RemoteAccessStore {
    * or validator failure) for the form to show.
    */
   async save(patch: Partial<ToolsSettings>): Promise<string | undefined> {
+    const version = ++this.requestVersion
     try {
       const res = await fetch(CONFIG_ROUTE_PATH, {
         method: 'PUT',
@@ -113,7 +119,7 @@ export class RemoteAccessStore {
       })
       const body = await res.json().catch(() => undefined) as { value?: ToolsSettings; error?: string; visionCatalog?: VisionCatalogEntry[] } | undefined
       if (!res.ok) return body?.error ?? `保存失败(HTTP ${String(res.status)})`
-      if (body?.value !== undefined) this.publish({ ...this.snapshot, status: 'ready', value: body.value, writable: true, visionCatalog: body.visionCatalog ?? this.snapshot.visionCatalog })
+      if (version === this.requestVersion && body?.value !== undefined) this.publish({ ...this.snapshot, status: 'ready', value: body.value, writable: true, visionCatalog: body.visionCatalog ?? this.snapshot.visionCatalog })
       return undefined
     } catch {
       return '保存失败:无法连接服务器。'

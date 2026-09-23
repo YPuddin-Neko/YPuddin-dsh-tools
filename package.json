@@ -1,6 +1,6 @@
 {
   "name": "@ypuddin-neko/ypuddin-dsh-tools",
-  "version": "0.101.5",
+  "version": "0.101.6",
   "description": "YPuddin DSH toolbox: remote access, sandbox-escalation fix, vision routing, plugin/MCP/skills managers, git branch bar & graph, archived-session manager, workspace file workbench, a headless browser (panel + agent tool), a state-driven desktop pet, and a Stardew Valley theme for the DSH web panel.",
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,8 @@
     "lib/client.js",
     "cordis.patch.yml",
     "README.md",
-    "docs/migration-0.1.7.md"
+    "docs/migration-0.1.7.md",
+    "docs/migration-0.1.7-audit.md"
   ],
   "main": "lib/index.mjs",
   "types": "lib/index.d.mts",

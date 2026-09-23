@@ -124,6 +124,12 @@ export function buildGitPanel(deps: {
 
   el.append(segRow, commitRow, lists, diffView)
 
+  let disposed = false
+  let generation = 0
+  let displayedSession = deps.getSessionId()
+  let diffRequest = 0
+  const current = (id: string, version: number): boolean =>
+    !disposed && id === deps.getSessionId() && version === generation
   let files: GitFileStatus[] = []
   let commits: GitCommitRow[] = []
   let mode: 'tree' | 'history' = 'tree'
@@ -135,6 +141,7 @@ export function buildGitPanel(deps: {
   let histLoading = false
 
   const closeDiff = (): void => {
+    diffRequest++
     diffView.style.display = 'none'
     lists.style.display = ''
     segRow.style.display = ''
@@ -155,39 +162,45 @@ export function buildGitPanel(deps: {
 
   const openDiff = async (file: GitFileStatus, staged: boolean): Promise<void> => {
     const sessionId = deps.getSessionId()
-    if (sessionId === undefined) return
+    if (sessionId === undefined || sessionId !== displayedSession || disposed) return
+    const version = generation, request = ++diffRequest
     try {
       const res = await gput<{ diff: string }>({ op: 'filediff', sessionId, path: file.path, staged, untracked: file.untracked })
+      if (!current(sessionId, version) || request !== diffRequest) return
       openInDiffView(file.path, renderDiff(res.diff))
     } catch (err) {
-      deps.setStatus(err instanceof Error ? err.message : String(err))
+      if (current(sessionId, version)) deps.setStatus(err instanceof Error ? err.message : String(err))
     }
   }
 
   const openCommit = async (commit: GitCommitRow): Promise<void> => {
     const sessionId = deps.getSessionId()
-    if (sessionId === undefined) return
+    if (sessionId === undefined || sessionId !== displayedSession || disposed) return
+    const version = generation, request = ++diffRequest
     try {
       const res = await gput<{ text: string }>({ op: 'show', sessionId, path: commit.sha })
+      if (!current(sessionId, version) || request !== diffRequest) return
       openInDiffView(`${commit.sha.slice(0, 8)} ${commit.subject}`, renderDiff(res.text))
     } catch (err) {
-      deps.setStatus(err instanceof Error ? err.message : String(err))
+      if (current(sessionId, version)) deps.setStatus(err instanceof Error ? err.message : String(err))
     }
   }
 
   const run = async (op: 'stage' | 'unstage' | 'discard', paths: string[]): Promise<void> => {
     const sessionId = deps.getSessionId()
-    if (sessionId === undefined || busy) return
+    if (sessionId === undefined || sessionId !== displayedSession || busy || disposed) return
+    const version = generation
     busy = true
     try {
       const res = await gput<{ files: GitFileStatus[] }>({ op, sessionId, paths })
+      if (!current(sessionId, version)) return
       files = res.files
       deps.setStatus('')
       render()
     } catch (err) {
-      deps.setStatus(err instanceof Error ? err.message : String(err))
+      if (current(sessionId, version)) deps.setStatus(err instanceof Error ? err.message : String(err))
     } finally {
-      busy = false
+      if (current(sessionId, version)) busy = false
     }
   }
 
@@ -359,10 +372,12 @@ export function buildGitPanel(deps: {
   /** Load one history page: `append` keeps the loaded window and scroll, a fresh load resets both. */
   const loadHistory = (append: boolean): void => {
     const sessionId = deps.getSessionId()
-    if (sessionId === undefined || histLoading) return
+    if (sessionId === undefined || histLoading || disposed) return
+    const version = generation
     histLoading = true
     gput<{ commits?: GitCommitRow[]; repo?: boolean }>({ op: 'log', sessionId, skip: append ? commits.length : 0, count: HIST_PAGE })
       .then((res) => {
+        if (!current(sessionId, version)) return
         if (res.repo === false || res.commits === undefined) {
           isRepo = false
           commits = []
@@ -377,8 +392,8 @@ export function buildGitPanel(deps: {
         render()
         if (append) lists.scrollTop = keep
       })
-      .catch((err: unknown) => { deps.setStatus(err instanceof Error ? err.message : String(err)) })
-      .finally(() => { histLoading = false })
+      .catch((err: unknown) => { if (current(sessionId, version)) deps.setStatus(err instanceof Error ? err.message : String(err)) })
+      .finally(() => { if (current(sessionId, version)) histLoading = false })
   }
   lists.addEventListener('scroll', () => {
     if (mode !== 'history' || histDone) return
@@ -386,7 +401,18 @@ export function buildGitPanel(deps: {
   })
 
   const refresh = (): void => {
+    if (disposed) return
     const sessionId = deps.getSessionId()
+    if (sessionId === displayedSession && (busy || commitBtn.disabled)) return
+    const version = ++generation
+    histLoading = false
+    busy = false
+    commitBtn.disabled = false
+    if (sessionId !== displayedSession) {
+      displayedSession = sessionId
+      files = []; commits = []; armedDiscard = ''; message.value = ''
+      closeDiff(); render()
+    }
     if (sessionId === undefined) { isRepo = false; files = []; commits = []; render(); return }
     if (mode === 'history') {
       histDone = false
@@ -395,6 +421,7 @@ export function buildGitPanel(deps: {
     }
     gput<{ files?: GitFileStatus[]; error?: string; repo?: boolean }>({ op: 'filestatus', sessionId })
       .then((res) => {
+        if (!current(sessionId, version)) return
         // The route answers { repo:false } for sessions without a repository.
         if (res.repo === false || res.files === undefined) { isRepo = false; files = [] } else {
           isRepo = true
@@ -404,7 +431,7 @@ export function buildGitPanel(deps: {
         closeDiff()
         render()
       })
-      .catch((err: unknown) => { deps.setStatus(err instanceof Error ? err.message : String(err)) })
+      .catch((err: unknown) => { if (current(sessionId, version)) deps.setStatus(err instanceof Error ? err.message : String(err)) })
   }
 
   const setMode = (next: 'tree' | 'history'): void => {
@@ -420,18 +447,20 @@ export function buildGitPanel(deps: {
   const commit = async (): Promise<void> => {
     const sessionId = deps.getSessionId()
     const text = message.value.trim()
-    if (sessionId === undefined || text.length === 0) return
+    if (sessionId === undefined || sessionId !== displayedSession || text.length === 0 || commitBtn.disabled || disposed) return
+    const version = generation
     commitBtn.disabled = true
     try {
       const res = await gput<{ message: string; files: GitFileStatus[] }>({ op: 'commitStaged', sessionId, message: text })
-      message.value = ''
+      if (!current(sessionId, version)) return
+      if (message.value.trim() === text) message.value = ''
       files = res.files
       deps.setStatus(res.message.split('\n')[0] ?? '已提交', 'info')
       render()
     } catch (err) {
-      deps.setStatus(err instanceof Error ? err.message : String(err))
+      if (current(sessionId, version)) deps.setStatus(err instanceof Error ? err.message : String(err))
     } finally {
-      commitBtn.disabled = false
+      if (current(sessionId, version)) commitBtn.disabled = false
     }
   }
   commitBtn.addEventListener('click', () => { void commit() })
@@ -443,6 +472,6 @@ export function buildGitPanel(deps: {
   return {
     el,
     refresh,
-    dispose: () => { el.remove() },
+    dispose: () => { disposed = true; generation++; el.remove() },
   }
 }

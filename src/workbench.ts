@@ -31,7 +31,7 @@ import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, lstat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { basename, dirname, extname, join, relative, isAbsolute, sep } from 'node:path'
+import { basename, dirname, extname, join, relative, isAbsolute, resolve, sep } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
@@ -769,8 +769,10 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
     try {
       for (const path of viewLocations(def.presentCall?.(call.args))) paths.add(path)
     } catch { /* same soft-fall */ }
-    for (const path of paths) {
-      if (!isAbsolute(path)) continue
+    for (const reported of paths) {
+      // Native presenters preserve relative tool arguments. Resolve them in
+      // this session's workspace just as the native file card does.
+      const path = resolve(root, reported)
       const seq = typeof raw.seq === 'number' ? raw.seq : 0
       const time = typeof raw.time === 'number' ? raw.time : null
       const entry = byPath.get(path)

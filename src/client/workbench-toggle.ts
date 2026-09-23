@@ -26,8 +26,32 @@ import type { ActivityFeed } from './activity.ts'
 
 /** corner 槽是 single:一个注册只渲染一个组件,所以活动钮和工作台钮由同一组件
  *  并排渲染——活动钮在左(用户指定),工作台钮在右。各自读自己的开关,关了的渲 null。 */
-export function CornerPair(props: Props & { feed?: ActivityFeed }): ReactNode {
-  return h(Fragment, null, h(ActivityCorner, props), h(WorkbenchCorner, props))
+export interface CornerProps extends Props {
+  feed?: ActivityFeed
+  nativeSidebar?: () => { isExpanded(): boolean; toggleExpanded(): void } | undefined
+}
+export function CornerPair(props: CornerProps): ReactNode {
+  const snapshot = useStore(props.store)
+  return h(Fragment, null, h(ActivityCorner, props), snapshot.value?.workbenchEnabled === true
+    ? h(WorkbenchCorner, props) : h(NativeSidebarCorner, props))
+}
+
+/** An activity-only corner must retain access to the native right sidebar. */
+function NativeSidebarCorner(props: CornerProps): ReactNode {
+  const read = (): boolean => props.nativeSidebar?.()?.isExpanded() ?? false
+  const [open, setOpen] = useState(read)
+  useEffect(() => {
+    const observer = new MutationObserver(() => { setOpen(read()) })
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['data-sidebar-right-open'] })
+    return () => { observer.disconnect() }
+  }, [props.nativeSidebar])
+  return h('button', {
+    type: 'button', className: 'yp-wbcorner',
+    'aria-label': open ? '收起右侧边栏' : '打开右侧边栏',
+    'aria-pressed': open,
+    onClick: () => { props.nativeSidebar?.()?.toggleExpanded(); setOpen(read()) },
+  }, panelIcon(16))
 }
 
 /** 原生 IconPanelLeftOutline16 的轮廓路径(镜像后=右栏)。 */

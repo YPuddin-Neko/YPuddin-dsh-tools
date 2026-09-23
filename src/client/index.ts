@@ -34,7 +34,7 @@ import { installDiffPill } from './diff-pill.ts'
 import { installWorkbench } from './workbench.ts'
 import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
-import { CornerPair, WorkbenchToggle } from './workbench-toggle.ts'
+import { CornerPair, WorkbenchToggle, type CornerProps } from './workbench-toggle.ts'
 import { ActivityFeed } from './activity.ts'
 import { ModelEffortSeat } from './model-seat.ts'
 import type { ModelDirectoriesService, ModelSeatInjected, SessionsForSeat } from './model-seat.ts'
@@ -56,6 +56,19 @@ export function apply(ctx: Context): void {
   ctx.effect(() => injectStyles(), 'ypuddin-dsh-tools: stylesheet')
   const store = new RemoteAccessStore()
   void store.load()
+  // Native settings pages, another browser and HMR may all edit our Config.
+  // The local PUT response is only one producer of settings changes.
+  ctx.inject(['remote'], (scope: Context) => {
+    const remote = scope.get('remote') as { $on(event: string, fn: () => void): () => void } | undefined
+    let queued = false
+    let disposed = false
+    const off = remote?.$on('settings/document-updated', () => {
+      if (queued || disposed) return
+      queued = true
+      queueMicrotask(() => { queued = false; if (!disposed) void store.load() })
+    })
+    return () => { disposed = true; off?.() }
+  })
   // The `sessions` client service carries the current conversation id; its
   // list store fires on session switches, so the git bar and workbench follow
   // the user. Read LAZILY via ctx.get on every use: since 0.1.2 the service is
@@ -198,7 +211,7 @@ export function apply(ctx: Context): void {
     let corner: (() => void) | undefined
     // 角钮对内嵌一份会话活动推导(与宠物同一份源):活动面板要知道"当前会话 + 是否在跑"。
     const feed = new ActivityFeed(petSources)
-    const cornerProps = (): Props & { feed: ActivityFeed } => ({ ...props, feed })
+    const cornerProps = (): CornerProps => ({ ...props, feed, nativeSidebar: sessionSource.sidebarRight })
     const sync = (): void => {
       const value = store.getSnapshot().value
       const on = value?.workbenchEnabled === true || value?.activityEnabled !== false

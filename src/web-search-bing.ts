@@ -2,26 +2,24 @@
  * 必应网页搜索后端(`web-search-bing`)— 用工作台那台无头 Chrome 开 bing.com 搜索,
  * 替代 DSH 默认的 DeepSeek 付费搜索。
  *
- * 为什么不走 Bing Search API:微软的积分(Microsoft Rewards)只认"在 bing.com 网页上
- * 登录着微软账户搜索",API 调用一分不给;而且搜索 API 的免费额度 2025 年起就在收紧。
- * 开真浏览器两条都解决:搜索免费,而且**只要在那台浏览器里登一次微软账户(profile 在
- * `$DSH_HOME/ypuddin-browser`,登录态长期保留),之后每次搜索都记积分**。
+ * 通过浏览器搜索页面获取结果，不依赖付费 API。
+ * 浏览器 profile 位于 `$DSH_HOME/ypuddin-browser`，登录态长期保留。
+ * 本插件不验证或承诺 Microsoft Rewards 积分到账。
  *
  * 结果从 `#b_results > li.b_algo` 解析(标题/链接/摘要)。`web.searchProvider` 经
  * cordis.patch.yml 的 `web` 行整键覆盖切换(补丁语义同 sub-tune),关掉功能就还原
- * deepseek-official。
+ * 先前的用户配置或宿主默认值。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/web-search-bing
  */
 
 import { readFile } from 'node:fs/promises'
-import { isSeq } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
 import type {} from '@deepseek-ai/dsh-web'
 import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
 import type { HeadlessBrowser } from './browser-host.ts'
-import { readPatch, withPatchLock, writePatch } from './manage-shared.ts'
+import { readPatch, withPatchLock, writePatch, setOwnedConfigOverride } from './manage-shared.ts'
 import type { ToolsSettings } from './settings.ts'
 
 /** Provider 注册 id;`web.searchProvider` 指到它即选中必应。 */
@@ -36,33 +34,27 @@ const WAIT_MAX_MS = 10_000
 
 /** web 行在 dsh-base 组合里的 id。 */
 const WEB_ROW_ID = 'web'
+const PATCH_OWNER = 'ypuddin-dsh-tools: bing provider override'
 
 /** 是否为本功能写的覆盖行:同 id、无 name、无 insert 的纯 config 覆盖。 */
-function isBingRow(row: unknown): boolean {
+function isBingRow(row: unknown, comment?: string | null): boolean {
   if (typeof row !== 'object' || row === null) return false
   const r = row as Record<string, unknown>
-  return r.id === WEB_ROW_ID && !('name' in r) && !('insert' in r)
+  if (r.id !== WEB_ROW_ID || 'name' in r || 'insert' in r) return false
+  if (comment?.includes(PATCH_OWNER)) return true
+  // Recognize only the exact legacy row emitted by this feature. Other web
+  // overrides belong to the user and must survive enable/disable.
+  const config = r.config as Record<string, unknown> | undefined
+  return Object.keys(r).length === 2 && config !== undefined
+    && Object.keys(config).length === 2 && config.searchProvider === BING_PROVIDER_ID && config.fetchProvider === 'http'
 }
 
 /** 把补丁文件带到期望状态(幂等;只增删本功能的行,写后 loader 热重载)。 */
 async function applySearchProviderPatch(bing: boolean): Promise<void> {
   return withPatchLock(async () => {
   const doc = await readPatch()
-  const seq = doc.contents
-  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
-  const rows = doc.toJS() as unknown
-  if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
-
-  const wantedRow = bing ? { id: WEB_ROW_ID, config: { searchProvider: BING_PROVIDER_ID, fetchProvider: 'http' } } : undefined
-  const mine = rows.filter(isBingRow)
-  if (wantedRow === undefined && mine.length === 0) return
-  if (wantedRow !== undefined && mine.length === 1 && JSON.stringify(mine[0]) === JSON.stringify(wantedRow)) return
-
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    if (isBingRow(rows[i])) doc.deleteIn([i])
-  }
-  if (wantedRow !== undefined) seq.add(doc.createNode(wantedRow))
-  await writePatch(doc.toString())
+  if (setOwnedConfigOverride(doc, WEB_ROW_ID, PATCH_OWNER,
+    bing ? { searchProvider: BING_PROVIDER_ID } : undefined, isBingRow)) await writePatch(doc.toString())
   })
 }
 
@@ -85,6 +77,7 @@ const EXTRACT_JS = `(() => {
 const STATE_JS = `(() => JSON.stringify({
   ready: document.readyState,
   results: document.querySelectorAll('#b_results > li.b_algo').length,
+  hasResults: !!document.querySelector('#b_results'),
   captcha: !!(document.querySelector('#b_captcha, .b_captcha, iframe[src*="captcha"], #captcha')),
   consent: !!(document.querySelector('#bnp_consent_link, .bnp_btn_accept, #consent')),
   url: location.href
@@ -164,6 +157,7 @@ export class BingSearchProvider implements WebSearchProvider {
         await this.browser.reload(tab.id).catch(() => undefined)
         const retryDeadline = Date.now() + WAIT_MAX_MS
         while (Date.now() < retryDeadline) {
+          if (signal?.aborted) throw new Error('必应搜索已取消')
           const probe = await this.browser.evaluate(tab.id, STATE_JS).catch(() => undefined)
           const state = typeof probe === 'string' ? (JSON.parse(probe) as { results?: number }) : {}
           if ((state.results ?? 0) > 0) break
@@ -178,6 +172,14 @@ export class BingSearchProvider implements WebSearchProvider {
                 ...(item.snippet.length > 0 ? { snippet: item.snippet.slice(0, SNIPPET_MAX) } : {}),
               }))
           : []
+      }
+      if (items.length === 0) {
+        const raw = await this.browser.evaluate(tab.id, STATE_JS).catch(() => undefined)
+        const state = typeof raw === 'string' ? JSON.parse(raw) as { hasResults?: boolean; captcha?: boolean } : undefined
+        if (state?.captcha === true) throw new Error('必应需要真人验证，请在「工作台 → 浏览器」打开 bing.com 完成验证后重试。')
+        // A partial document, network error or blocked page is not evidence
+        // that the query has no results. Do not silently tell the model so.
+        if (state?.hasResults !== true) throw new Error('必应未加载出搜索结果页面，请检查工作台浏览器的网络或验证提示后重试。')
       }
       const sources = items.slice(0, maxResults)
       return { sources, truncated: items.length > maxResults }

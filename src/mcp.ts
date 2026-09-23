@@ -82,13 +82,23 @@ function listMcp(doc: ReturnType<typeof parseDocument>): McpServer[] {
 }
 
 /** The index of the owned MCP insert-entry for `serverName`, or -1. */
-function mcpIndex(doc: ReturnType<typeof parseDocument>, serverName: string): number {
+function removeOwnedMcp(doc: ReturnType<typeof parseDocument>, serverName: string): void {
   const rows = doc.toJS() as unknown
-  if (!Array.isArray(rows)) return -1
-  return rows.findIndex((row) => {
+  if (!Array.isArray(rows)) return
+  const id = OWN_PREFIX + serverName
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i] as Record<string, unknown>
+    if (row === null || typeof row !== 'object') continue
+    if (row.id === id && Object.keys(row).every(key => key === 'id' || key === 'disabled')) { doc.deleteIn([i]); continue }
     const inserts = (row as { insert?: unknown }).insert
-    return Array.isArray(inserts) && inserts.some((e) => (e as { id?: unknown }).id === OWN_PREFIX + serverName)
-  })
+    if (!Array.isArray(inserts)) continue
+    let remaining = inserts.length
+    for (let j = inserts.length - 1; j >= 0; j--) {
+      if ((inserts[j] as { id?: unknown })?.id !== id) continue
+      doc.deleteIn([i, 'insert', j]); remaining--
+    }
+    if (remaining === 0) doc.deleteIn([i])
+  }
 }
 
 /** Validate a serverName: matches mcp-client's own `SERVER_NAME_PATTERN` (`[A-Za-z0-9_-]{1,32}`). */
@@ -118,8 +128,7 @@ async function addMcp(server: McpServer): Promise<void> {
     throw new Error('transport 只能是 stdio 或 streamable-http')
   }
   const doc = await readPatch()
-  const existing = mcpIndex(doc, server.serverName)
-  if (existing >= 0) doc.deleteIn([existing])
+  removeOwnedMcp(doc, server.serverName)
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
   seq.add(doc.createNode({ insert: [{ id: OWN_PREFIX + server.serverName, name: MCP_CLIENT, config }] }))
@@ -135,9 +144,7 @@ async function addMcp(server: McpServer): Promise<void> {
 async function removeMcp(serverName: string): Promise<void> {
   return withPatchLock(async () => {
   const doc = await readPatch()
-  const idx = mcpIndex(doc, serverName)
-  if (idx < 0) return
-  doc.deleteIn([idx])
+  removeOwnedMcp(doc, serverName)
   await writePatch(doc.toString())
   })
 }

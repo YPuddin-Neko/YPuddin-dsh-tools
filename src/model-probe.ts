@@ -29,7 +29,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
-import { mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
+import { mutateSettingsNamespace, readSettingsNamespace, settingsRevision } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { settingsNamespace } from './constants.ts'
@@ -279,7 +279,7 @@ async function topUpPatch(baseURL: string, entry: ModelEntry, apiKey?: string, c
  * 排一次延迟重扫:模型"加了但还没在端点上加载"是 llm-deck 的常态,过一会它可服务了
  * 就该自动补上,不该非要用户去点滑块的刷新钮。
  */
-async function probeOnce(ctx: Context): Promise<number> {
+async function probeOnce(ctx: Context, active: () => boolean): Promise<number> {
   const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
   let missing = 0
   for (const [key, provider] of Object.entries(pi?.providers ?? {})) {
@@ -303,12 +303,21 @@ async function probeOnce(ctx: Context): Promise<number> {
       return found === undefined ? undefined : { kind: 'full', found }
     }))
     missing += patches.filter((p, i) => {
-      if (p !== undefined) return false
+      if (p !== undefined && (p.kind === 'topup' || Object.keys(p.found.reasoningEfforts).length > 0)) return false
       const declared = models[i]?.reasoningEfforts
       return declared !== false && (declared === undefined || Object.keys(declared).length === 0)
     }).length
+    if (!active()) return 0
     if (patches.every(p => p === undefined)) continue
-    const next = models.map((entry, index): ModelEntry => {
+    // Rebase a slow probe onto the current catalog. A removed model, a changed
+    // endpoint or explicit efforts added during I/O must not be overwritten.
+    const revision = settingsRevision(ctx, NS_PIAI)
+    const latest = (readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined)?.providers?.[key]
+    if (latest?.baseURL !== provider.baseURL || latest?.api !== provider.api) continue
+    const currentModels = latest.models ?? []
+    const next = currentModels.map((entry): ModelEntry => {
+      const index = models.findIndex(model => model.id === entry.id)
+      if (index < 0 || JSON.stringify(entry.reasoningEfforts) !== JSON.stringify(models[index]?.reasoningEfforts)) return entry
       const patch = patches[index]
       if (entry === undefined || patch === undefined) return entry as ModelEntry
       if (patch.kind === 'topup') {
@@ -328,7 +337,8 @@ async function probeOnce(ctx: Context): Promise<number> {
       ctx.logger.info(`model-probe: ${key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
       return out
     })
-    await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', key, 'models'], value: next }])
+    if (JSON.stringify(next) === JSON.stringify(currentModels) || !active()) continue
+    await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', key, 'models'], value: next }], revision)
   }
   return missing
 }
@@ -339,8 +349,10 @@ async function probeOnce(ctx: Context): Promise<number> {
  * 只补用户没写过的字段、档位表整张换上。重读再写是因为探测期间配置可能已被别处改过;
  * settings 路径不支持数组下标(字符串下标会把 models 变成对象),所以整段重写 models。
  */
-async function commitDetected(ctx: Context, at: { key: string; api?: string; modelId: string }, found: Detected): Promise<void> {
+async function commitDetected(ctx: Context, at: { key: string; api?: string; baseURL: string; modelId: string }, found: Detected): Promise<void> {
+  const revision = settingsRevision(ctx, NS_PIAI)
   const route = (readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined)?.providers?.[at.key]
+  if (route?.baseURL !== at.baseURL || route?.api !== at.api) return
   const models = route?.models ?? []
   const index = models.findIndex(m => m.id === at.modelId)
   const entry = models[index]
@@ -360,7 +372,7 @@ async function commitDetected(ctx: Context, at: { key: string; api?: string; mod
   }
   if (!changed) return
   const next = models.map((m, i) => (i === index ? patched : m))
-  await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', at.key, 'models'], value: next }])
+  await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', at.key, 'models'], value: next }], revision)
   const levels = Object.keys(found.reasoningEfforts)
   ctx.logger.info(`model-probe: ${at.key}/${entry.id} 探得${levels.length > 0 ? `思考档位 [${levels.join(', ')}]` : '端点房规'},已补齐`)
 }
@@ -445,17 +457,18 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
     const declared = current?.reasoningEfforts
     if (declared === undefined || (declared !== false && Object.keys(declared).length === 0)) {
       const found = await detect(hit.baseURL, model, apiKey)
-      if (found !== undefined) await commitDetected(ctx, { key: hit.key, api: hit.route.api, modelId: model }, found)
+      if (found !== undefined) await commitDetected(ctx, { key: hit.key, api: hit.route.api, baseURL: hit.baseURL, modelId: model }, found)
     } else if (declared !== false && current !== undefined) {
       const patch = await topUpPatch(hit.baseURL, current, apiKey)
       if (patch?.kind === 'topup') {
+        const revision = settingsRevision(ctx, NS_PIAI)
         const fresh = findEntry(ctx, provider, model)
         const entry = fresh?.models[fresh.index]
-        if (fresh !== undefined && entry?.reasoningEfforts !== undefined && entry.reasoningEfforts !== false) {
+        if (fresh?.baseURL === hit.baseURL && fresh?.route.api === hit.route.api && entry?.reasoningEfforts !== undefined && entry.reasoningEfforts !== false) {
           const next = fresh.models.map((m, i) => (i === fresh.index
             ? { ...m, reasoningEfforts: { ...entry.reasoningEfforts as Record<string, string | null>, max: patch.wire } }
             : m))
-          await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', fresh.key, 'models'], value: next }])
+          await mutateSettingsNamespace(ctx, NS_PIAI, [{ op: 'set', path: ['providers', fresh.key, 'models'], value: next }], revision)
         }
       }
     }
@@ -484,10 +497,16 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
   let found: EffortLadder | undefined
   try { found = await ladderOf(entry.baseURL, model, await apiKeyOf(ctx, entry.route)) } catch { found = undefined }
   if (found === undefined || !found.ladder.includes(wire)) { respondJson(res, 400, { error: `模型没有报过档位 "${wire}"` }); return }
-  const mapping = { ...current.reasoningEfforts, [key]: wire }
-  const next = entry.models.map((m, i) => (i === entry.index ? { ...m, reasoningEfforts: mapping } : m))
-  const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', entry.key, 'models'], value: next }]
-  await mutateSettingsNamespace(ctx, NS_PIAI, ops)
+  const revision = settingsRevision(ctx, NS_PIAI)
+  const fresh = findEntry(ctx, provider, model)
+  const latest = fresh?.models[fresh.index]
+  if (fresh?.baseURL !== entry.baseURL || fresh?.route.api !== entry.route.api || !latest?.reasoningEfforts) {
+    respondJson(res, 409, { error: '模型配置在探测期间发生变化，请重试' }); return
+  }
+  const mapping = { ...latest.reasoningEfforts, [key]: wire }
+  const next = fresh.models.map((m, i) => (i === fresh.index ? { ...m, reasoningEfforts: mapping } : m))
+  const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', fresh.key, 'models'], value: next }]
+  await mutateSettingsNamespace(ctx, NS_PIAI, ops, revision)
   ctx.logger.info(`effort-ladder: ${provider}/${model} 借格 ${key} → ${wire}`)
   respondJson(res, 200, { mapping })
 }
@@ -517,6 +536,8 @@ const RETRY_DELAYS_MS = [60_000, 300_000, 900_000]
 
 /** 安装:开关开着就启动扫一遍 + 监听 llm-pi-ai 变化对新条目补探 + 未探到的延迟重扫。 */
 export function installModelProbe(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
+  let disposed = false
+  const active = (): boolean => !disposed && scope.get().modelProbe !== false
   let chain: Promise<void> = Promise.resolve()
   let retryTimer: NodeJS.Timeout | undefined
   let retryStep = 0
@@ -525,12 +546,12 @@ export function installModelProbe(ctx: Context, scope: SettingsScope<ToolsSettin
     retryTimer = undefined
   }
   const run = (): void => {
-    if (scope.get().modelProbe === false) return
     clearRetry()
+    if (!active()) return
     chain = chain
-      .then(() => probeOnce(ctx))
+      .then(() => active() ? probeOnce(ctx, active) : 0)
       .then(missing => {
-        if (missing === 0 || scope.get().modelProbe === false) return
+        if (missing === 0 || !active()) return
         const delay = RETRY_DELAYS_MS[retryStep]
         if (delay === undefined) return
         retryStep += 1
@@ -542,8 +563,9 @@ export function installModelProbe(ctx: Context, scope: SettingsScope<ToolsSettin
   run()
   const timers = [10_000, 40_000].map(delay => setTimeout(run, delay))
   const unwatch = scope.watch(() => { run() })
-  const unlisten = ctx.on('settings/document-updated', (ns) => { if (ns === NS_PIAI) run() })
+  const unlisten = ctx.on('settings/document-updated', (ns) => { if (ns === NS_PIAI) { retryStep = 0; run() } })
   return () => {
+    disposed = true
     for (const timer of timers) clearTimeout(timer)
     clearRetry()
     unwatch()

@@ -1,5 +1,7 @@
 # DSH 0.1.7 migration validation
 
+Current functional audit: [0.101.6 coverage, fixes and remaining limits](migration-0.1.7-audit.md). Earlier results below describe their original scope, not full acceptance of every feature.
+
 Validation date: 2026-09-22. Plugin: 0.101.0. Host: 0.1.7-alpha.1,
 source commit `c36a83ff6b`. Production host/profile were not upgraded.
 The migration uses a separate plugin worktree and an isolated DSH_HOME.

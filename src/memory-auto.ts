@@ -88,6 +88,7 @@ function renderRecall(facts: readonly string[]): string {
  * @returns disposer tearing both halves down.
  */
 export function installMemoryAuto(ctx: Context, scope: SettingsScope<MemoryAutoSettings>): () => void {
+  let disposed = false
   /** Turn keys already captured, so a re-fired turn/end cannot double-store. */
   const capturedTurns = new Set<string>()
   /** Latest user text per session, filled at pre-step, consumed at turn/end. */
@@ -108,15 +109,17 @@ export function installMemoryAuto(ctx: Context, scope: SettingsScope<MemoryAutoS
     disposers.push(autoCtx.effect(() => autoCtx.on('agent/pre-step', async (payload, next) => {
       const decision = await next()
       const settings = ready()
-      if (settings === undefined || settings.memoryAutoRecall !== true) return decision
+      if (disposed || settings === undefined) return decision
       // Only the first model call of a user turn: later steps are tool
       // continuations whose context already carries whatever was recalled.
       if (payload.step !== 1 || decision.kind !== 'enter' || decision.messages.length === 0) return decision
-      const query = textOf(decision.messages as unknown as TextMessage[]).slice(0, MAX_QUERY_CHARS)
+      const ownText = textOf(decision.messages as unknown as TextMessage[])
+      const query = ownText.slice(0, MAX_QUERY_CHARS)
       if (query.length === 0) return decision
       // Remember the turn's text for the capture half (same text, one read).
       const sessionId = String(payload.agent.session.id)
-      turnText.set(sessionId, query.slice(0, MAX_CAPTURE_CHARS))
+      if (settings.memoryAutoCapture === true) turnText.set(sessionId, ownText.slice(0, MAX_CAPTURE_CHARS))
+      if (settings.memoryAutoRecall !== true) return decision
       let facts: string[] = []
       try {
         const limit = Number.isInteger(settings.memoryRecallLimit) && settings.memoryRecallLimit > 0
@@ -128,7 +131,7 @@ export function installMemoryAuto(ctx: Context, scope: SettingsScope<MemoryAutoS
         autoCtx.logger.warn(`ypuddin-dsh-tools memory recall failed: ${String(error)}`)
         return decision
       }
-      if (facts.length === 0 || payload.signal.aborted) return decision
+      if (disposed || facts.length === 0 || payload.signal.aborted) return decision
       const recalled = createUserMessage({
         content: [{ type: 'text', text: renderRecall(facts) }],
         source: { kind: 'ypuddin-memory', form: 'recall' },
@@ -140,16 +143,16 @@ export function installMemoryAuto(ctx: Context, scope: SettingsScope<MemoryAutoS
     }), 'ypuddin-dsh-tools: memory recall'))
 
     // ---- capture ----
-    disposers.push(autoCtx.effect(() => autoCtx.on('session/event', (session: { id: unknown }, event: { type: string }) => {
+    disposers.push(autoCtx.effect(() => autoCtx.on('session/event', (session: { id: unknown }, event: { type: string; seq?: number }) => {
       if (event.type !== 'turn/end') return
       const settings = ready()
-      if (settings === undefined || settings.memoryAutoCapture !== true) return
+      if (disposed || settings === undefined || settings.memoryAutoCapture !== true) return
       const sessionId = String(session.id)
       const text = turnText.get(sessionId)
       turnText.delete(sessionId)
       if (text === undefined || text.length === 0) return
       // One capture per (session, text): a re-fired turn/end must not re-store.
-      const key = `${sessionId}:${text.slice(0, 120)}`
+      const key = `${sessionId}:${event.seq ?? text}`
       if (capturedTurns.has(key)) return
       capturedTurns.add(key)
       if (capturedTurns.size > 500) capturedTurns.delete(capturedTurns.values().next().value as string)
@@ -161,5 +164,5 @@ export function installMemoryAuto(ctx: Context, scope: SettingsScope<MemoryAutoS
     }), 'ypuddin-dsh-tools: memory capture'))
   }
 
-  return () => { for (const dispose of disposers.reverse()) dispose() }
+  return () => { disposed = true; turnText.clear(); capturedTurns.clear(); for (const dispose of disposers.reverse()) dispose() }
 }

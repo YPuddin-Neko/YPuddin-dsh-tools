@@ -7,7 +7,7 @@
  *
  * 「智能的自动展示」:会话在跑时,出现第一个跑着的子代理/后台进程、或第一个产物,
  * 就自动弹开一次;用户手动关过就不再骚扰——直到这波活动全部平息(运行数归零)再
- * 武装。轮询节奏:开着 3s,关着但会话在跑 5s,空闲不轮询。
+ * 武装。轮询节奏:开着 3s,关着但会话在跑 4s,空闲不轮询。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/activity-panel
  */
@@ -162,8 +162,14 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   const running = activity.running
   // 'closed' → 'open'(rAF 后 data-open=true 进过渡) → 'closing'(摘属性出过渡) → closed
   const [view, setView] = useState<'closed' | 'open' | 'closing'>('closed')
-  const [feed, setFeed] = useState<FeedResponse | undefined>(undefined)
+  const [response, setResponse] = useState<{ sessionId: string; value: FeedResponse } | undefined>(undefined)
+  // A newly selected session must never render or open paths from the old one,
+  // including the render before its fetch effect runs.
+  const feed = response?.sessionId === sessionId ? response.value : undefined
   const [pulse, setPulse] = useState(false)
+  const closeTimer = useRef<number | undefined>(undefined)
+  const pulseTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => { window.clearTimeout(closeTimer.current); window.clearTimeout(pulseTimer.current) }, [])
   // 分区折叠状态(localStorage 持久)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed)
   // 工作台开着时 body 的 padding-right 等于工作台宽度——活动面板右缘借这个值左移避让,
@@ -181,7 +187,9 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   }, [])
   const dismissedRef = useRef('')
   const burstArmedRef = useRef(true)
-  const prevActivityRef = useRef(0)
+  const prevActivityRef = useRef('')
+  const previousRunningRef = useRef(false)
+  const previousJobsRef = useRef(0)
   const viewRef = useRef(view)
   viewRef.current = view
   const enabled = snapshot.value?.activityEnabled !== false
@@ -194,7 +202,7 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   runningCountRef.current = runningCount
   const lastSigRef = useRef('')
   useEffect(() => {
-    if (!enabled || sessionId.length === 0) { setFeed(undefined); lastSigRef.current = ''; return }
+    if (!enabled || sessionId.length === 0) { setResponse(undefined); lastSigRef.current = ''; return }
     let dead = false
     let timer: number | undefined
     const tick = (): void => {
@@ -203,10 +211,10 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
         .then(async res => res.ok ? await res.json() as FeedResponse : undefined)
         .then((data) => {
           if (dead || data === undefined) return
-          const sig = sigOf(data)
+          const sig = `${sessionId}|${JSON.stringify(data)}`
           if (sig === lastSigRef.current) return
           lastSigRef.current = sig
-          setFeed(data)
+          setResponse({ sessionId, value: data })
         })
         .catch(() => undefined)
         .finally(() => {
@@ -224,27 +232,42 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
 
   // 会话切换:活动基线清零,自动弹出重新武装。
   useEffect(() => {
-    prevActivityRef.current = 0
+    prevActivityRef.current = ''
+    previousJobsRef.current = 0
+    previousRunningRef.current = false
     burstArmedRef.current = true
+    dismissedRef.current = ''
+    recentActiveRef.current = 0
   }, [sessionId])
 
-  // 自动弹出:信号(运行中的子代理/进程 + 产物数)从无到有就弹一次。门槛三选一——
+  // 自动弹出:运行中的任务或产物版本变化时弹出一次。门槛三选一——
   // 会话在跑(轮次内);有"新鲜"的运行中任务(3 分钟内起跑的——更老的运行中行是
   // 宿主崩溃/中断留下的残迹,打开老会话不该被它们弹一脸);轮次刚结束 15s 内(mock
   // 这种三四秒的快轮次,产物信号到达时轮次刚完结,也算"活动中")。
   // 老会话打开不会弹:它的产物信号到来时这三个门槛一个都不满足。
   const recentActiveRef = useRef(0)
-  useEffect(() => { if (running) recentActiveRef.current = Date.now() }, [running])
+  useEffect(() => {
+    if (running || previousRunningRef.current) recentActiveRef.current = Date.now()
+    if (running && !previousRunningRef.current) { burstArmedRef.current = true; dismissedRef.current = '' }
+    previousRunningRef.current = running
+  }, [sessionId, running])
   useEffect(() => {
     if (!enabled) return
-    const signature = runningCount + (feed?.deliverables.length ?? 0)
-    const rose = prevActivityRef.current === 0 && signature > 0
+    const signature = JSON.stringify([
+      [...feed?.agents ?? [], ...feed?.jobs ?? []].filter(row => row.status === 'running').map(row => row.id),
+      feed?.deliverables.map(row => [row.path, row.count, row.lastTime]) ?? [],
+    ])
+    const rose = prevActivityRef.current !== signature && (runningCount > 0 || (feed?.deliverables.length ?? 0) > 0)
     prevActivityRef.current = signature
-    if (runningCount === 0) {
-      // 这波平息:重新武装,并解除手动关闭的压制——压制只针对当前这波,
+    if (runningCount > 0 && previousJobsRef.current === 0) {
+      burstArmedRef.current = true
+      dismissedRef.current = ''
+    }
+    previousJobsRef.current = runningCount
+    if (runningCount === 0 && !running) {
+      // 这波平息后重新武装；手动关闭的压制等下一轮开始时解除。
       // 下一波活动(新一轮任务起跑)照样自动弹出。
       burstArmedRef.current = true
-      if (dismissedRef.current === sessionId) dismissedRef.current = ''
     }
     if (dismissedRef.current === sessionId) return
     const freshRunning = [...(feed?.agents ?? []), ...(feed?.jobs ?? [])]
@@ -254,14 +277,16 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
       burstArmedRef.current = false
       setView('open')
       setPulse(true)
-      window.setTimeout(() => { setPulse(false) }, 1600)
+      window.clearTimeout(pulseTimer.current)
+      pulseTimer.current = window.setTimeout(() => { setPulse(false) }, 1600)
     }
   }, [enabled, running, runningCount, feed, sessionId])
 
   const close = (dismiss: boolean): void => {
     if (dismiss) dismissedRef.current = sessionId
     setView('closing')
-    window.setTimeout(() => { setView('closed') }, 200)
+    window.clearTimeout(closeTimer.current)
+    closeTimer.current = window.setTimeout(() => { setView('closed') }, 260)
   }
   const toggle = (): void => {
     if (view === 'open') { close(true); return }
@@ -332,17 +357,6 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
           ),
     ),
   )
-}
-
-/** 响应签名:maxSeq(日志变化)+ 任务状态(注册表变化,不动 maxSeq)+ 各段行数。 */
-function sigOf(feed: FeedResponse): string {
-  return [
-    feed.maxSeq,
-    feed.agents.map(a => a.status).join(','),
-    feed.jobs.map(j => j.status).join(','),
-    feed.deliverables.length,
-    feed.sources.length,
-  ].join('|')
 }
 
 /** 脉搏线图标(默认皮;星露谷皮里 ::before 会换成任务感叹号)。 */

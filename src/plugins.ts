@@ -46,7 +46,7 @@ export interface PluginInfo {
 }
 
 /** Minimal shape of the loader's entry list. */
-interface LoaderLike { entries(): Iterable<{ id?: unknown; name?: unknown; disabled?: unknown; fiber?: unknown }> }
+interface LoaderLike { entries(): Iterable<{ id?: unknown; name?: unknown; options?: { name?: unknown }; disabled?: unknown; fiber?: { state?: number } }> }
 
 /** Runtime id of a direct child of the root `include` tree: exactly one `:`-segment, no nesting. */
 const INCLUDE_CHILD = /^include:([A-Za-z0-9_.-]+)$/
@@ -72,9 +72,11 @@ function listPlugins(ctx: Context): PluginInfo[] {
     if (localId.startsWith('ypuddin')) continue // never let the toolbox disable itself
     out.push({
       id: localId,
-      name: typeof e.name === 'string' && e.name.length > 0 ? e.name : localId,
+      name: typeof e.options?.name === 'string' ? e.options.name : typeof e.name === 'string' ? e.name : localId,
       disabled: e.disabled === true,
-      loaded: e.fiber !== undefined && e.fiber !== null,
+      // Cordis retains disposed fibers on disabled entries. ACTIVE is 2 in
+      // the supported host (same mapping as native plugin-inventory).
+      loaded: e.disabled !== true && e.fiber?.state === 2,
     })
   }
   out.sort((a, b) => a.id.localeCompare(b.id))

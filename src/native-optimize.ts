@@ -17,13 +17,13 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/native-optimize
  */
 
-import { isSeq, isMap, isScalar } from 'yaml'
+import { isSeq, isMap, isScalar, type parseDocument } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import { mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
 import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
 import { settingsNamespace } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
-import { readPatch, withPatchLock, writePatch } from './manage-shared.ts'
+import { readPatch, withPatchLock, writePatch, setOwnedConfigOverride } from './manage-shared.ts'
 import { applyFetchTimeout, MAX_TIMER_DELAY_MS } from './fetch-timeout.ts'
 
 /** Base row id of the auto directory-picker chooser (dsh-web-app bundle). */
@@ -62,35 +62,17 @@ function isAutoOpenRow(row: unknown): boolean {
 async function applyAutoOpenSwap(on: boolean): Promise<void> {
   return withPatchLock(async () => {
   const doc = await readPatch()
-  const seq = doc.contents
-  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
-  const rows = doc.toJS() as unknown
-  if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
-  let changed = false
-  const present = rows.some(isAutoOpenRow)
-  if (on && !present) {
-    const row = doc.createNode({
-      id: WEB_RUNTIME_ID,
-      config: {
-        openBrowser: false,
-        printUrl: true,
-        surfaceContext: true,
-        trustedHosts: 'ctx.webStartup.trustedHosts',
-      },
-    })
-    // trustedHosts must stay a startup-service expression, not a string.
-    if (isMap(row)) {
-      const cfg = row.get('config')
-      if (isMap(cfg)) {
-        const scalar = cfg.get('trustedHosts', true)
-        if (isScalar(scalar)) scalar.tag = '!!js'
-      }
-    }
-    seq.add(row)
-    changed = true
-  } else if (!on && present) {
-    for (let i = rows.length - 1; i >= 0; i--) {
-      if (isAutoOpenRow(rows[i])) { doc.deleteIn([i]); changed = true }
+  const changed = setOwnedConfigOverride(doc, WEB_RUNTIME_ID, 'ypuddin-dsh-tools: no auto-open',
+    on ? { openBrowser: false } : undefined,
+    row => isAutoOpenRow(row) && Object.keys(row).length === 2
+      && JSON.stringify(row.config) === JSON.stringify({ openBrowser: false, printUrl: true, surfaceContext: true, trustedHosts: 'ctx.webStartup.trustedHosts' }),
+    { printUrl: true, surfaceContext: true, trustedHosts: 'ctx.webStartup.trustedHosts' })
+  if (changed && isSeq(doc.contents)) {
+    for (const node of doc.contents.items) {
+      if (!isMap(node) || !node.commentBefore?.includes('ypuddin-dsh-tools: no auto-open')) continue
+      const config = node.get('config')
+      const trusted = isMap(config) ? config.get('trustedHosts', true) : undefined
+      if (isScalar(trusted) && trusted.value === 'ctx.webStartup.trustedHosts') trusted.tag = '!!js'
     }
   }
   if (changed) await writePatch(doc.toString())
@@ -117,40 +99,61 @@ function isOwnInsert(row: unknown, id: string): boolean {
  * churn the loader's file watcher.
  * @param on - true → browse pair composed; false → stock auto/native restored.
  */
-async function applyPickerSwap(on: boolean): Promise<void> {
-  return withPatchLock(async () => {
-  const doc = await readPatch()
+export function reconcilePickerPatch(doc: ReturnType<typeof parseDocument>, on: boolean): boolean {
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
   const rows = doc.toJS() as unknown
   if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
   let changed = false
+  const owner = 'ypuddin-dsh-tools: directory picker'
+  const marked = (index: number): boolean => {
+    const node = seq.items[index]
+    return isMap(node) && node.commentBefore?.includes(owner) === true
+  }
+  const legacy = rows.some((row, index) => !marked(index) && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, UI_ID)))
+  const append = (value: object): void => {
+    const node = doc.createNode(value)
+    node.commentBefore = ` ${owner}`
+    seq.add(node)
+  }
   if (on) {
     const disabled = rows.some((r) => isToggleRow(r, AUTO_ID) && (r as { disabled?: unknown }).disabled === true)
     if (!disabled) {
-      for (let i = rows.length - 1; i >= 0; i--) {
-        if (isToggleRow(rows[i], AUTO_ID)) { doc.deleteIn([i]); changed = true }
-      }
-      seq.add(doc.createNode({ id: AUTO_ID, disabled: true }))
+      append({ id: AUTO_ID, disabled: true })
       changed = true
     }
     for (const [id, name] of [[HOST_ID, HOST_PKG], [UI_ID, UI_PKG]] as const) {
       if (!rows.some((r) => isOwnInsert(r, id))) {
-        seq.add(doc.createNode({ insert: [{ id, name }] }))
+        append({ insert: [{ id, name }] })
         changed = true
       }
     }
   } else {
-    // Remove exactly what this feature writes: our two inserts and the
-    // disable toggle (the base default is enabled, so no false row needed).
-    const doomed: number[] = []
-    rows.forEach((r, i) => {
-      if ((isToggleRow(r, AUTO_ID) && (r as { disabled?: unknown }).disabled === true)
-        || isOwnInsert(r, HOST_ID) || isOwnInsert(r, UI_ID)) doomed.push(i)
-    })
-    for (const i of doomed.reverse()) { doc.deleteIn([i]); changed = true }
+    // Keep unrelated entries when users put several inserts in one row.
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]
+      if (isToggleRow(row, AUTO_ID) && (row as { disabled?: unknown }).disabled === true && (marked(i) || legacy)) {
+        doc.deleteIn([i]); changed = true; continue
+      }
+      const node = seq.items[i]
+      const inserts = isMap(node) ? node.get('insert') : undefined
+      if (!isSeq(inserts)) continue
+      for (let j = inserts.items.length - 1; j >= 0; j--) {
+        const child = inserts.items[j]
+        if (isMap(child) && [HOST_ID, UI_ID].includes(String(child.get('id')))) {
+          inserts.delete(j); changed = true
+        }
+      }
+      if (inserts.items.length === 0) doc.deleteIn([i])
+    }
   }
-  if (changed) await writePatch(doc.toString())
+  return changed
+}
+
+async function applyPickerSwap(on: boolean): Promise<void> {
+  return withPatchLock(async () => {
+    const doc = await readPatch()
+    if (reconcilePickerPatch(doc, on)) await writePatch(doc.toString())
   })
 }
 
@@ -173,42 +176,21 @@ function isImageLimitRow(row: unknown): boolean {
 async function applyImageLimit(mb: number): Promise<void> {
   return withPatchLock(async () => {
   const doc = await readPatch()
-  const seq = doc.contents
-  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
-  const rows = doc.toJS() as unknown
-  if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
-  let changed = false
-  // Always drop any prior override first — a changed value is a delete + re-add.
-  for (let i = rows.length - 1; i >= 0; i--) {
-    if (isImageLimitRow(rows[i])) { doc.deleteIn([i]); changed = true }
-  }
-  if (mb > 0) {
-    const bytes = Math.round(mb * 1024 * 1024)
-    seq.add(doc.createNode({
-      id: ATTACHMENT_ID,
-      config: {
-        maxImageBytes: bytes,
-        // Relax the caps a large image would otherwise trip after the byte cap
-        // is raised (a high-resolution photo can be within bytes yet over the
-        // stock dimension/pixel/aggregate defaults).
-        maxImageDimension: 60_000,
-        maxImagePixels: 500_000_000,
-        maxMessageImageBytes: Math.max(100 * 1024 * 1024, bytes * 4),
-        // dsh normalizes admitted images before storage; lift every cap or the
-        // raised byte limit gets re-compressed on the way in. 0.1.1 caps by
-        // dimension (default 2048) + bytes (4MiB); 0.1.2 adds a TOTAL-PIXEL
-        // budget (normalizedImageMaxPixels, default 2048² ≈ 4.19MP) as the main
-        // gate and raises the dimension default to 8192 — without the pixel key
-        // a big photo is still squashed to ~2048² even past the other caps.
-        // Unknown config keys pass through untouched on older builds, so all
-        // three stay valid across versions.
-        normalizedImageMaxDimension: 60_000,
-        normalizedImageMaxBytes: bytes,
-        normalizedImageMaxPixels: 500_000_000,
-      },
-    }))
-    changed = true
-  }
+  const bytes = Math.round(mb * 1024 * 1024)
+  const changed = setOwnedConfigOverride(doc, ATTACHMENT_ID, 'ypuddin-dsh-tools: image limits',
+    mb > 0 ? {
+      maxImageBytes: bytes, maxImageDimension: 60_000, maxImagePixels: 500_000_000,
+      maxMessageImageBytes: Math.max(100 * 1024 * 1024, bytes * 4),
+      normalizedImageMaxDimension: 60_000, normalizedImageMaxBytes: bytes, normalizedImageMaxPixels: 500_000_000,
+    } : undefined,
+    row => {
+      if (!isImageLimitRow(row) || Object.keys(row).length !== 2) return false
+      const cfg = row.config as Record<string, unknown>
+      return Object.keys(cfg).length === 7 && cfg.maxImageDimension === 60_000 && cfg.maxImagePixels === 500_000_000
+        && cfg.normalizedImageMaxDimension === 60_000 && cfg.normalizedImageMaxPixels === 500_000_000
+        && cfg.normalizedImageMaxBytes === cfg.maxImageBytes
+        && cfg.maxMessageImageBytes === Math.max(100 * 1024 * 1024, Number(cfg.maxImageBytes) * 4)
+    })
   if (changed) await writePatch(doc.toString())
   })
 }
@@ -242,33 +224,55 @@ function timeoutMsOf(seconds: number): number | undefined {
  *   3. Node fetch(undici)的响应头 / 正文超时,默认各 300s——本地模型预填超过 300s 时
  *      实际掐断请求的就是它,前两层放多宽都没用。
  * 前两层走 settings.mutate 路径编辑——受适配器 schema 校验、installSettingsSection
- * 热应用,请求级即时生效,不碰用户 section 里其他任何字段;unset 回各自默认。
- * @param ctx - 插件上下文(settings 服务)。
- * @param seconds - 超时秒数;0 表示不干预。
+ * 热应用,请求级即时生效,不碰其他字段；撤销时根据恢复记录还原此前值。
+ * @param namespaces - 当前模型适配器配置。
+ * @param seconds - 超时秒数;0 表示撤销本插件覆盖。
+ * @param previousLedger - 上次写入的值与其原始值。
  */
-async function applyLlmIdleTimeout(ctx: Context, seconds: number): Promise<void> {
+export function planTimeoutOverrides(
+  namespaces: Record<string, Record<string, unknown>>,
+  seconds: number,
+  previousLedger: ToolsSettings['llmTimeoutManaged'],
+): { ledger: ToolsSettings['llmTimeoutManaged']; operations: Record<string, SettingsPathOp[]> } {
   const ms = timeoutMsOf(seconds)
-  if (readSettingsNamespace(ctx, NS_DEEPSEEK) !== undefined) {
-    await mutateSettingsNamespace(ctx, NS_DEEPSEEK, [
-      ms === undefined
-        ? { op: 'unset', path: ['streamIdleTimeoutMs'] }
-        : { op: 'set', path: ['streamIdleTimeoutMs'], value: ms },
-    ])
+  const ledger = { ...previousLedger }
+  const operations: Record<string, SettingsPathOp[]> = {}
+  const fields: { ns: string; path: string[]; current: unknown }[] = []
+  if (namespaces[NS_DEEPSEEK]) fields.push({ ns: NS_DEEPSEEK, path: ['streamIdleTimeoutMs'], current: namespaces[NS_DEEPSEEK].streamIdleTimeoutMs })
+  const providers = (namespaces[NS_PIAI] as PiAiSection | undefined)?.providers ?? {}
+  for (const [provider, values] of Object.entries(providers)) {
+    for (const key of ['streamIdleTimeoutMs', 'timeoutMs'] as const) fields.push({ ns: NS_PIAI, path: ['providers', provider, key], current: values[key] })
   }
-  const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
-  const keys = Object.keys(pi?.providers ?? {})
-  if (keys.length > 0) {
-    const ops = keys.flatMap((key): SettingsPathOp[] => ms === undefined
-      ? [
-          { op: 'unset', path: ['providers', key, 'streamIdleTimeoutMs'] },
-          { op: 'unset', path: ['providers', key, 'timeoutMs'] },
-        ]
-      : [
-          { op: 'set', path: ['providers', key, 'streamIdleTimeoutMs'], value: ms },
-          { op: 'set', path: ['providers', key, 'timeoutMs'], value: ms },
-        ])
-    await mutateSettingsNamespace(ctx, NS_PIAI, ops)
+  for (const field of fields) {
+    const key = JSON.stringify([field.ns, ...field.path]), owned = ledger[key]
+    let op: SettingsPathOp | undefined
+    if (ms !== undefined) {
+      ledger[key] = { previous: owned && field.current === owned.written ? owned.previous : typeof field.current === 'number' ? field.current : null, written: ms }
+      if (field.current !== ms) op = { op: 'set', path: field.path, value: ms }
+    } else if (owned) {
+      if (field.current === owned.written) op = owned.previous === null
+        ? { op: 'unset', path: field.path }
+        : { op: 'set', path: field.path, value: owned.previous }
+      delete ledger[key]
+    }
+    if (op) (operations[field.ns] ??= []).push(op)
   }
+  return { ledger, operations }
+}
+
+async function applyLlmIdleTimeout(ctx: Context, scope: SettingsScope<ToolsSettings>, seconds: number): Promise<void> {
+  const ms = timeoutMsOf(seconds)
+  const namespaces = Object.fromEntries([NS_DEEPSEEK, NS_PIAI].flatMap(ns => {
+    const value = readSettingsNamespace(ctx, ns)
+    return value === undefined ? [] : [[ns, value]]
+  }))
+  const previous = scope.get().llmTimeoutManaged ?? {}
+  const { ledger, operations } = planTimeoutOverrides(namespaces, seconds, previous)
+  // Record before applying; clear recovery state only after restoration succeeds.
+  const changed = JSON.stringify(ledger) !== JSON.stringify(previous)
+  if (ms !== undefined && changed) await scope.update({ llmTimeoutManaged: ledger })
+  for (const [ns, ops] of Object.entries(operations)) await mutateSettingsNamespace(ctx, ns, ops)
+  if (ms === undefined && changed) await scope.update({ llmTimeoutManaged: ledger })
   const fetchLayer = await applyFetchTimeout(ms)
   if (fetchLayer === 'unavailable') {
     console.warn('[ypuddin-dsh-tools] 模型超时:拿不到 Node fetch 的全局 dispatcher,响应头 / 正文超时仍是 undici 默认 300s')
@@ -284,13 +288,14 @@ function piAiNeedsStamp(ctx: Context, seconds: number): boolean {
 }
 
 export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
+  let disposed = false
   let lastPicker: boolean | undefined
   let lastImageMb: number | undefined
   let lastNoOpen: boolean | undefined
   let lastTimeoutSec: number | undefined
   let chain: Promise<void> = Promise.resolve()
   const enqueue = (op: () => Promise<void>, label: string): void => {
-    chain = chain.then(op).catch((error: unknown) => { console.warn(`[ypuddin-dsh-tools] ${label}失败:`, error) })
+    chain = chain.then(async () => { if (!disposed) await op() }).catch((error: unknown) => { console.warn(`[ypuddin-dsh-tools] ${label}失败:`, error) })
   }
   const sync = (): void => {
     const value = scope.get()
@@ -317,7 +322,7 @@ export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSe
     const timeoutSec = picker && typeof value.llmIdleTimeoutSec === 'number' ? value.llmIdleTimeoutSec : 0
     if (timeoutSec !== lastTimeoutSec) {
       lastTimeoutSec = timeoutSec
-      enqueue(() => applyLlmIdleTimeout(ctx, timeoutSec), '模型超时覆盖')
+      enqueue(() => applyLlmIdleTimeout(ctx, scope, timeoutSec), '模型超时覆盖')
     }
   }
   const unwatch = scope.watch(() => { sync() })
@@ -326,8 +331,8 @@ export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSe
   const unlisten = ctx.on('settings/document-updated', (ns) => {
     if (ns !== NS_PIAI || lastTimeoutSec === undefined || !piAiNeedsStamp(ctx, lastTimeoutSec)) return
     const sec = lastTimeoutSec
-    enqueue(() => applyLlmIdleTimeout(ctx, sec), '新 provider 超时补章')
+    enqueue(() => applyLlmIdleTimeout(ctx, scope, sec), '新 provider 超时补章')
   })
   sync()
-  return () => { unwatch(); unlisten() }
+  return () => { disposed = true; unwatch(); unlisten() }
 }

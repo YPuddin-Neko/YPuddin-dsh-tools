@@ -103,6 +103,8 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
     observer = new MutationObserver((records) => {
       let touched = false
       for (const record of records) {
+        const target = record.target instanceof Element ? record.target : record.target.parentElement
+        if (target?.closest(SELECTOR) != null) { touched = true; break }
         for (const node of record.addedNodes) {
           if (node instanceof Element && (node.matches(SELECTOR) || node.querySelector(SELECTOR) !== null)) { touched = true; break }
         }
@@ -114,7 +116,7 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
       }
       if (touched) { syncFeed(); repaint() }
     })
-    observer.observe(document.body, { childList: true, subtree: true })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
     syncFeed()
     repaint()
   }

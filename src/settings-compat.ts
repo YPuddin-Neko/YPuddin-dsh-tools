@@ -35,9 +35,9 @@ export interface SettingsScope<T extends object> {
 
 type VolatileLike = { get(): unknown }
 type SettingsService = {
-  update?: (namespace: string, patch: object) => Promise<void>
-  mutate?: (namespace: string, ops: readonly SettingsPathOp[]) => Promise<void>
-  describe?: () => readonly { ns: string; value: unknown }[]
+  update?: (namespace: string, patch: object, expectedRevision?: number) => Promise<void>
+  mutate?: (namespace: string, ops: readonly SettingsPathOp[], expectedRevision?: number) => Promise<void>
+  describe?: () => readonly { ns: string; value: unknown; revision?: number }[]
 }
 
 function isVolatile(value: unknown): value is VolatileLike {
@@ -69,8 +69,16 @@ export function createSettingsScope(ctx: Context, config: unknown): SettingsScop
       return onUpdate
     },
     update: async (patch) => {
-      if (typeof service?.update !== 'function') throw new Error('DSH settings service does not support live updates')
-      await afterConfigChange(() => service.update!(ctx.fiber.entry?.options.id ?? SETTINGS_NAMESPACE, patch))
+      const namespace = ctx.fiber.entry?.options.id ?? SETTINGS_NAMESPACE
+      // Toolbox fields are complete values. Native update() recursively merges
+      // objects, so {} would leave stale recovery-ledger entries forever.
+      if (typeof service?.mutate === 'function') {
+        const ops = Object.entries(patch).map(([key, value]): SettingsPathOp => ({ op: 'set', path: [key], value }))
+        await afterConfigChange(() => service.mutate!(namespace, ops))
+      } else {
+        if (typeof service?.update !== 'function') throw new Error('DSH settings service does not support live updates')
+        await afterConfigChange(() => service.update!(namespace, patch))
+      }
     },
   }
 }
@@ -85,16 +93,21 @@ export function readSettingsNamespace(ctx: Context, namespace: string): Record<s
     : undefined
 }
 
+/** Capture the native optimistic-write revision along with a synchronous read. */
+export function settingsRevision(ctx: Context, namespace: string): number | undefined {
+  return settingsOf(ctx)?.describe?.().find(entry => entry.ns === namespace)?.revision
+}
+
 /** Apply path-addressed updates to another plugin's volatile settings. */
-export async function mutateSettingsNamespace(ctx: Context, namespace: string, ops: readonly SettingsPathOp[]): Promise<void> {
+export async function mutateSettingsNamespace(ctx: Context, namespace: string, ops: readonly SettingsPathOp[], expectedRevision?: number): Promise<void> {
   const service = settingsOf(ctx)
   if (typeof service?.mutate !== 'function') throw new Error('DSH settings service does not support path mutations')
-  await afterConfigChange(() => service.mutate!(namespace, ops))
+  await afterConfigChange(() => service.mutate!(namespace, ops, expectedRevision))
 }
 
 /** Merge-update another plugin's volatile settings section. */
-export async function updateSettingsNamespace(ctx: Context, namespace: string, patch: object): Promise<void> {
+export async function updateSettingsNamespace(ctx: Context, namespace: string, patch: object, expectedRevision?: number): Promise<void> {
   const service = settingsOf(ctx)
   if (typeof service?.update !== 'function') throw new Error('DSH settings service does not support section updates')
-  await afterConfigChange(() => service.update!(namespace, patch))
+  await afterConfigChange(() => service.update!(namespace, patch, expectedRevision))
 }

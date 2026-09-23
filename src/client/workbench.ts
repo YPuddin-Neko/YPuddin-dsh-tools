@@ -1137,6 +1137,9 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   let menuEl: HTMLDivElement | null = null
   const tabs: TabRec[] = []
   let activeTab: TabRec | undefined
+  // Unsaved buffers remain owned by their original session when navigation changes.
+  const sessionDrafts = new Map<string, { tabs: TabRec[]; active?: TabRec }>()
+  let saving = false
   let activePage: 'files' | 'git' | 'web' | 'term' | 'dlv' = 'files'
   let gitPanel: GitPanel | undefined
   let webPanel: WebPanel | undefined
@@ -1279,6 +1282,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
 
   const uploadFiles = async (files: readonly File[], targetDir: string): Promise<void> => {
     if (sessionId === undefined || files.length === 0) return
+    const uploadSession = sessionId
     busy = true
     let done = 0
     try {
@@ -1293,12 +1297,12 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
         const rel = joinRel(targetDir, relName)
         const dataB64 = await fileToB64(file)
         try {
-          await wput({ op: 'upload', sessionId, rel, dataB64 })
+          await wput({ op: 'upload', sessionId: uploadSession, rel, dataB64 })
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err)
           if (!msg.includes('已存在')) throw err
           if (!window.confirm(`${relName} 已存在,覆盖?`)) continue
-          await wput({ op: 'upload', sessionId, rel, dataB64, overwrite: true })
+          await wput({ op: 'upload', sessionId: uploadSession, rel, dataB64, overwrite: true })
         }
         done++
       }
@@ -1539,6 +1543,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       if (activeTab === base) presentTab(base)
       renderTabs()
     } catch (err) {
+      if (!mounted || !tabs.includes(base)) return
       failWith(err)
       closeTabSilently(base)
     }
@@ -1569,18 +1574,23 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
 
   const saveFile = async (): Promise<void> => {
     const tab = activeTab
-    if (sessionId === undefined || tab === undefined || tab.kind !== 'text') return
+    if (sessionId === undefined || tab === undefined || tab.kind !== 'text' || saving) return
     syncActiveIntoTab()
+    const owner = sessionId, written = tab.content
+    saving = true
     saveBtn.disabled = true
     try {
-      await wput({ op: 'write', sessionId, rel: tab.rel, content: tab.content })
-      setDirty(tab, false)
+      await wput({ op: 'write', sessionId: owner, rel: tab.rel, content: written })
+      if (!mounted || sessionId !== owner || !tabs.includes(tab)) return
+      syncActiveIntoTab()
+      setDirty(tab, tab.content !== written)
       setStatus('')
-      saveBtn.textContent = '已保存'
+      saveBtn.textContent = tab.dirty ? '保存' : '已保存'
       setTimeout(() => { saveBtn.textContent = '保存' }, 1200)
     } catch (err) {
-      failWith(err)
+      if (mounted && sessionId === owner) failWith(err)
     } finally {
+      saving = false
       saveBtn.disabled = false
     }
   }
@@ -1999,8 +2009,10 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   // ---------- data ----------
   const loadLevel = async (rel: string): Promise<void> => {
     if (sessionId === undefined) return
+    const requestedSession = sessionId
     try {
       const level = await wput<{ root: boolean; name?: string; rootPath?: string } & WbLevel>({ op: 'list', sessionId, rel })
+      if (!mounted || requestedSession !== sessionId) return
       if (!level.root) {
         hasRoot = false
         renderTree()
@@ -2014,6 +2026,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       levels.set(rel, { entries: level.entries, truncated: level.truncated })
       setStatus('')
     } catch (err) {
+      if (!mounted || requestedSession !== sessionId) return
       failWith(err)
       if (rel !== '') expanded.delete(rel)
     }
@@ -2304,19 +2317,32 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
 
   // ---------- feature gate + session follow ----------
   const resetForSession = (): void => {
+    exitSearch()
+    if (searchTimer !== undefined) clearTimeout(searchTimer)
+    levels.clear(); expanded.clear(); hasRoot = false
     tabs.splice(0)
     activeTab = undefined
     backToTree()
     renderTabs()
     if (open) void loadRoot()
-    if (activePage === 'git') gitPanel?.refresh()
+    gitPanel?.refresh()
+    if (activePage === 'dlv') dlvPanel?.onShow()
   }
   const syncSession = (): void => {
     const next = sessions.get()
     if (next === sessionId) return
-    if (anyDirty() && !window.confirm('切换会话:有未保存的修改,离开将丢失。确定?')) return
+    syncActiveIntoTab()
+    if (sessionId !== undefined && anyDirty()) {
+      sessionDrafts.set(sessionId, { tabs: [...tabs], active: activeTab })
+    } else if (sessionId !== undefined) sessionDrafts.delete(sessionId)
     sessionId = next
     resetForSession()
+    const draft = next === undefined ? undefined : sessionDrafts.get(next)
+    if (draft !== undefined) {
+      tabs.push(...draft.tabs)
+      if (draft.active !== undefined) presentTab(draft.active)
+      renderTabs()
+    }
   }
   const unsubscribeSessions = sessions.subscribe(syncSession)
 
@@ -2356,6 +2382,8 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   syncEnabled()
 
   return () => {
+    mounted = false
+    sessionId = undefined
     unsubscribeStore()
     unsubscribeSessions()
     document.body.style.paddingRight = ''

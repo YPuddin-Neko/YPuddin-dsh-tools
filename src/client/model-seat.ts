@@ -43,7 +43,7 @@ type DirectoryState = {
 type SessionModelDirectory = {
   store: { getSnapshot(): DirectoryState; subscribe(callback: () => void): () => void }
   load(): Promise<unknown>
-  select(selection: Selection): Promise<void>
+  select(selection: Selection): Promise<void | { ok: boolean; error?: { message?: string; code?: string } }>
 }
 /** `ctx.modelDirectories`(原生 ModelDirectoryResolver)的最小面。 */
 export type ModelDirectoriesService = { directoryFor(sessionId: string): SessionModelDirectory }
@@ -590,8 +590,6 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   const [borrowError, setBorrowError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
-  /** 自动能力探测已经覆盖到哪个目录版本;同模型能力变更时允许再探一次。 */
-  const autoRefreshKeyRef = useRef('')
   const rootRef = useRef<HTMLDivElement | null>(null)
   /** 模型名的外框;名字比框宽就开左右往返滚动(定宽上限见 CSS)。 */
   const nameRef = useRef<HTMLSpanElement | null>(null)
@@ -651,58 +649,23 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     const efforts = model.reasoning?.efforts.map(effort => `${effort.id}:${effort.name}`).join(',') ?? ''
     return `${model.id}:${model.reasoning?.defaultEffort ?? ''}:${efforts}`
   }).join('|')}`).join('||')
-  // 梯子一挂载就拉,不等弹层打开:借了格的模型(键 xhigh 指着 wire high)在梯子到位前
-  // 只能按键名显示,触发钮会写着「超大杯」、点开却是「大杯」。每个模型一页只拉一次。
+  // Read on catalog changes and popup transitions. The Host modelProbe owns
+  // automatic capability writes; opening this UI must not bypass its switch.
+  // Failed reads remain retryable rather than caching null for the page lifetime.
   useEffect(() => {
-    if (current === null || ladderModel === undefined || Object.hasOwn(ladders, ladderKey)) return
+    if (current === null || ladderModel === undefined) return
+    const controller = new AbortController()
     const key = ladderKey
-    let cancelled = false
-    void fetch(`/ypuddin/effort-ladder?provider=${encodeURIComponent(current.provider)}&model=${encodeURIComponent(ladderModel)}`)
-      .then(async (res) => (res.ok ? await res.json() as Ladder : null))
-      .catch(() => null)
-      .then((value) => {
-        if (cancelled) return
-        setLadders(prev => ({ ...prev, [key]: value }))
-      })
-    return () => { cancelled = true }
-  }, [ladderKey])
-
-  // The manual refresh button exists for an explicit endpoint probe. Run the
-  // same probe automatically when the seat is opened or the shared catalog's
-  // reasoning metadata changes, so adding a model does not leave a stale
-  // cached `null` ladder behind. Failures release the key and remain retryable
-  // through the button without interrupting the current slider.
-  useEffect(() => {
-    if (!open || current === null || ladderModel === undefined || ladders[ladderKey]?.refreshable !== true) return
-    const refreshKey = `${ladderKey}|${catalogFingerprint}`
-    if (autoRefreshKeyRef.current === refreshKey) return
-    autoRefreshKeyRef.current = refreshKey
-    let cancelled = false
-    void fetch('/ypuddin/effort-ladder', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ op: 'refresh', provider: current.provider, model: ladderModel }),
-    })
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({})) as { ladder?: string[]; toggle?: boolean; mapping?: Record<string, string | null>; refreshable?: boolean }
+    void fetch(`/ypuddin/effort-ladder?provider=${encodeURIComponent(current.provider)}&model=${encodeURIComponent(ladderModel)}`, { signal: controller.signal })
+      .then(async res => {
         if (!res.ok) throw new Error(`HTTP ${String(res.status)}`)
-        if (cancelled) return
-        setLadders(prev => ({
-          ...prev,
-          [ladderKey]: {
-            ladder: body.ladder ?? [],
-            toggle: body.toggle === true,
-            mapping: body.mapping ?? {},
-            refreshable: body.refreshable !== false,
-          },
-        }))
-        await directory?.load().catch(() => undefined)
+        return await res.json() as Ladder
       })
-      .catch(() => {
-        if (!cancelled && autoRefreshKeyRef.current === refreshKey) autoRefreshKeyRef.current = ''
-      })
-    return () => { cancelled = true }
-  }, [open, ladderKey, ladderModel, catalogFingerprint, ladders])
+      .then(value => { if (!controller.signal.aborted) setLadders(prev => ({ ...prev, [key]: value })) })
+      .catch(() => { /* keep last good data; reopening or manual refresh retries */ })
+    return () => { controller.abort() }
+  }, [ladderKey, catalogFingerprint, open])
+  useEffect(() => { setPending(null); setDrag(null); setBorrowError(null) }, [ladderKey])
   const stale = current !== null && exact === undefined && state.status !== 'loading'
   const reasoning = target?.reasoning
   const ladder = ladders[ladderKey] ?? undefined
@@ -759,8 +722,6 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     return () => { clearTimeout(timer) }
   }, [shownKey])
 
-  if (!enabled) return null
-
   const modelLabel = current === null
     ? (state.status === 'loading' ? '加载中…' : '选择模型')
     : (exact?.name ?? exact?.id ?? current.model)
@@ -785,8 +746,18 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     box.style.removeProperty('--yp-scroll-dur')
   }, [open, pane, modelLabel])
 
-  const select = (selection: Selection): void => {
-    void directory?.select(selection).catch(() => { /* 失败落在目录 store 的 error 上 */ })
+  if (!enabled) return null
+
+  const select = async (selection: Selection): Promise<void> => {
+    try {
+      if (directory === undefined) throw new Error('模型目录未就绪')
+      const result = await directory.select(selection)
+      if (result !== undefined && !result.ok) throw new Error(result.error?.message ?? '模型选择失败')
+      setBorrowError(null)
+    } catch (error) {
+      setPending(null)
+      setBorrowError(error instanceof Error ? error.message : String(error))
+    }
   }
   const commitEffort = (index: number): void => {
     const stop = stops[Math.max(0, Math.min(last, index))]
@@ -824,7 +795,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
    * 档位表来自目录,只换梯子它不会变。
    */
   const refreshLadder = (): void => {
-    if (current === null || ladderModel === undefined || refreshing || ladder?.refreshable !== true) return
+    if (current === null || ladderModel === undefined || refreshing || ladder?.refreshable === false) return
     const key = ladderKey
     setRefreshing(true)
     setRefreshError(null)
@@ -964,7 +935,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         // 端点上新增 / 换掉档位后不必重启:这里主动让宿主重新探一次这个模型的能力。
         title: refreshError ?? '重新获取该模型的思考强度档位',
         'aria-label': '刷新思考强度档位',
-        disabled: refreshing || current === null,
+        disabled: refreshing || current === null || ladder?.refreshable === false,
         onClick: () => { refreshLadder() },
       }, h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true },
         h('path', {

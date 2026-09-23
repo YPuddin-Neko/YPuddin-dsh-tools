@@ -12,7 +12,7 @@ import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { parseDocument } from 'yaml'
+import { isMap, isSeq, parseDocument } from 'yaml'
 import { sampleOwnHostnames } from './hostnames.ts'
 import { classifyConfigRequest } from './config-route.ts'
 
@@ -60,6 +60,37 @@ export async function readPatch(): Promise<ReturnType<typeof parseDocument>> {
     // No patch file yet: start from an empty sequence.
   }
   return parseDocument(text)
+}
+
+/** Maintain a marked override without consuming user-authored config rows. */
+export function setOwnedConfigOverride(
+  doc: ReturnType<typeof parseDocument>, id: string, owner: string,
+  override: Record<string, unknown> | undefined,
+  legacy: (row: Record<string, unknown>) => boolean,
+  defaults: Record<string, unknown> = {},
+): boolean {
+  const seq = doc.contents
+  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表')
+  const rows = doc.toJS() as Record<string, unknown>[]
+  const owned = rows.map((row, i) => {
+    const node = seq.items[i]
+    return row?.id === id && ((isMap(node) && node.commentBefore?.includes(owner) === true) || legacy(row))
+  })
+  const inherited = { ...defaults }
+  rows.forEach((row, i) => {
+    if (!owned[i] && row?.id === id && typeof row.config === 'object' && row.config !== null) Object.assign(inherited, row.config)
+  })
+  const desired = override === undefined ? undefined : { id, config: { ...inherited, ...override } }
+  const mine = rows.filter((_, i) => owned[i])
+  if (desired === undefined && mine.length === 0) return false
+  if (desired !== undefined && mine.length === 1 && JSON.stringify(mine[0]) === JSON.stringify(desired)) return false
+  for (let i = rows.length - 1; i >= 0; i--) if (owned[i]) doc.deleteIn([i])
+  if (desired !== undefined) {
+    const node = doc.createNode(desired)
+    if (isMap(node)) node.commentBefore = ` ${owner}`
+    seq.add(node)
+  }
+  return true
 }
 
 /** Largest management PUT body: skill content can be sizeable, unlike a settings patch. */

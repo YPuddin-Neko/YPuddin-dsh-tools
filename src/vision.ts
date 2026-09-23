@@ -32,7 +32,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { settingsNamespace } from './constants.ts'
-import { readSettingsNamespace, updateSettingsNamespace } from './settings-compat.ts'
+import { readSettingsNamespace, updateSettingsNamespace, settingsRevision } from './settings-compat.ts'
 import type { SettingsScope } from './settings-compat.ts'
 
 const PI_AI_NAMESPACE = settingsNamespace('llm-pi-ai')
@@ -162,6 +162,7 @@ function splitKey(key: string): [string, string] {
  */
 export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSettingsSlice>): () => void {
   const fiber = ctx.inject(['llm', 'settings'], (visionCtx) => {
+    let disposed = false
     let tail: Promise<void> = Promise.resolve()
     const enqueue = (op: () => Promise<void>): void => {
       tail = tail.then(op).catch((err: unknown) => {
@@ -182,12 +183,15 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
      * global fallback there is nowhere to route, so it stays text-only.
      */
     const sync = (): void => enqueue(async () => {
+      if (disposed) return
       const vision = scope.get()
+      const revision = settingsRevision(visionCtx, PI_AI_NAMESPACE)
       const settings = piAiSettings(visionCtx)
       if (settings?.providers === undefined) return
       const managed: Record<string, string[] | null> = { ...vision.visionManaged }
       let managedDirty = false
-      const hasFallback = vision.visionGlobalModel !== ''
+      const [fallbackProvider, fallbackModel] = splitKey(vision.visionGlobalModel)
+      const hasFallback = settings.providers[fallbackProvider]?.models?.some(entry => entry.id === fallbackModel) === true
       const wantImage = (key: string): boolean =>
         vision.visionEnabled && (vision.visionModels.includes(key) || hasFallback)
       const providerPatches: Record<string, { models: unknown[] }> = {}
@@ -211,6 +215,10 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
             const previous = managed[key]
             delete managed[key]
             managedDirty = true
+            // Restore only our own declaration. A later manual change belongs
+            // to the user, even when this feature is being disabled.
+            const applied = [...new Set([...effectiveInput({ input: previous ?? undefined }, provider), 'image'])]
+            if (JSON.stringify(entry.input) !== JSON.stringify(applied)) return entry
             changed = true
             // Restore the pre-write declaration. A null or empty record means
             // the model had no meaningful `input` of its own, so drop the
@@ -227,9 +235,9 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
         if (changed) providerPatches[pid] = { models: nextModels }
       }
       if (Object.keys(providerPatches).length > 0) {
-        await updateSettingsNamespace(visionCtx, PI_AI_NAMESPACE, { providers: providerPatches })
+        await updateSettingsNamespace(visionCtx, PI_AI_NAMESPACE, { providers: providerPatches }, revision)
       }
-      if (managedDirty) await scope.update({ visionManaged: managed })
+      if (managedDirty && !disposed) await scope.update({ visionManaged: managed })
     })
 
     visionCtx.effect(() => {
@@ -239,6 +247,7 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
       })
       sync()
       return () => {
+        disposed = true
         unwatchOwn()
         unwatchPi()
       }
@@ -260,6 +269,7 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
       const key = `${options.provider}/${options.model}`
       if (key === vision.visionGlobalModel || vision.visionModels.includes(key)) return next()
       const [provider, model] = splitKey(vision.visionGlobalModel)
+      if (!piai.providers[provider]?.models?.some(entry => entry.id === model)) return next()
       const { reasoningEffort: _dropped, ...rest } = options
       visionCtx.logger.info(`ypuddin-dsh-tools vision: rerouting image request ${key} -> ${vision.visionGlobalModel}`)
       return visionCtx.llm.stream({ ...rest, provider, model })

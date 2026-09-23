@@ -12,7 +12,7 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/skills
  */
 
-import { readdir, rm, mkdir, writeFile } from 'node:fs/promises'
+import { readdir, rm, mkdir, writeFile, rename, mkdtemp } from 'node:fs/promises'
 import { join, dirname, resolve, isAbsolute, sep } from 'node:path'
 import { homedir } from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -111,13 +111,33 @@ async function addBundle(name: string, files: BundleFile[], root: SkillRootId = 
   if (files.length === 0) throw new Error('bundle 为空')
   if (!files.some((f) => f.path === 'SKILL.md')) throw new Error('bundle 根目录必须有 SKILL.md')
   const bundleDir = join(rootPath(root), name)
-  await rm(bundleDir, { recursive: true, force: true })
   for (const f of files) {
     if (!validBundlePath(f.path)) throw new Error(`非法 bundle 路径:${f.path}`)
     const dest = resolve(bundleDir, f.path)
     if (dest !== bundleDir && !dest.startsWith(bundleDir + sep)) throw new Error(`路径越界:${f.path}`)
-    await mkdir(dirname(dest), { recursive: true })
-    await writeFile(dest, Buffer.from(f.dataB64, 'base64'))
+  }
+  await mkdir(rootPath(root), { recursive: true })
+  const staging = await mkdtemp(join(rootPath(root), '.yp-skill-'))
+  const next = join(staging, 'next'), backup = join(staging, 'previous')
+  let backedUp = false
+  try {
+    await mkdir(next)
+    for (const f of files) {
+      const dest = resolve(next, f.path)
+      await mkdir(dirname(dest), { recursive: true })
+      await writeFile(dest, Buffer.from(f.dataB64, 'base64'))
+    }
+    try { await rename(bundleDir, backup); backedUp = true } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    try { await rename(next, bundleDir) } catch (error) {
+      if (backedUp) { await rename(backup, bundleDir); backedUp = false }
+      throw error
+    }
+    backedUp = false
+  } finally {
+    // If rollback itself fails, retain the previous bundle for recovery.
+    if (!backedUp) await rm(staging, { recursive: true, force: true })
   }
 }
 

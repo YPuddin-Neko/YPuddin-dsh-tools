@@ -38,8 +38,10 @@ export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice
   optThinkEffort: boolean
   /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH defaults: 3.5MB ≤ rc.8, 20MiB + 2048px/4MiB normalization ≥ 0.1.1). Patches attachment-local incl. normalization caps; needs a restart. */
   imageMaxMb: number
-  /** 模型流空闲超时(秒):写进 llm-deepseek 顶层与 llm-pi-ai 每个 provider 的 streamIdleTimeoutMs;0=不干预(各回默认 300s)。随总开关生效,settings 热应用即时生效。 */
+  /** 模型流空闲超时(秒):写进 llm-deepseek 顶层与 llm-pi-ai 每个 provider 的 streamIdleTimeoutMs;0=撤销插件覆盖，恢复此前配置。随总开关生效,settings 热应用即时生效。 */
   llmIdleTimeoutSec: number
+  /** Internal recovery ledger for timeout fields written by the toolbox. */
+  llmTimeoutManaged: Record<string, { previous: number | null; written: number }>
   /** 模型能力自动探测:llm-pi-ai 里没写 reasoningEfforts 的模型条目,按端点元数据(llm-deck /api/models、llama.cpp /props)自动补思考档位与房规 compat;只补空缺不覆盖、启动+配置变化时各探一次;默认开。 */
   modelProbe: boolean
   /** 子代理模型路由 provider(与 subModel 成对;空=继承父会话)。写补丁层 tool-subagent.agentOptions,热重载,新委派生效。 */
@@ -142,6 +144,7 @@ export const Config = z.object({
   optThinkEffort: z.boolean().default(true).volatile(),
   imageMaxMb: z.natural().min(0).max(200).default(0).volatile(),
   llmIdleTimeoutSec: z.natural().min(0).max(86400).default(0).volatile(),
+  llmTimeoutManaged: z.dict(z.object({ previous: z.union([z.number(), z.const(null)]), written: z.number() })).default({}).volatile(),
   modelProbe: z.boolean().default(true).volatile(),
   subProvider: z.string().default('').volatile(),
   subModel: z.string().default('').volatile(),

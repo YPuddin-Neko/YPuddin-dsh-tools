@@ -78,7 +78,8 @@ export function buildDeliverablesPanel(deps: {
   el.append(strip, scroll)
 
   let loadedFor: string | undefined
-  let loading = false
+  let request = 0
+  let disposed = false
 
   const render = (rows: readonly DeliverableRow[]): void => {
     scroll.textContent = ''
@@ -135,21 +136,25 @@ export function buildDeliverablesPanel(deps: {
   }
 
   const load = (force: boolean): void => {
+    if (disposed) return
     const sessionId = deps.getSessionId()
+    const token = ++request
     if (sessionId === undefined) {
       loadedFor = undefined
       render([])
       return
     }
-    if (loading || (!force && loadedFor === sessionId)) return
-    loading = true
+    if (!force && loadedFor === sessionId) return
+    if (loadedFor !== sessionId) render([])
     dput<{ items: DeliverableRow[] }>({ op: 'deliverables', sessionId })
       .then((data) => {
+        if (disposed || token !== request || deps.getSessionId() !== sessionId) return
         loadedFor = sessionId
         render(data.items)
       })
-      .catch((err: unknown) => { deps.setStatus(err instanceof Error ? err.message : String(err)) })
-      .finally(() => { loading = false })
+      .catch((err: unknown) => {
+        if (!disposed && token === request && deps.getSessionId() === sessionId) deps.setStatus(err instanceof Error ? err.message : String(err))
+      })
   }
   refreshBtn.addEventListener('click', () => { load(true) })
 
@@ -158,6 +163,6 @@ export function buildDeliverablesPanel(deps: {
     // Re-pull on every show: cheap (one event-log replay host-side) and the
     // session usually produced more since the last look.
     onShow: () => { load(true) },
-    dispose: () => { el.remove() },
+    dispose: () => { disposed = true; request++; el.remove() },
   }
 }

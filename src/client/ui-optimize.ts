@@ -87,6 +87,46 @@ nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_m
 nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] [class*='_markPosition']:has(+ [class*='_markPosition'] + [class*='_markPosition'] button[class*='_markActive']) button::before {
   width: 15px;
 }
+/* DSH 0.1.7 removed the _markPosition wrappers and changed the native mark
+   geometry from a width-only tick to width + scaleX(.6/.4). Keep the legacy
+   selectors above for older hosts, and explicitly cover the current direct
+   button layout. Without the transform override, setting width:12/20/32
+   still renders 4.8/12/19.2px and the advertised ripple appears absent. */
+[class*='_marks'] > button[class*='_markUnloaded']::before {
+  width: 12px;
+  transform: translateY(-50%) scaleX(1);
+  opacity: .82;
+}
+[class*='_marks'] > button[class*='_markPreview']::before {
+  width: 32px;
+  transform: translateY(-50%) scaleX(1);
+  background: var(--dsw-alias-brand-primary);
+}
+[class*='_marks'] > button[class*='_markPreview'] + button[class*='_mark']::before,
+[class*='_marks'] > button[class*='_mark']:has(+ button[class*='_markPreview'])::before {
+  width: 20px;
+  transform: translateY(-50%) scaleX(1);
+}
+[class*='_marks'] > button[class*='_markPreview'] + button[class*='_mark'] + button[class*='_mark']:not([class*='_markActive'])::before,
+[class*='_marks'] > button[class*='_mark']:has(+ button[class*='_mark'] + button[class*='_markPreview']):not([class*='_markActive'])::before {
+  width: 15px;
+  transform: translateY(-50%) scaleX(1);
+}
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] > button[class*='_markActive']::before {
+  width: 32px;
+  transform: translateY(-50%) scaleX(1);
+  background: var(--dsw-alias-brand-primary);
+}
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] > button[class*='_mark']:has(+ button[class*='_markActive'])::before,
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] > button[class*='_markActive'] + button[class*='_mark']::before {
+  width: 20px;
+  transform: translateY(-50%) scaleX(1);
+}
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] > button[class*='_mark']:has(+ button[class*='_mark'] + button[class*='_markActive']):not([class*='_markActive'])::before,
+nav:has(> [role='tooltip']):not(:has(button[class*='_markPreview'])) [class*='_marks'] > button[class*='_markActive'] + button[class*='_mark'] + button[class*='_mark']:not([class*='_markActive'])::before {
+  width: 15px;
+  transform: translateY(-50%) scaleX(1);
+}
 @media (prefers-reduced-motion: reduce) {
   [class*='_marks'] button[class*='_mark']::before { transition: none; }
 }
@@ -300,8 +340,12 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const nav = document.querySelector("[class*='_marks']")?.closest('nav')
     const tooltip = nav?.querySelector<HTMLElement>(":scope > [role='tooltip']")
     if (nav === undefined || nav === null || tooltip === undefined || tooltip === null) return
-    const key = tooltip.style.getPropertyValue('--turn-natural-position')
     let turn: number | undefined
+    // DSH <=0.1.6 exposed a shared --turn-natural-position on each virtual
+    // row. DSH 0.1.7 instead gives the tooltip --turn-preview-center and
+    // points the hovered mark at it with aria-describedby. Support both so
+    // the date line remains a real feature after the host migration.
+    const key = tooltip.style.getPropertyValue('--turn-natural-position')
     if (key !== '') {
       for (const row of nav.querySelectorAll<HTMLElement>("[class*='_markPosition']")) {
         if (row.style.getPropertyValue('--turn-natural-position') !== key) continue
@@ -309,6 +353,27 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
         if (match !== null) turn = Number(match[0])
         break
       }
+    }
+    const describedId = tooltip.id
+    const described = describedId.length === 0 ? null
+      : Array.from(nav.querySelectorAll<HTMLButtonElement>("[class*='_mark']"))
+          .find(button => button.getAttribute('aria-describedby') === describedId) ?? null
+    const center = Number.parseFloat(tooltip.style.getPropertyValue('--turn-preview-center'))
+    if (turn === undefined && described !== null) {
+      const match = /\d+/.exec(described.getAttribute('aria-label') ?? '')
+      if (match !== null) turn = Number(match[0])
+    }
+    // The active mark deliberately has no aria-describedby in the host. Its
+    // tooltip still carries the visual center, so choose the nearest visible
+    // direct mark as the fallback for that case.
+    if (turn === undefined && Number.isFinite(center)) {
+      const marks = Array.from(nav.querySelectorAll<HTMLButtonElement>("[class*='_marks'] > button[class*='_mark']"))
+      const targetY = nav.getBoundingClientRect().top + center
+      const nearest = marks
+        .map(button => ({ button, distance: Math.abs(button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2 - targetY) }))
+        .sort((left, right) => left.distance - right.distance)[0]?.button
+      const match = /\d+/.exec(nearest?.getAttribute('aria-label') ?? '')
+      if (match !== null) turn = Number(match[0])
     }
     let line = tooltip.querySelector<HTMLElement>('.yp-rail-tip-time')
     if (line === null) {

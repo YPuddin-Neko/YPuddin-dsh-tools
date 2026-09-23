@@ -26,6 +26,7 @@ import type { GitPanel } from './workbench-git.ts'
 import { buildWebPanel } from './workbench-web.ts'
 import type { WebPanel } from './workbench-web.ts'
 import { buildTermPanel } from './workbench-term.ts'
+import { buildJobPanel } from './workbench-job.ts'
 import type { TermPanel } from './workbench-term.ts'
 import { buildDeliverablesPanel } from './workbench-deliverables.ts'
 import type { DeliverablesPanel } from './workbench-deliverables.ts'
@@ -1144,6 +1145,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   let gitPanel: GitPanel | undefined
   let webPanel: WebPanel | undefined
   let termPanel: TermPanel | undefined
+  let jobPanel: ReturnType<typeof buildJobPanel> | undefined
   let dlvPanel: DeliverablesPanel | undefined
 
   const setStatus = (message: string, kind: 'info' | 'error' = 'error'): void => {
@@ -1189,11 +1191,13 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     }
     // The frame poll runs only while the 浏览器 page is the visible one.
     webPanel?.setActive(page === 'web' && open)
-    if (page === 'term') {
+    jobPanel?.setActive(page === 'term' && open)
+    if (page === 'term' && jobPanel === undefined) {
       if (termPanel === undefined) {
         termPanel = buildTermPanel({ getSessionId: () => sessionId, setStatus, getFontSize: termFontSize })
         termPage.appendChild(termPanel.el)
       }
+      termPanel.el.style.display = ''
       termPanel.onShow()
     }
     if (page === 'dlv') {
@@ -2269,6 +2273,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       closeMenu()
       // Stop the browser frame poll while the panel is closed.
       webPanel?.setActive(false)
+      jobPanel?.setActive(false)
     }
   }
   const onToggle = (): void => { if (mounted) setOpen(!open) }
@@ -2278,11 +2283,22 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   // detail: 'git'(旧形)或 {page, rel?}——files+rel 时直接把那个文件开成页签。
   const onOpenPage = (e: Event): void => {
     if (!mounted) return
-    const detail = (e as CustomEvent<{ page?: unknown; rel?: unknown } | string>).detail
+    const detail = (e as CustomEvent<{ page?: unknown; rel?: unknown; sessionId?: unknown; jobId?: unknown; callId?: unknown } | string>).detail
     const page = typeof detail === 'string' ? detail : typeof detail?.page === 'string' ? detail.page : undefined
     const rel = typeof detail === 'string' ? undefined : typeof detail?.rel === 'string' ? detail.rel : undefined
     if (page === 'files' || page === 'git' || page === 'term' || page === 'dlv' || page === 'web') {
+      const job = typeof detail !== 'string' && page === 'term' && typeof detail?.jobId === 'string' ? detail.jobId : undefined
+      if (job !== undefined && (typeof detail === 'string' || detail.sessionId !== sessionId || sessionId === undefined)) return
       if (!open) setOpen(true)
+      if (job !== undefined && sessionId !== undefined) {
+        if (typeof detail === 'string' || typeof detail.callId !== 'string') return
+        jobPanel?.dispose()
+        jobPanel = buildJobPanel(sessionId, job, detail.callId, () => {
+          jobPanel?.dispose(); jobPanel = undefined; showPage('term')
+        })
+        if (termPanel !== undefined) termPanel.el.style.display = 'none'
+        termPage.appendChild(jobPanel.el)
+      }
       showPage(page)
       if (page === 'git') gitPanel?.refresh()
       if (page === 'files' && rel !== undefined && rel.length > 0) void openFile(rel)
@@ -2317,6 +2333,8 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
 
   // ---------- feature gate + session follow ----------
   const resetForSession = (): void => {
+    jobPanel?.dispose(); jobPanel = undefined
+    if (activePage === 'term') showPage('files')
     exitSearch()
     if (searchTimer !== undefined) clearTimeout(searchTimer)
     levels.clear(); expanded.clear(); hasRoot = false
@@ -2374,6 +2392,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       open = false
       panel.dataset.open = 'false'
       panel.style.display = 'none'
+      jobPanel?.setActive(false)
       syncReserve()
       closeMenu()
     }
@@ -2399,6 +2418,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     gitPanel?.dispose()
     webPanel?.dispose()
     termPanel?.dispose()
+    jobPanel?.dispose()
     dlvPanel?.dispose()
     panel.remove()
     uploadInput.remove()

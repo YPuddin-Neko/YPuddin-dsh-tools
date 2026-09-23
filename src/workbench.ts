@@ -29,7 +29,7 @@ import { toolResultOf } from './session-result.ts'
 
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, stat, lstat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rename, rm, stat, lstat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, extname, join, relative, isAbsolute, resolve, sep } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -41,6 +41,7 @@ import type { ToolsSettings } from './settings.ts'
 import { resolveSessionCwd } from './git.ts'
 import { HeadlessBrowser, detectBrowsers } from './browser-host.ts'
 import { installAgentBrowserTool } from './agent-browser.ts'
+import { readJobOutput } from './job-output.ts'
 import { readBody, denied, respondJson } from './manage-shared.ts'
 
 /** Web route the file panel talks to. */
@@ -233,7 +234,7 @@ async function searchContent(root: string, query: string): Promise<{ results: Wo
 
 /**
  * On-demand client chunks: heavyweight pure-JS libraries served straight from
- * this plugin's own node_modules at runtime (devDependencies resolved through
+ * this plugin's own node_modules at runtime (production dependencies resolved through
  * the installed tree), so they never bloat the main client bundle — the
  * better-sidebar lazy-chunk approach. Resolution is lazy and cached; a missing
  * package answers 404 with a readable reason instead of crashing the route.
@@ -471,6 +472,8 @@ async function handleProxy(rawUrl: string, res: ServerResponse): Promise<void> {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       'referrer-policy': 'no-referrer',
+      'content-security-policy': 'sandbox allow-scripts',
+      'x-content-type-options': 'nosniff',
     })
     res.end(html)
   } catch {
@@ -606,9 +609,24 @@ async function readEntry(path: string): Promise<
 
 /** Atomic write: a unique temp sibling receives the bytes, then renames over the target. */
 async function writeBytes(path: string, bytes: Buffer): Promise<{ size: number }> {
+  const before = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (before?.isSymbolicLink()) throw new Error('不能覆盖符号链接，请打开目标文件后保存')
+  if (before !== undefined && !before.isFile()) throw new Error('目标不是普通文件')
   const tmp = join(dirname(path), `.${basename(path)}.yp-save-${randomUUID()}.tmp`)
   try {
-    await writeFile(tmp, bytes, { flag: 'wx' })
+    await writeFile(tmp, bytes, { flag: 'wx', mode: before === undefined ? 0o666 : before.mode & 0o777 })
+    if (before !== undefined) await chmod(tmp, before.mode & 0o777)
+    const current = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (current?.isSymbolicLink() || current?.ino !== before?.ino || current?.dev !== before?.dev
+      || current?.mtimeMs !== before?.mtimeMs || current?.mode !== before?.mode) {
+      throw new Error('保存期间文件已被修改，请重新读取后保存')
+    }
     await rename(tmp, path)
   } catch (err) {
     await rm(tmp, { force: true }).catch(() => undefined)
@@ -854,7 +872,7 @@ async function handleWorkbenchRoute(
   try {
     const body = JSON.parse(await readBody(req, MAX_WORKBENCH_BODY_BYTES)) as {
       op?: unknown; sessionId?: unknown; rel?: unknown; to?: unknown; content?: unknown; dir?: unknown
-      recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown; url?: unknown
+      recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown; url?: unknown; jobId?: unknown; callId?: unknown
     }
     // The real-browser ops drive the host's headless Chrome — no session or
     // workspace involved (the settings page calls detect/restart too), so they
@@ -866,6 +884,9 @@ async function handleWorkbenchRoute(
     if (typeof body.sessionId !== 'string' || body.sessionId.length === 0 || body.sessionId.length > 200) {
       respondJson(res, 400, { error: 'sessionId 缺失' })
       return
+    }
+    if (body.op === 'jobOutput' && typeof body.jobId === 'string' && typeof body.callId === 'string') {
+      respondJson(res, 200, await readJobOutput(ctx, body.sessionId, body.jobId, body.callId)); return
     }
     // The embed probe needs no workspace — answer it before resolving the cwd
     // so a session without one can still use the browser tab.

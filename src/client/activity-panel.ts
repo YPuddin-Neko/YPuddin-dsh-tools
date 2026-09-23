@@ -23,7 +23,7 @@ import { WB_OPEN_PAGE_EVENT } from './workbench.ts'
 /** 面板要吃的注入:插件设置 store + 会话活动源(和宠物同一份推导)。 */
 export interface ActivityCornerProps extends Props { feed?: ActivityFeed }
 
-interface JobRow { id: string; label: string; status: string; detail: string | null; startedAt: number; finishedAt: number | null }
+interface JobRow { id: string; callId?: string; label: string; status: string; detail: string | null; startedAt: number; finishedAt: number | null }
 interface FileRow { path: string; rel: string | null; count?: number; lastTime?: number | null; exists?: boolean }
 interface FeedResponse {
   agents: JobRow[]
@@ -105,11 +105,11 @@ function jumpHint(): ReactNode {
   )
 }
 
-function JobLine(props: { row: JobRow; onOpenTerm?: () => void }): ReactNode {
+function JobLine(props: { row: JobRow; onOpenTerm?: (row: JobRow) => void }): ReactNode {
   const { row } = props
-  if (props.onOpenTerm !== undefined) {
-    const jump = (): void => { props.onOpenTerm?.() }
-    return h('button', { type: 'button', className: 'yp-act-jobrow', title: `${row.detail ?? row.label}\n点击拉起到工作台终端`, onClick: jump },
+  if (props.onOpenTerm !== undefined && /^bash-\d+$/.test(row.id)) {
+    const jump = (): void => { props.onOpenTerm?.(row) }
+    return h('button', { type: 'button', className: 'yp-act-jobrow', 'data-job-id': row.id, 'data-call-id': row.callId, title: `${row.detail ?? row.label}\n点击查看对应任务输出`, onClick: jump },
       h('span', { className: 'yp-act-joblabel' }, row.label),
       statusPill(row.status),
       h('span', { className: 'yp-act-filetime' }, timeLabel(row.finishedAt ?? row.startedAt)),
@@ -319,7 +319,10 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
     close(true)
   }
   const openFile = (rel: string): void => { jumpTo('files', rel) }
-  const openTerm = (): void => { jumpTo('term') }
+  const openTerm = (row: JobRow): void => {
+    window.dispatchEvent(new CustomEvent(WB_OPEN_PAGE_EVENT, { detail: { page: 'term', jobId: row.id, callId: row.callId, sessionId } }))
+    close(true)
+  }
 
   if (!enabled) return null
   const open = view === 'open'
@@ -351,7 +354,7 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
         ? h('div', { className: 'yp-act-none' }, sessionId.length === 0 ? '开始对话后,这里的智能体、产物、进程、来源会实时出现。' : '加载中…')
         : h('div', { className: 'yp-act-body' },
             h(Section, { id: 'agents', title: '智能体', count: feed.agents.length, collapsed: isCollapsed('agents'), onToggle: () => { toggleSection('agents') } }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
-            h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.id, row, onOpenTerm: openTerm }))),
+            h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.callId ?? row.id, row, onOpenTerm: openTerm }))),
             h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row, onOpenFile: openFile }))),
             h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row, onOpenFile: openFile }))),
           ),

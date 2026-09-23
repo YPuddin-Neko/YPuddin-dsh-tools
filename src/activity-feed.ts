@@ -42,6 +42,7 @@ interface SourceItem {
 /** 智能体/进程一行的公共形状(面板的 JobRow)。 */
 interface ActivityRow {
   id: string
+  callId?: string
   label: string
   status: string
   detail: string | null
@@ -118,6 +119,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
       if (call.name === 'bash' && call.args.run_in_background === true && typeof call.args.command === 'string') {
         procByCall.set(call.callId, {
           id: call.callId,
+          callId: call.callId,
           label: call.args.command,
           status: 'running',
           detail: null,

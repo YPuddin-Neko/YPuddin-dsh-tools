@@ -1,8 +1,13 @@
+import { mkdtempSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
-import { HeadlessBrowser } from '../src/browser-host.ts'
-import { BingSearchProvider } from '../src/web-search-bing.ts'
-assert.ok(process.env.DSH_HOME?.startsWith('/Volumes/Service/Dev/dsh-test/audit-bing-'), 'Separate Bing audit profile required')
+import { HeadlessBrowser } from '../../src/browser-host.ts'
+import { BingSearchProvider } from '../../src/web-search-bing.ts'
+// Always use a fresh anonymous profile, regardless of the caller's DSH_HOME.
+process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'yp-dsh-bing-audit-'))
+mkdirSync('output/playwright',{recursive:true})
 const browser = new HeadlessBrowser(() => '')
 const close = browser.closeTab.bind(browser)
 browser.closeTab = async id => {

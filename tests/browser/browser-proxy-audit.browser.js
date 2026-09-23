@@ -1,5 +1,10 @@
 (async page=>{
  if(!page.url().startsWith('http://127.0.0.1:3197/'))throw Error('Isolated 3197 required')
+  // Read-only proof that this host owns the disposable test workspace.
+  const markerResponse = await page.request.put('http://127.0.0.1:3197/ypuddin/workbench', {data:{op:'read',sessionId:'session-audit-a',rel:'.audit/environment.json'}})
+  if (!markerResponse.ok()) throw Error('Isolated workspace marker missing; refusing mutations')
+  const audit = JSON.parse((await markerResponse.json()).content)
+  if (audit.purpose !== 'ypuddin-dsh-tools-isolated-audit-v1' || audit.origin !== 'http://127.0.0.1:3197') throw Error('Wrong audit environment')
  const checks=[],check=(ok,name)=>{if(!ok)throw Error(JSON.stringify({failed:name,passed:checks}));checks.push(name)}
  const put=async(path,data)=>{const r=await page.request.put('http://127.0.0.1:3197'+path,{data});if(!r.ok())throw Error(await r.text());return r.json()}
  const browser=async(cmd,extra={})=>put('/ypuddin/workbench',{op:'browser',cmd,...extra})

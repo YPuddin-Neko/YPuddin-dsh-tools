@@ -6,8 +6,8 @@
 
 ## 环境与边界
 
-- 插件源码：`/Volumes/Service/Dev/YPuddin-dsh-tools`。
-- 独立宿主端口 3197；独立 `DSH_HOME`、`DSH_AGENTS_HOME`、Git 工作区均在 `/Volumes/Service/Dev/dsh-test/audit-017-0923/`。
+- 插件源码：`<plugin-checkout>`。
+- 独立宿主端口 3197；独立 `DSH_HOME`、`DSH_AGENTS_HOME`、Git 工作区均在 `<isolated-audit-root>/`。
 - 3198 仅用于本次代理验证，白名单只有 `127.0.0.1`；9986 是本地受控模型和网页服务。没有调用收费模型。
 - 美术素材只通过已有测试素材目录的链接读取。测试技能不写入用户的 `~/.agents`。
 - 生产进程和已有 3138 测试进程未停止、启动或重启。构建只更新插件源码对应的产物；生产进程切换由用户安排。
@@ -70,6 +70,8 @@
 
 ## 复现方式
 
+文件整理后，环境创建与标记校验以 [当前测试说明](../../tests/README.md) 为准；下列路径已更新，原始验收版本与结果保持不变。本机绝对路径已用占位符脱敏。
+
 浏览器脚本通过 Playwright CLI 执行，拒绝生产端口。先按 `tests/fixtures/setup-audit.mjs` 建立一个不存在的独立目录，启动本地 `audit-provider.mjs` 与3197宿主，用宿主打印的本次token认证浏览器。测试资料都在独立测试目录，不能指向生产配置。
 
 种子A/B只包含合法v4历史记录；运行 `AUDIT_WRITE a`、`AUDIT_WRITE b` 各一次，让本地模型夹具通过原生工具生命周期真正读取并写文件，再做产物测试。不要伪造 `tool/call` 记录替代实际工具链。初始system消息和逐条zstd frame与宿主格式一致。
@@ -79,18 +81,18 @@ pnpm typecheck
 pnpm test:migration
 pnpm bundle
 # 每次改bundle后只重启独立测试宿主，再用新token认证。
-playwright-cli run-code --filename=tests/host-audit.browser.js
-playwright-cli run-code --filename=tests/session-audit.browser.js
-playwright-cli run-code --filename=tests/race-audit.browser.js
-playwright-cli run-code --filename=tests/activity-audit.browser.js
-playwright-cli run-code --filename=tests/browser-proxy-audit.browser.js
-playwright-cli run-code --filename=tests/archive-audit.browser.js
-node tests/fixtures/add-audit-provider.mjs
-node tests/native-config-audit.mjs 'http://127.0.0.1:3197/?token=<本次测试token>'
+playwright-cli run-code --filename=tests/browser/host-audit.browser.js
+playwright-cli run-code --filename=tests/browser/session-audit.browser.js
+playwright-cli run-code --filename=tests/browser/race-audit.browser.js
+playwright-cli run-code --filename=tests/browser/activity-audit.browser.js
+playwright-cli run-code --filename=tests/browser/browser-proxy-audit.browser.js
+playwright-cli run-code --filename=tests/browser/archive-audit.browser.js
+node tests/integration/add-audit-provider.mjs
+node tests/integration/native-config-audit.mjs 'http://127.0.0.1:3197/?token=<本次测试token>'
 ```
 
 也可运行 `node tests/run-browser-audit.mjs <测试认证URL>` 顺序执行六组浏览器测试并检查结果。
 
-CLI有时会输出 `### Error` 而非可靠的非零退出码，必须检查返回内容中的断言结果。输出及截图在被Git忽略的 `output/playwright/`。匿名Bing测试 `tests/bing-live.ts` 只允许独立的 `audit-bing-*` profile，需要单独编译到 `.test-build/bing`；不要与会清理 `.test-build` 的迁移测试并行执行。
+CLI有时会输出 `### Error` 而非可靠的非零退出码，必须检查返回内容中的断言结果。输出及截图在被Git忽略的 `output/playwright/`。匿名Bing测试 `tests/integration/bing-live.ts` 现自动建立新的临时匿名profile，通过 `pnpm test:bing` 运行；逻辑回归与Bing分别编译到 `.test-build/unit`、`.test-build/bing`。
 
 没有以本次审查为由自动启动或升级用户的生产进程。外部账号、真实图像推理、mem0、长会话压力和完整美术状态覆盖仍是明确的验收边界。

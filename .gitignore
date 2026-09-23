@@ -1,19 +1,97 @@
-# 依赖与构建产物(npm 发布内容由 package.json "files" 决定,git 只存源码)
+# Dependencies and generated bundles. Keep pnpm-lock.yaml tracked.
 node_modules
-lib/
+/lib/
+/dist/
+/.pnpm-store/
+*.tsbuildinfo
 
-# 系统与备份杂物
-.DS_Store
-.src-backup-*.tar.gz
+# Local test environments, browser recordings, screenshots and reports.
+/.local/
+/.test-build/
+/.playwright-cli/
+/output/
+/coverage/
+/playwright-report/
+/test-results/
+/.cache/
+/tmp/
+/temp/
+
+# DSH runtime state, account sessions and locally generated art.
+.dsh/
+.agents/
+ypuddin-browser/
+theme-assets/
+pet-assets/
+/profiles/
+/sessions/
+/storages/
+/.agent-presets/
+session*.jsonl
+session*.jsonl.zstd
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+ypuddin-sub-tune.json
+.yp-dsh-audit.json
+.audit/
+# Legacy, local-only pet art sources. Source icons in src/ stay tracked.
+/assets/
+/pet-src/
+
+# Credentials and machine-specific environment. Sanitized examples are source.
+*.local
+*.local.*
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+credentials.*.json
+
+# Local archives/backups and exported release artifacts.
+*.tgz
+*.tar
+*.tar.gz
+*.tar.zst
+*.tar.xz
+*.tar.bz2
+*.zip
+*.7z
+*.bak
+*.orig
+*.tmp
 *.log
+*.log.*
+*.pid
 
-# 宠物美术工作区 —— 不属于插件运行时(素材部署在 <profile>/pet-assets/)
-# assets/  旧分层 rig 时代的立绘与 rig.json,代码已不引用
-# pet-src/ 处理管线的调试截图
-assets/
-pet-src/
-
-# Local migration and browser verification outputs
-.test-build/
-.playwright-cli/
-output/playwright/
+# Editor, Python helper and operating-system debris.
+/.idea/
+/.vscode/
+__pycache__/
+*.py[cod]
+/.venv/
+.DS_Store
+._*
+.AppleDouble/
+.Spotlight-V100/
+.Trashes/
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~

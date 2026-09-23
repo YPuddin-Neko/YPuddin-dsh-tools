@@ -27,7 +27,9 @@
 
 子代理模型/思考档位通过官方配置编辑器更新预设，新建会话生效。已有会话保留其预设版本。原配置恢复记录保存在 `<profile>/ypuddin-sub-tune.json`，撤销调优时仅恢复仍与插件写入值一致的字段，保留额外配置和用户后续修改。配置变化引起的后续写入离开原 HMR 事务后执行，避免新版的嵌套事务拒绝。
 
-开发检查：`pnpm typecheck`、`pnpm test:migration`、`pnpm bundle`。详细验收见 [0.1.7 功能复审及覆盖边界](docs/migration-0.1.7-audit.md)；历史记录见 [迁移记录](docs/migration-0.1.7.md)。
+开发入口：[代码与文件分布](docs/repository-layout.md) · [升级流程与功能矩阵](docs/upgrade-process.md) · [测试说明](tests/README.md) · [验收模板](docs/templates/upgrade-validation.md)。
+
+开发检查：`pnpm check:repo`、`pnpm test:repo`、`pnpm typecheck`、`pnpm test:migration`、`pnpm bundle`、`pnpm check:package`。详细验收见 [0.1.7 功能复审及覆盖边界](docs/reports/migration-0.1.7-audit.md)；历史记录见 [迁移记录](docs/reports/migration-0.1.7.md)。
 
 ## 安装
 
@@ -35,7 +37,7 @@
 # 已发布的包
 dsh plugin --profile web add @ypuddin-neko/ypuddin-dsh-tools
 
-# 或从源码目录本地安装
+# 或从已经完成依赖准备和 pnpm bundle 的源码目录本地安装
 dsh plugin --profile web add /path/to/YPuddin-dsh-tools
 ```
 

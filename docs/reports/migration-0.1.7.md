@@ -85,11 +85,11 @@ structure and displayed labels. It uses its own icon attributes instead of SVG
 path prefixes or menu position. Workspace menu icons and mode descriptions
 were checked as adjacent regressions. Theme disposal removes these attributes.
 
-Reproducible browser check (Playwright CLI, authenticated isolated port 3196,
-Chinese locale, an empty Standard-mode session, Stardew enabled):
+Historical browser check used isolated port 3196. Current marker-guarded scripts use the 3197 setup in [tests/README.md](../../tests/README.md). The original check used Playwright CLI, an authenticated session,
+Chinese locale, an empty Standard-mode session and Stardew enabled:
 
 ```sh
-playwright-cli run-code --filename=tests/stardew-icons.browser.js
+playwright-cli run-code --filename=tests/browser/stardew-icons.browser.js
 ```
 
 Verified on the native 0.1.7 application, with no injected menu/rail fixture:

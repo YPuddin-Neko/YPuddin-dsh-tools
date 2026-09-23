@@ -1,6 +1,9 @@
+import { requireAuditEnvironment } from '../support/audit-environment.mjs'
+import { join } from 'node:path'
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { parseDocument } from 'yaml'
-const path='/Volumes/Service/Dev/dsh-test/audit-017-0923/home/profiles/web/cordis.patch.yml'
+const audit=requireAuditEnvironment()
+const path=join(audit.home,'profiles/web/cordis.patch.yml')
 const doc=parseDocument(readFileSync(path,'utf8'))
 const index=doc.toJS().findIndex(r=>r.id==='llm-pi-ai')
 if(index<0)throw Error('Missing isolated provider row')

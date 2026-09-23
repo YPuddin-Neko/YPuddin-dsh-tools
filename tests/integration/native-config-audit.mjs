@@ -1,6 +1,10 @@
+import { requireAuditEnvironment, repoRoot } from '../support/audit-environment.mjs'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {parseDocument} from 'yaml'
+const audit=requireAuditEnvironment()
+const version=JSON.parse(readFileSync(join(repoRoot,'package.json'),'utf8')).version
 const url=new URL(process.argv[2])
 assert.equal(url.origin,'http://127.0.0.1:3197')
 const login=await fetch(url,{redirect:'manual'}),cookie=login.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ')
@@ -10,10 +14,13 @@ const req=async patch=>{
  const r=await fetch(url.origin+'/ypuddin/settings',{method:patch?'PUT':'GET',headers:{cookie,'content-type':'application/json'},...(patch?{body:JSON.stringify(patch)}:{})})
  assert.equal(r.status,200);return r.json()
 }
-const rows=()=>parseDocument(readFileSync('/Volumes/Service/Dev/dsh-test/audit-017-0923/home/profiles/web/cordis.patch.yml','utf8')).toJS()
+const rows=()=>parseDocument(readFileSync(join(audit.home,'profiles/web/cordis.patch.yml'),'utf8')).toJS()
 const provider=()=>rows().find(r=>r.id==='llm-pi-ai').config.providers['audit-late']
 const until=async check=>{const end=Date.now()+12000;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,100))}throw Error('Timed out on reconciliation')}
-record((await req()).version==='0.101.6','host runs 0.101.6 snapshot')
+record((await req()).version===version,`host runs ${version} snapshot`)
+const markerResponse=await fetch(url.origin+'/ypuddin/workbench',{method:'PUT',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({op:'read',sessionId:'session-audit-a',rel:'.audit/environment.json'})})
+assert.equal(markerResponse.status,200)
+assert.deepEqual(JSON.parse((await markerResponse.json()).content),audit,'Host does not match YP_DSH_AUDIT_ROOT')
 try{
  await req({llmIdleTimeoutSec:100})
  await until(()=>provider().timeoutMs===100000&&provider().streamIdleTimeoutMs===100000)

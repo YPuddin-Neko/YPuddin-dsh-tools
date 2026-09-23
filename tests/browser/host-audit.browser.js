@@ -1,5 +1,10 @@
 (async page => {
   if(!page.url().startsWith('http://127.0.0.1:3197/'))throw Error('Isolated 3197 required')
+  // Read-only proof that this host owns the disposable test workspace.
+  const markerResponse = await page.request.put('http://127.0.0.1:3197/ypuddin/workbench', {data:{op:'read',sessionId:'session-audit-a',rel:'.audit/environment.json'}})
+  if (!markerResponse.ok()) throw Error('Isolated workspace marker missing; refusing mutations')
+  const audit = JSON.parse((await markerResponse.json()).content)
+  if (audit.purpose !== 'ypuddin-dsh-tools-isolated-audit-v1' || audit.origin !== 'http://127.0.0.1:3197') throw Error('Wrong audit environment')
   const checks=[]
   const check=(ok,name)=>{if(!ok)throw Error(JSON.stringify({failed:name,passed:checks}));checks.push(name)}
   const req=async(path,body,status=200)=>{
@@ -50,18 +55,18 @@
   try {
     await req('/ypuddin/terminal',{op:'rename',id:shell.id,title:'Audit PTY'})
     await req('/ypuddin/terminal',{op:'resize',id:shell.id,cols:100,rows:30})
-    const output=await page.evaluate(async id=>{
+    const output=await page.evaluate(async ({id,cwd})=>{
       const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),7000)
       let text='',raw=''
       try{
         const response=await fetch('/ypuddin/terminal?id='+id,{signal:abort.signal})
         const reader=response.body.getReader()
         await fetch('/ypuddin/terminal',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({op:'input',id,data:"printf 'AUDIT_PTY_RESULT\\n'; pwd\n"})})
-        for(;;){const {value,done}=await reader.read();if(done)break;raw+=new TextDecoder().decode(value);const frames=raw.split('\n\n');raw=frames.pop();for(const frame of frames){if(frame.startsWith('event: data'))text+=atob(frame.split('data: ')[1]);}if(text.includes('AUDIT_PTY_RESULT')&&text.includes('/dsh-test/audit-'))break;}
+        for(;;){const {value,done}=await reader.read();if(done)break;raw+=new TextDecoder().decode(value);const frames=raw.split('\n\n');raw=frames.pop();for(const frame of frames){if(frame.startsWith('event: data'))text+=atob(frame.split('data: ')[1]);}if(text.includes('AUDIT_PTY_RESULT')&&text.includes(cwd))break;}
         await reader.cancel();return text
       }finally{clearTimeout(timer);abort.abort()}
-    },shell.id)
-    check(output.includes('AUDIT_PTY_RESULT')&&output.includes('audit-017-0923/workspace'),'PTY input/output and workspace cwd')
+    },{id:shell.id,cwd:audit.workspace})
+    check(output.includes('AUDIT_PTY_RESULT')&&output.includes(audit.workspace),'PTY input/output and workspace cwd')
     check((await req('/ypuddin/terminal?op=list')).terminals.some(t=>t.id===shell.id&&t.title==='Audit PTY'),'PTY rename/list')
   }finally{await req('/ypuddin/terminal',{op:'kill',id:shell.id})}
   check(!(await req('/ypuddin/terminal?op=list')).terminals.some(t=>t.id===shell.id),'PTY process cleanup')
@@ -72,7 +77,7 @@
   check((await req('/ypuddin/skills')).skills.some(s=>s.name==='audit-flat.md'&&s.root==='agents'),'isolated agents skill add/list')
   await req('/ypuddin/skills',{op:'delete',root:'agents',name:'audit-flat.md'})
   check(!(await req('/ypuddin/skills')).skills.some(s=>s.name==='audit-flat.md'),'skill delete')
-  const mc={serverName:'audit-check',transport:'stdio',command:'node',args:['/Volumes/Service/Dev/YPuddin-dsh-tools/tests/fixtures/audit-mcp.mjs']}
+  const mc={serverName:'audit-check',transport:'stdio',command:'node',args:[audit.workspace+'/.audit/audit-mcp.mjs']}
   await req('/ypuddin/mcp',{op:'add',server:mc})
   const waitPlugin=async predicate=>{
     const until=Date.now()+15000

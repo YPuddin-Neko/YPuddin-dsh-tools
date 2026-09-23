@@ -1,7 +1,12 @@
-// Run through playwright-cli run-code --filename=tests/stardew-icons.browser.js
-// against an authenticated, isolated 3196 host with an empty Chinese session.
+// Run through playwright-cli run-code --filename=tests/browser/stardew-icons.browser.js
+// against an authenticated, isolated 3197 host with an empty Chinese session.
 (async (page) => {
-  if (!page.url().startsWith('http://127.0.0.1:3196/')) throw new Error('Isolated host 3196 required')
+  if (!page.url().startsWith('http://127.0.0.1:3197/')) throw new Error('Isolated host 3197 required')
+  // Read-only proof that this host owns the disposable test workspace.
+  const markerResponse = await page.request.put('http://127.0.0.1:3197/ypuddin/workbench', {data:{op:'read',sessionId:'session-audit-a',rel:'.audit/environment.json'}})
+  if (!markerResponse.ok()) throw Error('Isolated workspace marker missing; refusing mutations')
+  const audit = JSON.parse((await markerResponse.json()).content)
+  if (audit.purpose !== 'ypuddin-dsh-tools-isolated-audit-v1' || audit.origin !== 'http://127.0.0.1:3197') throw Error('Wrong audit environment')
   const assert = (ok, message) => { if (!ok) throw new Error(message) }
   const report = []
   const errors = []

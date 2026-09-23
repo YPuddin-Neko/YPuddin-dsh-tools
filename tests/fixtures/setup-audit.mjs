@@ -1,14 +1,24 @@
-import { mkdirSync, writeFileSync, symlinkSync, existsSync } from 'node:fs'
+import { mkdirSync, writeFileSync, symlinkSync, existsSync, copyFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
-const root=resolve(process.argv[2]||'')
-if(!root.startsWith('/Volumes/Service/Dev/dsh-test/audit-')) throw Error('Dedicated audit directory required')
-if(existsSync(root)) throw Error('Refusing to overwrite existing audit')
+import { repoRoot, newAuditRoot, auditPurpose, auditOrigin, markerName } from '../support/audit-environment.mjs'
+const root=newAuditRoot(process.argv[2])
+execFileSync('zstd',['--version'],{stdio:'ignore'})
+const authorName=execFileSync('git',['config','user.name'],{cwd:repoRoot,encoding:'utf8'}).trim()
+const authorEmail=execFileSync('git',['config','user.email'],{cwd:repoRoot,encoding:'utf8'}).trim()
+if(!authorName || !authorEmail)throw Error('Configure Git identity before creating fixtures')
 const home=join(root,'home'), profile=join(home,'profiles/web'), workspace=join(root,'workspace')
 for(const dir of [profile,workspace,join(root,'agents/skills'),join(home,'storages'),join(profile,'node_modules/@ypuddin-neko')]) mkdirSync(dir,{recursive:true})
-writeFileSync(join(profile,'package.json'),JSON.stringify({name:'dsh-profile-audit',private:true,dependencies:{'@ypuddin-neko/ypuddin-dsh-tools':'link:/Volumes/Service/Dev/YPuddin-dsh-tools'},dsh:{profile:{bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app','@ypuddin-neko/ypuddin-dsh-tools']}}},null,2))
-symlinkSync('/Volumes/Service/Dev/YPuddin-dsh-tools',join(profile,'node_modules/@ypuddin-neko/ypuddin-dsh-tools'))
-for(const assets of ['theme-assets','pet-assets']) symlinkSync(`/Volumes/Service/Dev/dsh-test/theme-017-home/profiles/web/${assets}`,join(profile,assets))
+writeFileSync(join(profile,'package.json'),JSON.stringify({name:'dsh-profile-audit',private:true,dependencies:{'@ypuddin-neko/ypuddin-dsh-tools':`link:${repoRoot}`},dsh:{profile:{bundles:['@deepseek-ai/dsh-base','@deepseek-ai/dsh-web-app','@ypuddin-neko/ypuddin-dsh-tools']}}},null,2))
+symlinkSync(repoRoot,join(profile,'node_modules/@ypuddin-neko/ypuddin-dsh-tools'))
+for(const [assets,source] of [['theme-assets',process.env.YP_DSH_THEME_ASSETS],['pet-assets',process.env.YP_DSH_PET_ASSETS]]) {
+ if(source){if(!existsSync(source))throw Error(`Asset source missing: ${assets}`);symlinkSync(resolve(source),join(profile,assets))}
+}
+const environment={purpose:auditPurpose,root,home,agents:join(root,'agents'),workspace,origin:auditOrigin}
+mkdirSync(join(workspace,'.audit'),{recursive:true})
+writeFileSync(join(root,markerName),JSON.stringify(environment,null,2)+'\n')
+writeFileSync(join(workspace,'.audit/environment.json'),JSON.stringify(environment,null,2)+'\n')
+copyFileSync(new URL('./audit-mcp.mjs',import.meta.url),join(workspace,'.audit/audit-mcp.mjs'))
 writeFileSync(join(profile,'cordis.yml'),'[]\n')
 writeFileSync(join(profile,'cordis.patch.yml'),`- id: ypuddin-dsh-tools
   name: '@ypuddin-neko/ypuddin-dsh-tools'
@@ -23,8 +33,8 @@ writeFileSync(join(profile,'cordis.patch.yml'),`- id: ypuddin-dsh-tools
     gitEnabled: true
     workbenchEnabled: true
     activityEnabled: true
-    petEnabled: true
-    themeEnabled: true
+    petEnabled: ${Boolean(process.env.YP_DSH_PET_ASSETS)}
+    themeEnabled: ${Boolean(process.env.YP_DSH_THEME_ASSETS)}
     themeActive: stardew
     themePixelFont: true
     themeCursor: true
@@ -66,5 +76,5 @@ for(const [i,id] of ids.entries()){
  writeFileSync(join(dir,'session.v4.jsonl.zstd'),Buffer.concat(log.trimEnd().split('\n').map(line=>execFileSync('zstd',['-q','-c'],{input:line+'\n'}))))
 }
 writeFileSync(join(home,'storages/workspace.json'),JSON.stringify({unit:{name:'workspace',version:2},global:{initialized:true,workspaceIds:['audit-workspace'],archivedSessionIds:[],pinnedSessionIds:[],defaultWorkspaceId:'audit-workspace'},tables:{workspaces:{'audit-workspace':{path:workspace,title:'Migration Audit',sessionIds:ids,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}}}},null,2))
-execFileSync('git',['init','-q'],{cwd:workspace});execFileSync('git',['add','read-a.txt','write-a.txt','read-b.txt','write-b.txt'],{cwd:workspace});execFileSync('git',['commit','-qm','test: seed isolated migration workspace'],{cwd:workspace})
+execFileSync('git',['init','-q'],{cwd:workspace});execFileSync('git',['add','read-a.txt','write-a.txt','read-b.txt','write-b.txt'],{cwd:workspace});execFileSync('git',['-c',`user.name=${authorName}`,'-c',`user.email=${authorEmail}`,'commit','-qm','test: seed isolated migration workspace'],{cwd:workspace})
 console.log(JSON.stringify({root,home,workspace,ids}))

@@ -10,8 +10,12 @@
     "lib/client.js",
     "cordis.patch.yml",
     "README.md",
-    "docs/migration-0.1.7.md",
-    "docs/migration-0.1.7-audit.md"
+    "docs/reports/migration-0.1.7.md",
+    "docs/reports/migration-0.1.7-audit.md",
+    "docs/repository-layout.md",
+    "docs/upgrade-process.md",
+    "docs/templates/upgrade-validation.md",
+    "tests/README.md"
   ],
   "main": "lib/index.mjs",
   "types": "lib/index.d.mts",
@@ -36,7 +40,12 @@
   "scripts": {
     "bundle": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test:migration": "tsdown tests/migration.test.ts --no-config --format esm --out-dir .test-build --no-dts && node --test .test-build/migration.test.mjs"
+    "test:migration": "tsdown tests/unit/migration.test.ts --no-config --format esm --out-dir .test-build/unit --no-dts && node --test .test-build/unit/migration.test.mjs",
+    "check:repo": "node scripts/check-repository.mjs",
+    "check:package": "node scripts/check-repository.mjs --package",
+    "test:repo": "node --test tests/unit/repository.test.mjs tests/unit/audit-environment.test.mjs",
+    "test:browser": "node tests/run-browser-audit.mjs",
+    "test:bing": "tsdown tests/integration/bing-live.ts --no-config --format esm --out-dir .test-build/bing --no-dts && node .test-build/bing/bing-live.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.3",

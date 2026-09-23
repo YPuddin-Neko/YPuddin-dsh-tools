@@ -11,9 +11,8 @@
  *
  * 档位比 DSH 的 7 键多的模型(本地 Solstice 版 Qwen3.8 报 11 档):弹层打开时向
  * `/ypuddin/effort-ladder` 要模型自己报的完整梯子和当前键→wire 映射,停靠点按梯子
- * 生成——有键的档直接选键;没键的档「借格」:先把最近一个有键档的 wire 值改成它
- * (PUT,settings 热应用),再让会话选那个键。借格是模型级映射,同模型其他会话若也
- * 停在被借的格会跟着变——这层来龙去脉只放在每格的 hover 提示里,滑块下面不挂常驻说明。
+ * 生成。有原生键的档直接选择；额外档位使用独立供应商路由，不改写基础模型映射。
+ * 会话仅保存自己选择的路由，因此不同会话的思考强度互不影响。
  * 梯子模式每档一色(见 TIER_LADDER);梯子拿不到就退回目录给的 pi-ai 档。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/model-seat
@@ -21,6 +20,7 @@
 
 import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
+import { parseEffortRoute } from '../effort-route.ts'
 import { useStore } from './store.ts'
 import type { Props } from './store.ts'
 
@@ -588,6 +588,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   /** 每个 provider/model 的梯子;null = 问过了没有(非 llm-deck 或档位不比键多)。 */
   const [ladders, setLadders] = useState<Record<string, Ladder | null>>({})
   const [borrowError, setBorrowError] = useState<string | null>(null)
+  const [preparing, setPreparing] = useState<number | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -633,7 +634,13 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   }, [open])
   useEffect(() => { if (!open) { setPane('root'); setDrag(null) } }, [open])
 
-  const current = state.current
+  const routeChoice = state.current === null ? undefined : parseEffortRoute(state.current.provider)
+  const current = routeChoice === undefined || state.current === null ? state.current : { ...state.current, provider: routeChoice.provider }
+  const intent = useRef(0)
+  const borrowing = useRef<AbortController | undefined>(undefined)
+  const contextRef = useRef({ sessionId: props.sessionId, directory, enabled })
+  contextRef.current = { sessionId: props.sessionId, directory, enabled }
+  useEffect(() => () => { intent.current++; borrowing.current?.abort() }, [props.sessionId, directory, enabled])
   const group = current === null ? undefined : state.groups.find(g => g.id === current.provider)
   const exact = current === null ? undefined : group?.models.find(m => m.id === current.model)
   // 会话模型已不在目录:provider 只剩一个模型就拿它顶上(提交时自愈)。
@@ -665,7 +672,11 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       .catch(() => { /* keep last good data; reopening or manual refresh retries */ })
     return () => { controller.abort() }
   }, [ladderKey, catalogFingerprint, open])
-  useEffect(() => { setPending(null); setDrag(null); setBorrowError(null) }, [ladderKey])
+  useEffect(() => {
+    intent.current++
+    borrowing.current?.abort()
+    setPending(null); setPreparing(null); setDrag(null); setBorrowError(null)
+  }, [props.sessionId, state.current?.provider, state.current?.model, state.current?.reasoningEffort])
   const stale = current !== null && exact === undefined && state.status !== 'loading'
   const reasoning = target?.reasoning
   const ladder = ladders[ladderKey] ?? undefined
@@ -686,12 +697,12 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   // 梯子模式下同一个键可能挂着多个档,当前档看键现在指向的 wire。
   const storeIndex = ladderStops !== undefined && ladder !== undefined && effective !== undefined
     ? (() => {
-        const wire = ladder.mapping[effective]
+        const wire = routeChoice?.wire ?? ladder.mapping[effective]
         const byWire = stops.findIndex(stop => stop.wire !== undefined && stop.wire === wire)
         return byWire !== -1 ? byWire : stops.findIndex(stop => stop.effort === effective)
       })()
     : stops.findIndex(stop => stop.effort === effective)
-  const busy = state.status === 'selecting'
+  const busy = state.status === 'selecting' || preparing !== null
   const last = stops.length - 1
 
   useEffect(() => {
@@ -748,13 +759,19 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
 
   if (!enabled) return null
 
-  const select = async (selection: Selection): Promise<void> => {
+  const select = async (selection: Selection, expected?: number): Promise<void> => {
+    if (expected !== undefined && intent.current !== expected) return
+    const mine = ++intent.current
+    borrowing.current?.abort()
+    setPreparing(null)
     try {
       if (directory === undefined) throw new Error('模型目录未就绪')
       const result = await directory.select(selection)
       if (result !== undefined && !result.ok) throw new Error(result.error?.message ?? '模型选择失败')
+      if (intent.current !== mine) return
       setBorrowError(null)
     } catch (error) {
+      if (intent.current !== mine) return
       setPending(null)
       setBorrowError(error instanceof Error ? error.message : String(error))
     }
@@ -764,30 +781,43 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     setDrag(null)
     if (stop === undefined || busy || current === null || target === undefined) return
     const selection: Selection = { provider: current.provider, model: target.id, ...(stop.effort === undefined ? {} : { reasoningEffort: stop.effort }) }
-    // 梯子模式:这一档没自己的键 → 先把借用键的 wire 改成它(settings 热应用),再选键。
+    // Extra levels select an isolated route; the shared model mapping stays intact.
     const borrow = stop.wire !== undefined && stop.effort !== undefined && ladder !== undefined && ladder.mapping[stop.effort] !== stop.wire
-    if (!borrow && stop.effort === effective && !stale) return
+    if (!borrow && routeChoice === undefined && stop.effort === effective && !stale) return
     setPending(index)
     if (!borrow) { select(selection); return }
-    const key = ladderKey
+    const mine = ++intent.current
+    setPreparing(mine)
+    borrowing.current?.abort()
+    const controller = new AbortController()
+    borrowing.current = controller
+    const sourceDirectory = directory
+    const sourceSession = props.sessionId
+    const sourceSelection = JSON.stringify(directory?.store.getSnapshot().current)
+    const active = (): boolean => intent.current === mine && !controller.signal.aborted
+      && contextRef.current.enabled && contextRef.current.sessionId === sourceSession
+      && contextRef.current.directory === sourceDirectory
+      && JSON.stringify(sourceDirectory?.store.getSnapshot().current) === sourceSelection
     void fetch('/ypuddin/effort-ladder', {
+      signal: controller.signal,
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ provider: current.provider, model: target.id, key: stop.effort, wire: stop.wire }),
     })
       .then(async (res) => {
         if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${String(res.status)}`)
-        const next = await res.json() as { mapping: Record<string, string | null> }
-        setLadders(prev => {
-          const known = prev[key]
-          return known === undefined || known === null ? prev : { ...prev, [key]: { ...known, mapping: next.mapping } }
-        })
-        select(selection)
+        const next = await res.json() as { selection: Selection }
+        if (!active()) return
+        await sourceDirectory?.load()
+        if (!active()) return
+        await select(next.selection, mine)
       })
       .catch((error: unknown) => {
+        if (!active()) return
         setPending(null)
         setBorrowError(error instanceof Error ? error.message : String(error))
       })
+      .finally(() => { setPreparing(value => value === mine ? null : value) })
   }
   /**
    * 主动重取档位:让宿主重新探一次这个模型的能力(端点上换了模型 / 改了档位时,
@@ -820,7 +850,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
   }
   const snap = (raw: string): void => { commitEffort(Math.round(Number(raw) * last)) }
   const chooseModel = (providerId: string, model: DirectoryModel): void => {
-    if (current?.provider === providerId && current.model === model.id) { setPane('root'); return }
+    if (routeChoice === undefined && current?.provider === providerId && current.model === model.id) { setPane('root'); return }
     select({
       provider: providerId,
       model: model.id,
@@ -910,7 +940,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         // 再铺一遍是重复信息 —— Codex 的滑块底下也是干净的。想知道某一格是什么,
         // 拖过去看头部即可;点轨道任意位置照样吸附到最近的档。
         // 借格的来龙去脉只放在每格的 hover 提示里:滑块下面挂一段常驻说明太吵。
-        borrowError !== null ? h('p', { className: 'yp-seat-note yp-seat-error' }, `借格失败:${borrowError}`) : null)
+        preparing !== null ? h('p', { className: 'yp-seat-note' }, '正在切换思考强度…') : null,
+        borrowError !== null ? h('p', { className: 'yp-seat-note yp-seat-error' }, `切换档位失败:${borrowError}`) : null)
     : h('p', { className: 'yp-seat-note' }, current === null ? '尚未选择模型。' : '当前模型未提供思考强度档位。')
 
   // Codex 式排布:头部居中一摞(当前档位 + 模型名,整块可点进模型列表),右端刷新钮,
@@ -963,7 +994,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
     ...state.failures.map(failure => h('p', { key: failure.id, className: 'yp-seat-err' },
       `${failure.name ?? failure.id}:${failure.message} `,
       h('button', { type: 'button', className: 'yp-seat-retry', onClick: () => { void directory?.load().catch(() => undefined) } }, '重试'))),
-    h('div', { className: 'yp-seat-groups' }, ...state.groups.map(g => h('section', { key: g.id, className: 'yp-seat-group' },
+    h('div', { className: 'yp-seat-groups' }, ...state.groups.filter(g => parseEffortRoute(g.id) === undefined).map(g => h('section', { key: g.id, className: 'yp-seat-group' },
       h('div', { className: 'yp-seat-group-title' }, g.name ?? g.id),
       ...g.models.map(model => {
         const selected = current?.provider === g.id && current.model === model.id
@@ -974,7 +1005,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
           'aria-checked': selected,
           className: `yp-seat-option${selected ? ' is-selected' : ''}`,
           title: model.name ?? model.id,
-          disabled: busy,
+          disabled: state.status === 'selecting',
           onClick: () => { chooseModel(g.id, model) },
         }, h('span', { className: 'yp-seat-option-name' }, model.name ?? model.id), selected ? h('span', { className: 'yp-seat-check' }, '✓') : null)
       })))),

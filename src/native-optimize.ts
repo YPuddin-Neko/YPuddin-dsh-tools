@@ -22,6 +22,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
 import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
 import { settingsNamespace } from './constants.ts'
+import { parseEffortRoute } from './effort-route.ts'
 import type { ToolsSettings } from './settings.ts'
 import { readPatch, withPatchLock, writePatch, setOwnedConfigOverride } from './manage-shared.ts'
 import { applyFetchTimeout, MAX_TIMER_DELAY_MS } from './fetch-timeout.ts'
@@ -241,6 +242,7 @@ export function planTimeoutOverrides(
   if (namespaces[NS_DEEPSEEK]) fields.push({ ns: NS_DEEPSEEK, path: ['streamIdleTimeoutMs'], current: namespaces[NS_DEEPSEEK].streamIdleTimeoutMs })
   const providers = (namespaces[NS_PIAI] as PiAiSection | undefined)?.providers ?? {}
   for (const [provider, values] of Object.entries(providers)) {
+    if (parseEffortRoute(provider) !== undefined) continue
     for (const key of ['streamIdleTimeoutMs', 'timeoutMs'] as const) fields.push({ ns: NS_PIAI, path: ['providers', provider, key], current: values[key] })
   }
   for (const field of fields) {
@@ -284,7 +286,7 @@ function piAiNeedsStamp(ctx: Context, seconds: number): boolean {
   const ms = timeoutMsOf(seconds)
   if (ms === undefined) return false
   const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
-  return Object.values(pi?.providers ?? {}).some((p) => p.streamIdleTimeoutMs !== ms || p.timeoutMs !== ms)
+  return Object.entries(pi?.providers ?? {}).some(([id, p]) => parseEffortRoute(id) === undefined && (p.streamIdleTimeoutMs !== ms || p.timeoutMs !== ms))
 }
 
 export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {

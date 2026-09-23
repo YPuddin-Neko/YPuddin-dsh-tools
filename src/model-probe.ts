@@ -17,11 +17,9 @@
  * 档位梯子(`/ypuddin/effort-ladder`):DSH 的 `reasoningEfforts` 键名锁死在 pi-ai 的
  * 7 档(off/minimal/low/medium/high/xhigh/max),值才是发给模型的 wire 字符串;而本地
  * 模型可能报十几档(Solstice 版 Qwen3.8:minimal/low/lmed/medium/mhigh/high/xhigh/
- * uhigh/amax/swarm/deep-swarm)。多出来的档在 DSH 里没有自己的键,滑块用「借格」
- * 顶上:选中一个没键的档时,把最近一个键的 wire 值改成它(settings 热应用)再让会话选
- * 那个键。这条路由给滑块两样东西——GET 返回模型自己报的完整梯子和当前映射,PUT 做
- * 借格的那次改写。借格是模型级的全局映射:同一模型的其他会话若也停在被借的那一格,
- * 会跟着变——这是 7 键限制下的代价,UI 里写明。
+ * uhigh/amax/swarm/deep-swarm)。额外档位使用固定 wire 的独立路由；基础模型的
+ * 映射不变，会话只选择自己的路由。路由身份可从持久化的 provider id 还原，
+ * 基础端点/凭据等配置改变时同步副本，删除基础模型时一并撤下。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/model-probe
  */
@@ -29,11 +27,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
-import { mutateSettingsNamespace, readSettingsNamespace, settingsRevision } from './settings-compat.ts'
+import { afterConfigChange, mutateSettingsNamespace, readSettingsNamespace, settingsRevision } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { settingsNamespace } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
+import { effortRouteId, parseEffortRoute } from './effort-route.ts'
 import { denied, readBody, respondJson } from './manage-shared.ts'
 
 /** Web route the slider reads the full effort ladder from / borrows a slot through. */
@@ -50,7 +49,7 @@ interface ModelEntry {
   compat?: Record<string, unknown>
 }
 /** 一条供应商路由(本模块用到的字段)。 */
-interface ProviderRoute { api?: string; baseURL?: string; apiKeyEnv?: string; models?: ModelEntry[] }
+interface ProviderRoute { displayName?: string; api?: string; baseURL?: string; apiKeyEnv?: string; models?: ModelEntry[] }
 interface PiAiSection {
   providers?: Record<string, ProviderRoute>
 }
@@ -90,12 +89,14 @@ const COMPAT_BY_API: Record<string, ReadonlySet<string>> = {
     'supportsLongCacheRetention']),
   'openai-codex-responses': new Set(['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode',
     'supportsLongCacheRetention']),
+  'anthropic-messages': new Set(['supportsEagerToolInputStreaming', 'supportsLongCacheRetention', 'supportsCacheControlOnTools', 'supportsTemperature', 'forceAdaptiveThinking', 'allowEmptySignature', 'supportsStrictTools']),
+  'bedrock-converse-stream': new Set(['supportsStrictMode']),
 }
 
-/** 只保留目标协议收得下的 compat 字段;协议不认识就原样(让 DSH 自己报错)。 */
+/** 只保留目标协议支持的 compat 字段，未知协议不写推断的兼容字段。 */
 function compatFor(api: string | undefined, compat: Record<string, unknown>): Record<string, unknown> {
-  const allowed = api === undefined ? undefined : COMPAT_BY_API[api]
-  if (allowed === undefined) return compat
+  const allowed = COMPAT_BY_API[api ?? 'openai-completions']
+  if (allowed === undefined) return {}
   return Object.fromEntries(Object.entries(compat).filter(([field]) => allowed.has(field)))
 }
 
@@ -283,6 +284,7 @@ async function probeOnce(ctx: Context, active: () => boolean): Promise<number> {
   const pi = readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined
   let missing = 0
   for (const [key, provider] of Object.entries(pi?.providers ?? {})) {
+    if (parseEffortRoute(key) !== undefined) continue
     if (provider.baseURL === undefined) continue
     const apiKey = await apiKeyOf(ctx, provider)
     const models = provider.models ?? []
@@ -413,7 +415,7 @@ function findEntry(ctx: Context, provider: string, model: string): { key: string
 
 /**
  * GET ?provider=&model= → `{ ladder, toggle, mapping, refreshable }`;非 llm-deck / 不认识的模型给空梯子。
- * PUT {provider, model, key, wire} → 把该模型 `reasoningEfforts[key]` 改成 wire(借格),回新映射。
+ * PUT {provider, model, key, wire} → 建立独立档位路由并返回 selection。
  */
 async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: ServerResponse, scope: SettingsScope<ToolsSettings>): Promise<void> {
   if (scope.get().optThinkEffort !== true) { respondJson(res, 404, { error: 'optThinkEffort disabled' }); return }
@@ -503,12 +505,13 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
   if (fresh?.baseURL !== entry.baseURL || fresh?.route.api !== entry.route.api || !latest?.reasoningEfforts) {
     respondJson(res, 409, { error: '模型配置在探测期间发生变化，请重试' }); return
   }
+  if (parseEffortRoute(provider) !== undefined) { respondJson(res, 400, { error: '请使用原始模型路由选择档位' }); return }
+  const alias = effortRouteId({ provider, model, key, wire })
   const mapping = { ...latest.reasoningEfforts, [key]: wire }
-  const next = fresh.models.map((m, i) => (i === fresh.index ? { ...m, reasoningEfforts: mapping } : m))
-  const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', fresh.key, 'models'], value: next }]
+  const route = { ...fresh.route, displayName: `${fresh.route.displayName ?? provider} · ${wire}`, models: [{ ...latest, reasoningEfforts: mapping }] }
+  const ops: SettingsPathOp[] = [{ op: 'set', path: ['providers', alias], value: route }]
   await mutateSettingsNamespace(ctx, NS_PIAI, ops, revision)
-  ctx.logger.info(`effort-ladder: ${provider}/${model} 借格 ${key} → ${wire}`)
-  respondJson(res, 200, { mapping })
+  respondJson(res, 200, { selection: { provider: alias, model, reasoningEffort: key } })
 }
 
 /**
@@ -518,7 +521,31 @@ async function handleEffortLadder(ctx: Context, req: IncomingMessage, res: Serve
  * @returns the route registration disposer.
  */
 export function installEffortLadderRoute(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
-  return ctx.webServer.register({
+  // Refresh copied transport settings when the base provider changes, without
+  // ever changing an alias's chosen key/wire identity.
+  let disposed = false
+  let tail: Promise<void> = Promise.resolve()
+  const reconcile = (): void => {
+    tail = tail.then(() => afterConfigChange(async () => {
+      if (disposed) return
+      const revision = settingsRevision(ctx, NS_PIAI)
+      const providers = (readSettingsNamespace(ctx, NS_PIAI) as PiAiSection | undefined)?.providers ?? {}
+      const ops: SettingsPathOp[] = []
+      for (const [id, old] of Object.entries(providers)) {
+        const alias = parseEffortRoute(id)
+        if (alias === undefined) continue
+        const base = providers[alias.provider]
+        const model = base?.models?.find(row => row.id === alias.model)
+        if (base === undefined || model === undefined) { ops.push({ op: 'unset', path: ['providers', id] }); continue }
+        const value = { ...base, displayName: `${base.displayName ?? alias.provider} · ${alias.wire}`, models: [{ ...model, reasoningEfforts: { ...(model.reasoningEfforts || {}), [alias.key]: alias.wire } }] }
+        if (JSON.stringify(old) !== JSON.stringify(value)) ops.push({ op: 'set', path: ['providers', id], value })
+      }
+      if (ops.length > 0 && !disposed) await mutateSettingsNamespace(ctx, NS_PIAI, ops, revision)
+    })).catch((error: unknown) => { ctx.logger.warn(`effort route sync failed: ${String(error)}`) })
+  }
+  const unlisten = ctx.on('settings/document-updated', ns => { if (ns === NS_PIAI) reconcile() })
+  reconcile()
+  const unregister = ctx.webServer.register({
     kind: 'exact',
     path: EFFORT_LADDER_ROUTE_PATH,
     handler: (req, res) => {
@@ -527,6 +554,7 @@ export function installEffortLadderRoute(ctx: Context, scope: SettingsScope<Tool
       })
     },
   })
+  return () => { disposed = true; unlisten(); unregister() }
 }
 
 /** 未探到档位的模型的重扫节奏:模型可能"先加进配置、后才在端点上加载"(llm-deck

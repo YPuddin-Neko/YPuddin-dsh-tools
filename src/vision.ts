@@ -29,6 +29,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { parseEffortRoute } from './effort-route.ts'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { settingsNamespace } from './constants.ts'
@@ -99,6 +100,7 @@ export function listVisionCatalog(ctx: Context): VisionCatalogEntry[] {
   const settings = piAiSettings(ctx)
   const out: VisionCatalogEntry[] = []
   for (const [pid, provider] of Object.entries(settings?.providers ?? {})) {
+    if (parseEffortRoute(pid) !== undefined) continue
     for (const entry of provider.models ?? []) {
       if (typeof entry.id !== 'string' || entry.id.length === 0) continue
       out.push({
@@ -196,6 +198,9 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
         vision.visionEnabled && (vision.visionModels.includes(key) || hasFallback)
       const providerPatches: Record<string, { models: unknown[] }> = {}
       for (const [pid, provider] of Object.entries(settings.providers)) {
+        // Extra-effort routes mirror the base model; only one reconciler owns
+        // their copied config, otherwise vision and route sync can fight.
+        if (parseEffortRoute(pid) !== undefined) continue
         const models = provider.models ?? []
         let changed = false
         const nextModels = models.map((entry) => {
@@ -266,7 +271,8 @@ export function installVisionFeature(ctx: Context, scope: SettingsScope<VisionSe
       // handles its own images and must never be hijacked.
       const piai = piAiSettings(visionCtx)
       if (piai?.providers === undefined || !(options.provider in piai.providers)) return next()
-      const key = `${options.provider}/${options.model}`
+      const alias = parseEffortRoute(options.provider)
+      const key = `${alias?.provider ?? options.provider}/${options.model}`
       if (key === vision.visionGlobalModel || vision.visionModels.includes(key)) return next()
       const [provider, model] = splitKey(vision.visionGlobalModel)
       if (!piai.providers[provider]?.models?.some(entry => entry.id === model)) return next()

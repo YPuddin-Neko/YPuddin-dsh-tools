@@ -40,10 +40,14 @@ const patterns = [
   ['npm registry token', /_authToken\s*=\s*(?!\$\{)[A-Za-z0-9_-]{20,}/],
 ]
 function inspect(path, content, source) {
-  if (content.includes(0)) return
-  const text = content.toString('utf8')
-  for (const [label, pattern] of patterns) if (pattern.test(text)) add(path, `${label} in ${source}; value withheld`)
+  // Inspect UTF-8 plus both UTF-16 byte orders (BOM optional). Binary files do
+  // not get a blanket exemption merely because they contain a zero byte.
+  const even = content.subarray(0, content.length - content.length % 2)
+  const texts = [content.toString('utf8'), even.toString('utf16le'), Buffer.from(even).swap16().toString('utf16le')]
+  for (const [label, pattern] of patterns) if (texts.some(text => pattern.test(text))) add(path, `${label} in ${source}; value withheld`)
 }
+const forbiddenPackagePath = path => /(?:^|\/)(?:local-tests|tests?|output|backups?|node_modules|\.git|\.dsh|\.agents|ypuddin-browser|profiles|storages|sessions|playwright-report|test-results)(?:\/|$)/i.test(path)
+  || /(?:^|\/)(?:\.env(?:\..*)?|cookies?\..*|credentials?\..*|.*\.(?:sqlite3?|db|log|pem|key|p12|pfx|tgz|zip))$/i.test(path)
 // Check staged bytes as well as working files; a clean working copy can conceal a staged credential.
 if (staged.length) {
   const blobs = git(['cat-file', '--batch'], staged.map(entry => entry.oid).join('\n') + '\n')
@@ -75,11 +79,17 @@ if (args.includes('--package')) {
   const [packed] = JSON.parse(run('npm', ['pack', '--dry-run', '--ignore-scripts', '--json']).toString())
   packageFiles = packed.files.map(file => file.path)
   for (const path of packageFiles) {
+    if (forbiddenPackagePath(path)) add(path, 'private/runtime content forbidden in npm package')
     if (!allowed.has(path)) add(path, 'unexpected npm package entry')
     const disk = join(root, path)
     if (lstatSync(disk).isSymbolicLink()) add(path, 'package symlink')
     else inspect(path, readFileSync(disk), 'npm package')
   }
+  const packedRoots = packageFiles.flatMap(path => {
+    for (const suffix of ['storages/workspace.json', 'profiles/web/cordis.yml']) if (path.endsWith(suffix)) return [path.slice(0, -suffix.length)]
+    return []
+  })
+  for (const path of packageFiles) if (packedRoots.some(prefix => path.startsWith(prefix))) add(path, 'DSH runtime content in npm package')
   for (const path of allowed) if (!packageFiles.includes(path)) add(path, 'required npm package entry missing')
 }
 console.log(JSON.stringify({ ok: violations.length === 0, indexed: staged.length, candidates: candidates.length, violations, ...(packageFiles ? { packageFiles } : {}) }, null, 2))

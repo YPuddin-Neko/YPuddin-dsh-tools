@@ -30,11 +30,11 @@ YPuddin-dsh-tools/
 | 功能 | 宿主 | 浏览器（`src/client/`） |
 | --- | --- | --- |
 | 设置与版本 | `settings.ts`、`settings-compat.ts`、`config-route.ts`、`constants.ts` | `store.ts`、`card.ts`、`index.ts` |
-| 原生优化/思考强度 | `native-optimize.ts`、`model-probe.ts`、`turn-times.ts` | `ui-optimize.ts`、`model-seat.ts`、`paste-file.ts`、`turn-status.ts` |
+| 原生优化/思考强度 | `native-optimize.ts`、`model-probe.ts`、`effort-route.ts`、`turn-times.ts` | `ui-optimize.ts`、`model-seat.ts`、`paste-file.ts`、`turn-status.ts` |
 | 第三方模型/视觉/预设 | `sandbox-escalation.ts`、`vision.ts`、`sub-tune.ts`、`lite-preset.ts` | `vision.ts`、`ui-optimize-page.ts` |
 | 插件/MCP/Skills | `plugins.ts`、`mcp.ts`、`skills.ts`、`manage-shared.ts` | `*-page.ts`、`manage-client.ts` |
 | Git/文件/产物/终端 | `git.ts`、`workbench.ts`、`terminal.ts` | `git-ui.ts`、`git-graph.ts`、`diff-pill.ts`、`workbench*.ts` |
-| 活动/归档 | `activity-feed.ts`、`session-result.ts`、`archive-delete.ts` | `activity.ts`、`activity-panel.ts`、`agent-pip.ts`、`archive-delete.ts` |
+| 活动/归档 | `activity-feed.ts`、`job-output.ts`、`session-result.ts`、`archive-delete.ts` | `activity.ts`、`activity-panel.ts`、`agent-pip.ts`、`archive-delete.ts` |
 | 浏览器/搜索/远程 | `browser-host.ts`、`agent-browser.ts`、`web-search-bing.ts`、`remote-access.ts`、`hostnames.ts` | `workbench-web.ts`、`remote-access.ts` |
 | 主题/宠物 | `theme-assets.ts`、`pet-assets.ts` | `theme-stardew.ts`、`stardew-icons.ts`、`themes.ts`、`pet.ts` |
 | 记忆 | `memory.ts`、`memory-auto.ts`、`memory-tool.ts` | `memory-page.ts` |

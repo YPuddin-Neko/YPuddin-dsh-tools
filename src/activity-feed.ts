@@ -43,6 +43,8 @@ interface SourceItem {
 interface ActivityRow {
   id: string
   callId?: string
+  /** Tool-result timestamp bounding the creation of this exact job instance. */
+  jobResultAt?: number
   label: string
   status: string
   detail: string | null
@@ -94,6 +96,8 @@ export function extractActivity(events: readonly unknown[], root: string | undef
   const agentByChild = new Map<string, ActivityRow>()
   const procByCall = new Map<string, ActivityRow>()
   const procByJob = new Map<string, ActivityRow>()
+  const visibleProcesses = new Set<string>()
+  const jobControls = new Map<string, { name: string; id?: string }>()
   let maxSeq = 0
   for (const raw of events) {
     const ev = raw as LogEvent
@@ -116,7 +120,12 @@ export function extractActivity(events: readonly unknown[], root: string | undef
         agentByCall.set(call.callId, row)
         continue
       }
-      if (call.name === 'bash' && call.args.run_in_background === true && typeof call.args.command === 'string') {
+      if (['job_output', 'job_list', 'job_kill'].includes(call.name)) {
+        jobControls.set(call.callId, { name: call.name, id: typeof call.args.job_id === 'string' ? call.args.job_id : undefined })
+        continue
+      }
+      if ((call.name === 'bash' || call.name === 'pwsh') && typeof call.args.command === 'string') {
+        if (call.args.run_in_background === true) visibleProcesses.add(call.callId)
         procByCall.set(call.callId, {
           id: call.callId,
           callId: call.callId,
@@ -140,6 +149,22 @@ export function extractActivity(events: readonly unknown[], root: string | undef
     if (ev.type === 'tool/result') {
       const result = resultText(ev)
       if (result === undefined) continue
+      const control = jobControls.get(result.callId)
+      if (control !== undefined && !result.isError) {
+        const update = (id: string | undefined, status: string): void => {
+          const row = id === undefined ? undefined : procByJob.get(id)
+          if (row === undefined) return
+          row.status = status
+          row.finishedAt = status === 'running' || status === 'stopping' ? null : row.finishedAt ?? time
+        }
+        if (control.name === 'job_output') {
+          const status = [...result.text.matchAll(/^\[status: (running|stopping|completed|killed|failed)\b[^\]]*\]\s*$/gm)].at(-1)?.[1]
+          if (status !== undefined) update(control.id, status)
+        } else if (control.name === 'job_list') {
+          for (const match of result.text.matchAll(/^((?:bash|pwsh)-\d+) \[(?:bash|pwsh)\] (running|stopping|completed|killed|failed)\b/gm)) update(match[1], match[2] as string)
+        } else if (result.text.includes('requested cancellation')) update(control.id, 'stopping')
+        continue
+      }
       const agent = agentByCall.get(result.callId)
       if (agent !== undefined) {
         if (result.isError) {
@@ -160,8 +185,12 @@ export function extractActivity(events: readonly unknown[], root: string | undef
           proc.detail = result.text.slice(0, 200)
           proc.finishedAt = time
         } else {
-          const job = /\b(bash-\d+)\b/.exec(result.text)?.[1]
-          if (job !== undefined) { proc.id = job; procByJob.set(job, proc) }
+          const job = /(?:started background job|moved to background job) ((?:bash|pwsh)-\d+)\b/.exec(result.text)?.[1]
+          if (job !== undefined) {
+            proc.id = job
+            if (time !== null) proc.jobResultAt = time
+            procByJob.set(job, proc); visibleProcesses.add(result.callId)
+          }
         }
       }
       continue
@@ -176,7 +205,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
             row.finishedAt = time
           }
         }
-        const doneJob = /background job (bash-\d+) \(([^)]*)\) finished \[status: (\w+)[^\]]*\]/.exec(text)
+        const doneJob = /background job ((?:bash|pwsh)-\d+) \(([^)]*)\) finished \[status: (\w+)[^\]]*\]/.exec(text)
         if (doneJob !== null) {
           const row = procByJob.get(doneJob[1] as string)
           if (row !== undefined && row.finishedAt === null) {
@@ -206,7 +235,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
       .sort((a, b) => b.lastSeq - a.lastSeq)
       .slice(0, 30),
     agents: [...agentByCall.values()].sort(runningFirst).slice(0, 20),
-    processes: [...procByCall.values()].sort(runningFirst).slice(0, 20),
+    processes: [...procByCall.entries()].filter(([id]) => visibleProcesses.has(id)).map(([, row]) => row).sort(runningFirst).slice(0, 20),
     maxSeq,
   }
 }
@@ -217,6 +246,18 @@ async function handleGet(ctx: Context, res: ServerResponse, url: string): Promis
   const root = await resolveSessionCwd(ctx, sessionId)
   const events = await sessionEvents(ctx, sessionId)
   const activity = extractActivity(events, root)
+  // Awaited reads/kills may suppress a separate completion notice. The native
+  // registry is authoritative while live; the log remains the cold fallback.
+  const jobs = ctx.get('jobs') as { list(owner: string): { id: string; owner?: string; status: string; startedAt: number; finishedAt?: number; detail?: string }[] } | undefined
+  try {
+    for (const job of jobs?.list(sessionId) ?? []) {
+      if (job.owner !== sessionId) continue
+      const row = activity.processes.find(row => row.id === job.id && row.startedAt <= job.startedAt
+        && row.jobResultAt !== undefined && job.startedAt <= row.jobResultAt)
+      if (row === undefined) continue
+      row.status = job.status; row.finishedAt = job.finishedAt ?? null; row.detail = job.detail ?? row.detail
+    }
+  } catch { /* disposed registry: keep durable evidence */ }
   const deliverables = root === undefined ? { items: [] } : await listDeliverables(ctx, sessionId, root)
   respondJson(res, 200, {
     agents: activity.agents,

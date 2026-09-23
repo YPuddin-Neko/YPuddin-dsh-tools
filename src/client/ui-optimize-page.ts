@@ -171,8 +171,8 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'litePresetEnabled', label: '轻量模式预设',
-        hint: '给模式下拉加一个「轻量模式」:标准模式的干活能力都在(文件、Shell、检索、技能、目标、网页、计划、子代理、工作流),去掉后台代理管理和后台任务,提示更短、工具结果裁得更紧,固定开销省两成多。'
-          + '标准模式一句话没说就占约 11k tokens,32k 窗口的本地模型上来就丢 1/3;这个预设是给它们的。'
+        hint: '给模式下拉加一个「轻量模式」：文件、Shell及后台任务收尾、产物交付、检索、技能、目标、网页、计划和同步委派。保留较短提示和输出预算，不默认加入后台代理管理与高级工具组。'
+          + '具体开销取决于模型、宿主和启用的插件。'
           + '文件在 <DSH_HOME>/.agent-presets/yp-lite,删掉文件头那行标记就归你手改。',
         onError: setErr,
       }),

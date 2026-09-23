@@ -4,21 +4,21 @@ import { toolResultOf } from './session-result.ts'
 
 /** Read native jobs without consuming the model's output cursor. */
 export async function readJobOutput(ctx: Context, sessionId: string, id: string, callId?: string): Promise<{ text: string; status: string; historical: boolean }> {
-  if (!/^bash-\d+$/.test(id)) throw new Error('进程尚未取得后台任务编号')
+  if (!/^(?:bash|pwsh)-\d+$/.test(id)) throw new Error('进程尚未取得后台任务编号')
   // Job numbers may be reused after a Host restart. Bind a row to its exact
   // tool invocation and only use the live registry when timestamps agree.
   const events = callId === undefined ? undefined : await sessionEvents(ctx, sessionId)
   const records = (events ?? []) as { type?: string; time?: number; data?: Record<string, unknown> }[]
-  const start = records.findIndex(e => e.type === 'tool/call' && e.data?.callId === callId && e.data?.name === 'bash')
+  const start = records.findIndex(e => e.type === 'tool/call' && e.data?.callId === callId && ['bash', 'pwsh'].includes(String(e.data?.name)))
   const resultIndex = records.findIndex(e => e.type === 'tool/result' && toolResultOf(e.data)?.callId === callId)
   const matchesId = (data: unknown): boolean => {
     const result = toolResultOf(data)
     return result !== undefined && !result.isError && new RegExp(`\\b${id}\\b`).test(JSON.stringify(result.content))
   }
   if (callId !== undefined && (start < 0 || resultIndex < start || !matchesId(records[resultIndex]?.data))) throw new Error('该任务调用不属于当前会话')
-  const bashCalls = new Set(records.filter(e => e.type === 'tool/call' && e.data?.name === 'bash').map(e => e.data?.callId))
+  const shellCalls = new Set(records.filter(e => e.type === 'tool/call' && ['bash', 'pwsh'].includes(String(e.data?.name))).map(e => e.data?.callId))
   const nextInstance = records.findIndex((e, i) => i > resultIndex && e.type === 'tool/result' && matchesId(e.data)
-    && bashCalls.has(toolResultOf(e.data)?.callId))
+    && shellCalls.has(toolResultOf(e.data)?.callId))
   const history = callId === undefined ? undefined : records.slice(resultIndex, nextInstance < 0 ? undefined : nextInstance)
   const jobs = ctx.get('jobs') as {
     get(id: string, owner: string): { owner?: string; status: string; startedAt: number }

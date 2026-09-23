@@ -107,7 +107,7 @@ function jumpHint(): ReactNode {
 
 function JobLine(props: { row: JobRow; onOpenTerm?: (row: JobRow) => void }): ReactNode {
   const { row } = props
-  if (props.onOpenTerm !== undefined && /^bash-\d+$/.test(row.id)) {
+  if (props.onOpenTerm !== undefined && /^(?:bash|pwsh)-\d+$/.test(row.id)) {
     const jump = (): void => { props.onOpenTerm?.(row) }
     return h('button', { type: 'button', className: 'yp-act-jobrow', 'data-job-id': row.id, 'data-call-id': row.callId, title: `${row.detail ?? row.label}\n点击查看对应任务输出`, onClick: jump },
       h('span', { className: 'yp-act-joblabel' }, row.label),

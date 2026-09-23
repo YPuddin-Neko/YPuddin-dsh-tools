@@ -22,6 +22,7 @@
  */
 
 import type { RemoteAccessStore } from './store.ts'
+import { installStardewIcons } from './stardew-icons.ts'
 
 /** Minimal structural face of DSH's client theme service (`ctx.theme`). */
 export interface StardewThemeService {
@@ -281,27 +282,6 @@ body[${ATTR}] [class*='_sessionRow'][aria-selected='true']::before {
 body[${ATTR}] [class*='_sessionRow'][aria-selected='true']:has([data-state='ongoing'], [data-state='warning'], [data-state='error'])::before { display: none; }
 body[${ATTR}] [class*='_matrix'][data-state='ongoing'] { --dsh-state-ongoing: #E08914; }
 
-/* ---- 权限预设图标(composer 权限菜单与触发钮):内联 SVG 无 data 钩子,按
-   path 的 d 开头指纹认——只看=盾+勾 M12.1654、工作区内修改 M8.08887、
-   完全权限=盾+叹号 M9.10094;换游戏页签的地图/锤子与火焰警示三角 ---- */
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M12.1654']) > svg,
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M8.08887']) > svg,
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M9.10094']) > svg { display: none; }
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M12.1654'])::before,
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M8.08887'])::before,
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M9.10094'])::before {
-  content: '';
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  vertical-align: middle;
-  background: center / contain no-repeat;
-  image-rendering: pixelated;
-}
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M12.1654'])::before { background-image: url('${ASSET}/perm-view.png'); }
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M8.08887'])::before { background-image: url('${ASSET}/perm-write.png'); }
-body[${ATTR}] :is([class*='_itemIcon'], [class*='_triggerIcon']):has(> svg > path[d^='M9.10094'])::before { background-image: url('${ASSET}/perm-full.png'); }
-
 /* ---- 新会话按钮:游戏绿加号 ---- */
 body[${ATTR}] button[class*='_newSession'] svg { display: none; }
 body[${ATTR}] button[class*='_newSession']::before {
@@ -398,26 +378,49 @@ body[${ATTR}] button[aria-label='添加工作区']::before { background-image: u
    intentionally retained; only the 36px rail button receives the glyph. */
 body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before { width: 16px; height: 16px; }
 
-/* PermissionSelect 0.1.7: icon paths changed, but menu order and semantic
-   labels are part of the control contract. The nth items are 查看 / 工作区内
-   修改 / 完全权限 in every locale; the trigger uses its accessible label. */
-body[${ATTR}] [class*='_triggerIcon'] svg,
-body[${ATTR}] [class*='_itemIcon'] svg { display: none; }
-body[${ATTR}] [class*='_triggerIcon']::before,
-body[${ATTR}] [class*='_itemIcon']::before {
+/* Native controls are tagged by stardew-icons.ts, not by menu position or
+   SVG paths. Unknown menus keep their native icons and check marks. */
+body[${ATTR}] [data-yp-sv-icon] > svg:not([class*='_check']):not([class*='_chevron']) { display: none; }
+body[${ATTR}] [data-yp-sv-icon]::before {
   content: '';
   display: block;
+  flex: 0 0 16px;
   width: 16px;
   height: 16px;
   background: center / contain no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] [role='menu'] > [role='presentation'] > :nth-child(1) [role='menuitem'] [class*='_itemIcon']::before,
-body[${ATTR}] button[aria-label='访问模式，当前：仅可查看'] [class*='_triggerIcon']::before { background-image: url('${ASSET}/perm-view.png'); }
-body[${ATTR}] [role='menu'] > [role='presentation'] > :nth-child(2) [role='menuitem'] [class*='_itemIcon']::before,
-body[${ATTR}] button[aria-label='访问模式，当前：工作区内修改'] [class*='_triggerIcon']::before { background-image: url('${ASSET}/perm-write.png'); }
-body[${ATTR}] [role='menu'] > [role='presentation'] > :nth-child(3) [role='menuitem'] [class*='_itemIcon']::before,
-body[${ATTR}] button[aria-label='访问模式，当前：完全权限'] [class*='_triggerIcon']::before { background-image: url('${ASSET}/perm-full.png'); }
+body[${ATTR}] button[role='menuitem'][data-yp-sv-preset]::before {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+body[${ATTR}] [data-yp-sv-preset] [class*='_itemDesc'] { color: #7A4632; }
+body[${ATTR}][data-ds-dark-theme] [data-yp-sv-preset] [class*='_itemDesc'] { color: #DFC298; }
+body[${ATTR}] [data-yp-sv-icon='deco-junimo']::before { background-image: url('${ASSET}/deco-junimo.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-gear']::before { background-image: url('${ASSET}/deco-gear.png'); }
+body[${ATTR}] [data-yp-sv-icon='star-gold']::before { background-image: url('${ASSET}/star-gold.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-chest']::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-command']::before { background-image: url('${ASSET}/deco-command.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-plus']::before { background-image: url('${ASSET}/deco-plus.png'); }
+body[${ATTR}] [data-yp-sv-icon='perm-view']::before { background-image: url('${ASSET}/perm-view.png'); }
+body[${ATTR}] [data-yp-sv-icon='perm-write']::before { background-image: url('${ASSET}/perm-write.png'); }
+body[${ATTR}] [data-yp-sv-icon='perm-full']::before { background-image: url('${ASSET}/perm-full.png'); }
+
+/* The new global Plugins row is a native PanelRow. Its SVG is still the
+   official four-loop mark; give the semantic row a Stardew command-scroll
+   icon in both expanded and collapsed sidebar states. */
+body[${ATTR}] button[aria-label='插件'] [class*='_panelGlyph'] svg,
+body[${ATTR}] button[aria-label='Plugins'] [class*='_panelGlyph'] svg { display: none; }
+body[${ATTR}] button[aria-label='插件'] [class*='_panelGlyph']::before,
+body[${ATTR}] button[aria-label='Plugins'] [class*='_panelGlyph']::before {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  background: url('${ASSET}/deco-command.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+
 /* 0.1.5 原生右侧栏的展开/收起钮(alpha:「展开/收起侧栏」;rc.2 起「展开/收起右侧边栏」,两套都接)与顶替它的工作台角钮:同一颗面板图标,右向就镜像 */
 body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner) svg { display: none; }
 body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner)::before {
@@ -552,23 +555,6 @@ body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder'] {
   background-image: url('${ASSET}/deco-chest-open.png');
   background-size: auto 15px;
 }
-/* 工作区下拉菜单的菜单项图标是无类名的图标组件(调用方直接塞
-   IconFolderClose16/IconPlusOutline16),类名钩不着——按 svg path 的
-   d 前缀认身份,并圈死在 menuitem 作用域内,不殃及其他菜单的图标 */
-body[${ATTR}] [role='menuitem'] svg:has(path[d^='M5.05582']) {
-  color: transparent;
-  background: url('${ASSET}/deco-chest.png') center / auto 13px no-repeat;
-  image-rendering: pixelated;
-}
-/* 加号指纹不限作用域:菜单项、设置页的「添加提供方」等一切"添加"按钮
-   统一换绿像素加号(侧栏那排 aria-label 钮的 svg 是 display:none,
-   背景画不上去,不会双图标) */
-body[${ATTR}] svg:has(path[d^='M8.64453']) {
-  color: transparent;
-  background: url('${ASSET}/deco-plus.png') center / auto 13px no-repeat;
-  image-rendering: pixelated;
-}
-
 /* ---- 侧栏左下角设置钮:手绘像素齿轮。⚠️设置弹窗不是 portal——它和
    触发钮是兄弟节点,整个长在 _settingsArea 里,所以绝不能用裸的
    button:has(svg)(会把弹窗里所有带 svg 的按钮全染成齿轮,0.51.14
@@ -581,16 +567,6 @@ body[${ATTR}] [class*='_settingsArea'] button[class*='_trigger'][aria-haspopup='
   height: 16px;
   flex: 0 0 auto;
   background: url('${ASSET}/deco-gear.png') center / contain no-repeat;
-  image-rendering: pixelated;
-}
-
-/* ---- Agent 预设图标 → 绿 junimo(游戏里的小帮手精灵,语义就是 agent;
-   金星已是"当前会话"标记,不撞款)。该图标的 svg 带
-   mask id "mask0_agent_preset_16",按 mask 属性指纹认——hero 药丸、
-   composer 药丸、菜单项里同一枚图标一网打尽,不依赖类名 ---- */
-body[${ATTR}] svg:has(path[mask*='agent_preset']) {
-  color: transparent;
-  background: url('${ASSET}/deco-junimo.png') center / auto 14px no-repeat;
   image-rendering: pixelated;
 }
 
@@ -1311,6 +1287,7 @@ export function installStardewTheme(
   style.textContent = companionCss()
   document.head.appendChild(style)
   const tokenLayer = themeService()?.overrideTokens(SOURCE, STARDEW_TOKENS)
+  const disposeIcons = installStardewIcons()
 
   let fontLink: HTMLLinkElement | undefined
   const sync = (): void => {
@@ -1337,6 +1314,7 @@ export function installStardewTheme(
   sync()
   return () => {
     unsubscribe()
+    disposeIcons()
     tokenLayer?.()
     style.remove()
     fontLink?.remove()

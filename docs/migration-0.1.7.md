@@ -70,3 +70,40 @@ not establish that every upstream failure is fixed.
   the entire DSH_HOME before the real upgrade; use the prepared isolated build
   for review. Do not rebuild the production-linked plugin checkout against new
   host packages while the old host is still serving it.
+
+## 2026-09-23 icon regression follow-up (0.101.5)
+
+The initial migration checks did not cover all native menus. DSH 0.1.7's Agent
+preset menu has no icon nodes, and primitive SVG paths have changed. The Plugins
+sidebar entry was also left unskinned. The earlier permission workaround hid
+icons through shared Menu classes and could affect unrelated menus.
+
+The theme now identifies preset and permission controls by their actual DOM
+structure and displayed labels. It uses its own icon attributes instead of SVG
+path prefixes or menu position. Workspace menu icons and mode descriptions
+were checked as adjacent regressions. Theme disposal removes these attributes.
+
+Reproducible browser check (Playwright CLI, authenticated isolated port 3196,
+Chinese locale, an empty Standard-mode session, Stardew enabled):
+
+```sh
+playwright-cli run-code --filename=tests/stardew-icons.browser.js
+```
+
+Verified on the native 0.1.7 application, with no injected menu/rail fixture:
+
+- Light and dark: five preset icons load and align with their titles (measured
+  center difference: 0px); selected check mark remains visible.
+- Light and dark: the Plugins icon appears in expanded and collapsed sidebar.
+- Select PTC, Lite, Minimal, Creator and Standard; the native selection succeeds
+  and the trigger icon follows the selected mode.
+- Permission and workspace menus have their own icons, without extra preset
+  icons. The View options menu receives no icon overrides.
+- Disabling the theme restores native icons; re-enabling restores the skin.
+- 13 browser check groups pass without page errors. Screenshots and the CLI
+  result are under the ignored `output/playwright/` directory. Typecheck,
+  the eight migration tests and bundle also pass.
+
+This is an icon/menu regression report. Earlier HTTP-200 and empty-panel checks
+do not establish full acceptance of Git writes, model calls, external accounts,
+or every toolbox feature. Those are separate from the checks listed above.

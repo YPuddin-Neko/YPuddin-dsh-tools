@@ -511,6 +511,11 @@ body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewPro
 body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewResponse'] {
   color: #A0774A;
 }
+body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'] .yp-rail-tip-time {
+  color: #8A5A3C;
+  font-weight: 600;
+  opacity: 1;
+}
 body[${ATTR}] nav:has([class*='_marks']) [class*='_mark']::before {
   border-radius: 0;
   background: #A0774A;
@@ -527,6 +532,7 @@ body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'][
 }
 body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewPrompt'] { color: #F3E2B6; }
 body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'] [class*='_previewResponse'] { color: #C9A66B; }
+body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'] .yp-rail-tip-time { color: #E8B36A; }
 body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_mark']::before { background: #C9A66B; }
 body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_markActive']::before,
 body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_markPreview']::before { background: #E8B36A; }

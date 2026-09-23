@@ -15,6 +15,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -160,6 +161,14 @@ interface Pending { resolve(value: unknown): void; reject(error: Error): void; t
  * user-killed Chrome relaunches transparently on the next op.
  */
 export class HeadlessBrowser {
+  private readonly operationSignal = new AsyncLocalStorage<AbortSignal>()
+  private nextSnapshotRef = 0
+
+  /** Scope cancellation to this caller, including every subsequent CDP dispatch. */
+  async withSignal<T>(signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+    signal.throwIfAborted()
+    return this.operationSignal.run(signal, operation)
+  }
   private proc: ChildProcess | undefined
   private ws: WebSocket | undefined
   private launching: Promise<void> | undefined
@@ -210,8 +219,10 @@ export class HeadlessBrowser {
   /** Launch once; concurrent callers share the same in-flight launch. */
   private async ensure(): Promise<void> {
     if (this.alive()) return
-    this.launching ??= this.launch().finally(() => { this.launching = undefined })
+    this.operationSignal.getStore()?.throwIfAborted()
+    this.launching ??= this.operationSignal.exit(() => this.launch().finally(() => { this.launching = undefined }))
     await this.launching
+    this.operationSignal.getStore()?.throwIfAborted()
   }
 
   private async launch(): Promise<void> {
@@ -396,15 +407,28 @@ export class HeadlessBrowser {
   }
 
   private call<T = unknown>(method: string, params: object = {}, sessionId?: string): Promise<T> {
+    const signal = this.operationSignal.getStore()
+    signal?.throwIfAborted()
     const ws = this.ws
     if (ws === undefined || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('浏览器未连接'))
     const id = this.nextId++
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        cleanup()
         reject(new Error(`浏览器响应超时 (${method})`))
       }, CALL_TIMEOUT_MS)
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer })
+      const cancel = (): void => {
+        clearTimeout(timer)
+        this.pending.delete(id)
+        reject(signal?.reason ?? new Error('浏览器操作已取消'))
+      }
+      const cleanup = (): void => { signal?.removeEventListener('abort', cancel) }
+      signal?.addEventListener('abort', cancel, { once: true })
+      this.pending.set(id, {
+        resolve: (value) => { cleanup(); resolve(value as T) },
+        reject: (error) => { cleanup(); reject(error) }, timer,
+      })
       ws.send(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }))
     })
   }
@@ -566,11 +590,14 @@ export class HeadlessBrowser {
    */
   async snapshotPage(targetId: string): Promise<PageSnapshot> {
     const sessionId = await this.session(targetId)
+    const firstRef = this.nextSnapshotRef
+    this.nextSnapshotRef += 250
     const expr = `(() => {
       const sel = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=combobox],[role=textbox],[role=switch],[onclick],[contenteditable=""],[contenteditable=true]'
       const seen = new Set()
       const els = []
-      let ref = 0
+      for (const old of document.querySelectorAll('[data-yp-ref]')) old.removeAttribute('data-yp-ref')
+      let ref = ${firstRef}
       for (const el of document.querySelectorAll(sel)) {
         if (seen.has(el)) continue
         seen.add(el)
@@ -580,11 +607,12 @@ export class HeadlessBrowser {
         if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue
         el.setAttribute('data-yp-ref', String(ref))
         const tag = el.tagName.toLowerCase()
-        const raw = el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || ''
+        const sensitive = el.type === 'password' || /^(?:current-password|new-password|one-time-code)$/.test(el.getAttribute('autocomplete') || '')
+        const raw = el.getAttribute('aria-label') || el.innerText || (!sensitive && el.value) || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('title') || ''
         const name = String(raw).replace(/\\s+/g, ' ').trim().slice(0, 160)
-        const value = el.value !== undefined && el.value !== null ? String(el.value).slice(0, 100) : ''
+        const value = sensitive ? '[hidden]' : el.value !== undefined && el.value !== null ? String(el.value).slice(0, 100) : ''
         els.push({ ref, tag, role: el.getAttribute('role') || '', name, value })
-        if (++ref >= 250) break
+        if (++ref >= ${firstRef + 250}) break
       }
       const text = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 8000)
       return JSON.stringify({ url: location.href, title: document.title, text, elements: els })

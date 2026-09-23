@@ -210,7 +210,7 @@ class RemoteAccessProxy {
   /** Startup-order retry: connection/auth may not be live when the proxy opens. */
   private mintTimer: ReturnType<typeof setTimeout> | undefined
   private warnedEmptyAllowlist = false
-  private readonly sockets = new Set<Duplex>()
+  private readonly sockets = new Map<Duplex, string | undefined>()
   /** Serializes listener open/close so rapid settings changes cannot interleave. */
   private tail: Promise<void> = Promise.resolve()
 
@@ -226,7 +226,11 @@ class RemoteAccessProxy {
     if (key !== this.allowlistKey) {
       this.allowlistKey = key
       this.allow = buildAllowMatcher(settings.allowedClientIps)
+      for (const [socket, address] of this.sockets) {
+        if (!this.allow(address)) socket.destroy()
+      }
     }
+    if (!settings.enabled) for (const socket of this.sockets.keys()) socket.destroy()
     if (settings.enabled && settings.allowedClientIps.length === 0) {
       if (!this.warnedEmptyAllowlist) {
         this.warnedEmptyAllowlist = true
@@ -272,6 +276,7 @@ class RemoteAccessProxy {
     const server = createServer((req, res) => { this.handleRequest(req, res, targetPort) })
     server.on('connection', (socket) => {
       if (!this.allow(socket.remoteAddress)) socket.destroy()
+      else this.track(socket, socket.remoteAddress)
     })
     server.on('upgrade', (req, socket, head) => { this.handleUpgrade(req, socket, head, targetPort) })
     server.on('clientError', (_err, socket) => { socket.destroy() })
@@ -323,7 +328,7 @@ class RemoteAccessProxy {
     if (server === undefined) return
     const closed = new Promise<void>((resolve) => { server.close(() => { resolve() }) })
     server.closeAllConnections()
-    for (const socket of [...this.sockets]) socket.destroy()
+    for (const socket of this.sockets.keys()) socket.destroy()
     await closed
     this.ctx.logger.info('remote access: listener closed')
   }
@@ -413,10 +418,28 @@ class RemoteAccessProxy {
     return next
   }
 
+  /** Check the original authority before injecting authentication or rewriting it. */
+  private acceptsHeaders(headers: IncomingHttpHeaders): boolean {
+    if (headers['sec-fetch-site'] === 'cross-site') return false
+    if (typeof headers.host !== 'string' || loopbackTargetFor(headers.host, this.ownHostnames) === undefined) return false
+    try {
+      const host = new URL(`http://${headers.host}`)
+      if (host.username || host.password || host.pathname !== '/' || host.search || host.hash) return false
+      if (Number(host.port || '80') !== this.listeningPort) return false
+      if (headers.origin === undefined) return true
+      if (typeof headers.origin !== 'string') return false
+      const origin = new URL(headers.origin)
+      return origin.origin === host.origin && headers.origin === origin.origin
+    } catch { return false }
+  }
+
   private handleRequest(req: IncomingMessage, res: ServerResponse, targetPort: number): void {
     if (!this.allow(req.socket.remoteAddress)) {
       req.socket.destroy()
       return
+    }
+    if (!this.acceptsHeaders(req.headers)) {
+      res.writeHead(403); res.end('forbidden'); return
     }
     const headers = this.rewriteHeaders(req.headers, req.url ?? '/')
     const upstream = request(
@@ -430,6 +453,8 @@ class RemoteAccessProxy {
       if (!res.headersSent) res.writeHead(502)
       res.end()
     })
+    res.once('close', () => { upstream.destroy() })
+    req.once('aborted', () => { upstream.destroy() })
     req.pipe(upstream)
   }
 
@@ -438,10 +463,12 @@ class RemoteAccessProxy {
       socket.destroy()
       return
     }
+    if (!this.acceptsHeaders(req.headers)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return
+    }
     const headers = this.rewriteHeaders(req.headers, req.url ?? '/')
     const upstream = connect({ host: LOOPBACK_HOST, port: targetPort })
-    this.track(socket)
-    this.track(upstream)
+    this.track(upstream, req.socket.remoteAddress)
     upstream.once('connect', () => {
       let handshake = `${req.method ?? 'GET'} ${req.url ?? '/'} HTTP/${req.httpVersion}\r\n`
       for (const [key, value] of Object.entries(headers)) {
@@ -464,8 +491,8 @@ class RemoteAccessProxy {
     upstream.on('close', drop)
   }
 
-  private track(socket: Duplex): void {
-    this.sockets.add(socket)
+  private track(socket: Duplex, address: string | undefined): void {
+    this.sockets.set(socket, address)
     socket.once('close', () => { this.sockets.delete(socket) })
   }
 }

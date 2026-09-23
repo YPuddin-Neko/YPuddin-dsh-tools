@@ -34,7 +34,7 @@ import { parse } from 'yaml'
 import { childModelDefaults, tunePresetPlugins } from './sub-tune.ts'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import type { SettingsScope } from './settings-compat.ts'
 import type { ToolsSettings } from './settings.ts'
 
@@ -257,8 +257,9 @@ async function detectWorkflowEngine(): Promise<WorkflowEngine> {
 async function readOrUndefined(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, 'utf8')
-  } catch {
-    return undefined
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
   }
 }
 
@@ -304,8 +305,10 @@ async function apply(on: boolean, log: (line: string) => void): Promise<void> {
     removed += 1
   }
   if (removed === files.length) {
-    // 目录只在两个文件都归我们时才一起删;留了用户文件就不动目录。
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+    // Only remove an empty directory; unrelated user files are never ours.
+    await rmdir(dir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOTEMPTY' && error.code !== 'EEXIST' && error.code !== 'ENOENT') throw error
+    })
     log('lite-preset: 已移除')
   }
 }

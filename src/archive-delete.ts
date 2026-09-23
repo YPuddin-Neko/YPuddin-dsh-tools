@@ -65,6 +65,8 @@ interface HeaderLike { id?: unknown; createdAt?: unknown; cwd?: unknown }
  * is why listing here is read-only: nothing is ever written from `list`.
  */
 interface PersistenceFace {
+  flush?: () => Promise<void>
+  open?: (id: string, access: 'write') => Promise<{ close(): Promise<void> }>
   list(): Promise<readonly ({ header?: HeaderLike } & HeaderLike)[]>
   /** jsonl backend (TS-private, runtime-visible) returns the artifact path; other backends have none. */
   locate?(meta: HeaderLike): { path?: unknown } | undefined
@@ -258,37 +260,41 @@ async function handleDelete(ctx: Context, sessionId: string): Promise<{ ok: true
   try {
     live = sessions?.get(sessionId) !== undefined
   } catch { /* not live */ }
+  const persistence = ctx.get('sessionPersistence') as PersistenceFace | undefined
+  if (persistence === undefined || typeof persistence.flush !== 'function' || typeof persistence.open !== 'function') {
+    throw new Error('持久化服务缺少安全删除屏障，已保持原样')
+  }
   if (live) {
     const entry = sessions?.store?.get(sessionId)
     if (typeof entry?.detach !== 'function') throw new Error('会话仍驻留内存且无法移除;请重启 DSH 后重试删除')
     entry.detach()
   }
-  const persistence = ctx.get('sessionPersistence') as PersistenceFace | undefined
-  if (persistence === undefined) throw new Error('sessionPersistence 不可用')
-  let header: HeaderLike | undefined
+  await persistence.flush()
+  let ownership: { close(): Promise<void> } | undefined
   for (let attempt = 0; ; attempt++) {
-    for (const row of await persistence.list()) {
-      const h = headerOf(row)
-      if (h.id === sessionId) { header = h; break }
+    try { ownership = await persistence.open(sessionId, 'write'); break } catch (error) {
+      if (error instanceof Error && error.name === 'SessionPersistenceNotFoundError') break
+      if (!(error instanceof Error) || error.name !== 'SessionAlreadyOwnedError' || attempt >= 40) throw error
+      await new Promise(resolve => setTimeout(resolve, 50))
     }
-    // An evicted live session's final flush may still be landing on disk; poll
-    // briefly before concluding no-artifact, else the prune races the flush
-    // and leaves an orphan directory that resurfaces on restart.
-    if (header !== undefined || !live || attempt >= 8) break
-    await new Promise(resolve => setTimeout(resolve, 150))
   }
-  let sizeBytes = 0
-  let deleted = false
-  if (header !== undefined) {
-    const located = locateSessionDir(persistence, header, sessionId)
-    if (located === undefined) throw new Error('无法安全定位会话目录(持久化后端不支持或布局不符),已保持原样')
-    sizeBytes = (await sizeOf(located.dir)) ?? 0
-    await rm(located.dir, { recursive: true, force: true })
-    deleted = true
-  }
-  await detachFromWorkspaces(ctx, sessionId)
-  await removeFromArchive(ctx, [sessionId])
-  return { ok: true, deleted, sizeBytes }
+  try {
+    if (isRunning(ctx, sessionId) || sessions?.get(sessionId) !== undefined) throw new Error('会话重新被打开，已取消删除')
+    const header = (await persistence.list()).map(headerOf).find(row => row.id === sessionId)
+    if (header !== undefined && ownership === undefined) throw new Error('会话持久化状态发生变化，已取消删除')
+    let sizeBytes = 0
+    let deleted = false
+    if (header !== undefined) {
+      const located = locateSessionDir(persistence, header, sessionId)
+      if (located === undefined) throw new Error('无法安全定位会话目录(持久化后端不支持或布局不符),已保持原样')
+      sizeBytes = (await sizeOf(located.dir)) ?? 0
+      await rm(located.dir, { recursive: true, force: true })
+      deleted = true
+    }
+    await detachFromWorkspaces(ctx, sessionId)
+    await removeFromArchive(ctx, [sessionId])
+    return { ok: true, deleted, sizeBytes }
+  } finally { await ownership?.close() }
 }
 
 async function handleRoute(ctx: Context, req: IncomingMessage, res: ServerResponse, scope: SettingsScope<ToolsSettings>): Promise<void> {

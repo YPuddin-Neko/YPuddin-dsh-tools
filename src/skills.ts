@@ -70,7 +70,7 @@ async function listSkills(): Promise<SkillEntry[]> {
 
 /** A filename-safe skill name that cannot escape the skill root. */
 function validSkillName(name: string): boolean {
-  return /^[A-Za-z0-9_.-]{1,80}$/.test(name) && !name.includes('..')
+  return /^[A-Za-z0-9_.-]{1,80}$/.test(name) && name !== '.' && !name.includes('..')
 }
 
 /** Write a flat markdown skill into the specified root (the provider picks it up live). */
@@ -85,7 +85,10 @@ async function addSkill(name: string, content: string, root: SkillRootId = 'agen
 /** Remove a skill (flat file or bundle directory) from the specified root. */
 async function deleteSkill(name: string, root: SkillRootId): Promise<void> {
   if (!validSkillName(name)) throw new Error('非法 skill 名')
-  await rm(join(rootPath(root), name), { recursive: true, force: true })
+  const base = resolve(rootPath(root))
+  const target = resolve(base, name)
+  if (target === base || !target.startsWith(base + sep)) throw new Error('非法 skill 路径')
+  await rm(target, { recursive: true, force: true })
 }
 
 /** One file in an uploaded skill bundle: a path relative to the bundle root plus its bytes (base64). */

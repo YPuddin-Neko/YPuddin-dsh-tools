@@ -56,10 +56,13 @@ export async function readPatch(): Promise<ReturnType<typeof parseDocument>> {
   try {
     const raw = await readFile(patchPath(), 'utf8')
     if (raw.trim().length > 0) text = raw
-  } catch {
-    // No patch file yet: start from an empty sequence.
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
-  return parseDocument(text)
+  const doc = parseDocument(text)
+  if (doc.errors.length > 0) throw new Error('cordis.patch.yml 解析失败，已停止写入')
+  if (!isSeq(doc.contents)) throw new Error('cordis.patch.yml 的根不是列表，已停止写入')
+  return doc
 }
 
 /** Maintain a marked override without consuming user-authored config rows. */

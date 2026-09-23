@@ -19,6 +19,7 @@
  */
 
 import { Buffer } from 'node:buffer'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
@@ -130,29 +131,24 @@ export function installAgentBrowserTool(
   scope: SettingsScope<ToolsSettings>,
   browser: HeadlessBrowser,
 ): () => void {
-  // The tab this agent drives; recreated if it was closed between calls. Shared
-  // across calls (closure), so a multi-step task keeps operating one page.
-  let agentTab: string | undefined
-
-  const ensureTab = async (): Promise<string> => {
+  const tabs = new Map<string, string>()
+  const queues = new Map<string, Promise<unknown>>()
+  let lifetime = new AbortController()
+  const ensureTab = async (owner: string, signal: AbortSignal): Promise<string> => {
     const live = await browser.tabs()
-    if (agentTab !== undefined && !live.some(t => t.id === agentTab)) agentTab = undefined
-    // Always the agent's OWN tab — never hijack a tab the human is watching in
-    // the panel. The panel follows this tab on its own (agent-activity channel).
-    if (agentTab === undefined) {
-      agentTab = (await browser.newTab()).id
+    signal.throwIfAborted()
+    let tab = tabs.get(owner)
+    if (tab !== undefined && !live.some(t => t.id === tab)) { tabs.delete(owner); tab = undefined }
+    if (tab === undefined) {
+      const created = await browser.newTab()
+      tab = created.id
+      tabs.set(owner, tab)
     }
-    // (Re-)pin a normal widescreen (16:9) desktop viewport on EVERY call,
-    // independent of the panel's (possibly narrow sidebar) size — so pages
-    // render normally and the PiP is a proper landscape shape, not a tall
-    // strip. Idempotent: setTabViewport skips the CDP round-trip when the size
-    // is unchanged, so this is ~free and also corrects a tab that somehow
-    // predates the override (e.g. created by an older host build).
-    await browser.setTabViewport(agentTab, 1280, 720)
-    return agentTab
+    signal.throwIfAborted()
+    await browser.setTabViewport(tab, 1280, 720)
+    signal.throwIfAborted()
+    return tab
   }
-
-  const settle = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
   const definition = defineTool({
     name: 'browser',
@@ -187,97 +183,115 @@ export function installAgentBrowserTool(
       render: (_args, value) => renderAction(value),
     },
     timeoutMs: 60_000,
-    async execute(args, _exec) {
-      const gate = scope.get()
-      if (gate.workbenchEnabled !== true || gate.agentBrowserEnabled === false) {
-        throw new Error('浏览器工具未启用(在「工作台设置 → 浏览器工具」开关开启后重试)。')
+    async execute(args, exec) {
+      const owner = exec.agent?.id
+      if (typeof owner !== 'string' || owner.length === 0) throw new Error('浏览器操作缺少会话身份')
+      const signal = AbortSignal.any([exec.signal, lifetime.signal])
+      const check = (): void => {
+        signal.throwIfAborted()
+        if (!scope.get().workbenchEnabled || scope.get().agentBrowserEnabled === false) throw new Error('浏览器工具已关闭')
       }
-      const tab = await ensureTab()
-      let note = ''
-      // Tell the panel which tab the agent is operating, so it can follow along.
-      browser.notifyAgentActivity({ tabId: tab, action: args.action })
+      const run = async (): Promise<BrowserActionValue> => browser.withSignal(signal, async () => {
+        check()
+        const settle = (ms: number): Promise<void> => delay(ms, undefined, { signal })
+        const tab = await ensureTab(owner, signal)
+        const note = ''
+        // Tell the panel which tab the agent is operating, so it can follow along.
+        browser.notifyAgentActivity({ tabId: tab, action: args.action })
 
-      switch (args.action) {
-        case 'open': {
-          const raw = (args.url ?? '').trim()
-          if (raw.length === 0) throw new Error('open 需要 url 参数')
-          const url = /^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`
-          await browser.navigate(tab, url)
-          await settle(1200)
-          break
+        switch (args.action) {
+          case 'open': {
+            const raw = (args.url ?? '').trim()
+            if (raw.length === 0) throw new Error('open 需要 url 参数')
+            const url = /^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`
+            if (!['http:', 'https:'].includes(new URL(url).protocol)) throw new Error('浏览器工具仅支持 http/https')
+            await browser.navigate(tab, url)
+            await settle(1200)
+            break
+          }
+          case 'snapshot':
+            break
+          case 'click': {
+            if (typeof args.ref !== 'number') throw new Error('click 需要 ref 参数(元素编号)')
+            const center = await browser.refCenter(tab, args.ref)
+            if (center === undefined) throw new Error(`找不到编号 ${String(args.ref)} 的元素(页面可能已变化,请先 snapshot 重新获取编号)`)
+            check()
+            browser.notifyAgentActivity({ tabId: tab, action: 'click', x: center.x, y: center.y })
+            await browser.click(tab, center.x, center.y, false)
+            await settle(900)
+            break
+          }
+          case 'type': {
+            if (typeof args.ref !== 'number') throw new Error('type 需要 ref 参数(元素编号)')
+            if (typeof args.text !== 'string') throw new Error('type 需要 text 参数')
+            const center = await browser.refCenter(tab, args.ref)
+            if (center === undefined) throw new Error(`找不到编号 ${String(args.ref)} 的元素(请先 snapshot 重新获取编号)`)
+            check()
+            browser.notifyAgentActivity({ tabId: tab, action: 'type', x: center.x, y: center.y })
+            await browser.click(tab, center.x, center.y, false)
+            check()
+            await browser.typeText(tab, args.text)
+            if (args.submit === true) { check(); await browser.key(tab, 'Enter'); await settle(1200) } else await settle(300)
+            break
+          }
+          case 'scroll':
+            await browser.scroll(tab, 400, 300, 0, args.direction === 'up' ? -700 : 700)
+            await settle(400)
+            break
+          case 'back':
+            await browser.history(tab, 'back')
+            await settle(1000)
+            break
+          case 'forward':
+            await browser.history(tab, 'forward')
+            await settle(1000)
+            break
+          case 'screenshot':
+            break
+          default:
+            throw new Error(`未知 action: ${String(args.action)}`)
         }
-        case 'snapshot':
-          break
-        case 'click': {
-          if (typeof args.ref !== 'number') throw new Error('click 需要 ref 参数(元素编号)')
-          const center = await browser.refCenter(tab, args.ref)
-          if (center === undefined) throw new Error(`找不到编号 ${String(args.ref)} 的元素(页面可能已变化,请先 snapshot 重新获取编号)`)
-          browser.notifyAgentActivity({ tabId: tab, action: 'click', x: center.x, y: center.y })
-          await browser.click(tab, center.x, center.y, false)
-          await settle(900)
-          break
-        }
-        case 'type': {
-          if (typeof args.ref !== 'number') throw new Error('type 需要 ref 参数(元素编号)')
-          if (typeof args.text !== 'string') throw new Error('type 需要 text 参数')
-          const center = await browser.refCenter(tab, args.ref)
-          if (center === undefined) throw new Error(`找不到编号 ${String(args.ref)} 的元素(请先 snapshot 重新获取编号)`)
-          browser.notifyAgentActivity({ tabId: tab, action: 'type', x: center.x, y: center.y })
-          await browser.click(tab, center.x, center.y, false)
-          await browser.typeText(tab, args.text)
-          if (args.submit === true) { await browser.key(tab, 'Enter'); await settle(1200) } else await settle(300)
-          break
-        }
-        case 'scroll':
-          await browser.scroll(tab, 400, 300, 0, args.direction === 'up' ? -700 : 700)
-          await settle(400)
-          break
-        case 'back':
-          await browser.history(tab, 'back')
-          await settle(1000)
-          break
-        case 'forward':
-          await browser.history(tab, 'forward')
-          await settle(1000)
-          break
-        case 'screenshot':
-          break
-        default:
-          throw new Error(`未知 action: ${String(args.action)}`)
-      }
 
-      const snap = await browser.snapshotPage(tab)
-      const value: BrowserActionValue = {
-        action: args.action,
-        url: snap.url,
-        title: snap.title,
-        elements: snap.elements,
-        text: snap.text,
-        note,
-      }
+        check()
+        const snap = await browser.snapshotPage(tab)
+        const value: BrowserActionValue = {
+          action: args.action,
+          url: snap.url,
+          title: snap.title,
+          elements: snap.elements,
+          text: snap.text,
+          note,
+        }
 
-      if (args.action === 'screenshot') {
-        const attachments = ctx.get('attachments') as AttachmentsLike | undefined
-        if (attachments === undefined) {
-          value.note = '截图不可用:未挂载附件服务。已返回页面文本快照。'
-        } else {
-          const frame = await browser.frame(tab)
-          const ref = await attachments.saveImage({
-            data: Buffer.from(frame.data, 'base64'),
-            mediaType: 'image/jpeg',
-            name: 'browser-screenshot.jpg',
-          })
-          value.image = {
-            attachmentId: ref.attachmentId,
-            mediaType: ref.mediaType,
-            bytes: ref.bytes,
-            width: ref.width,
-            height: ref.height,
+        if (args.action === 'screenshot') {
+          const attachments = ctx.get('attachments') as AttachmentsLike | undefined
+          if (attachments === undefined) {
+            value.note = '截图不可用:未挂载附件服务。已返回页面文本快照。'
+          } else {
+            const frame = await browser.frame(tab)
+            check()
+            const ref = await attachments.saveImage({
+              data: Buffer.from(frame.data, 'base64'),
+              mediaType: 'image/jpeg',
+              name: 'browser-screenshot.jpg',
+            })
+            value.image = {
+              attachmentId: ref.attachmentId,
+              mediaType: ref.mediaType,
+              bytes: ref.bytes,
+              width: ref.width,
+              height: ref.height,
+            }
           }
         }
-      }
 
-      return value
+        check()
+        return value
+      })
+      const previous = queues.get(owner) ?? Promise.resolve()
+      const task = previous.catch(() => undefined).then(run)
+      queues.set(owner, task)
+      try { return await task } finally { if (queues.get(owner) === task) queues.delete(owner) }
     },
     presentCall(args) {
       const detail = args.action === 'open' && typeof args.url === 'string' ? ` ${args.url}` : ''
@@ -293,7 +307,7 @@ export function installAgentBrowserTool(
         // Gated under the workbench feature AND its own switch (default on).
         const want = s.workbenchEnabled === true && s.agentBrowserEnabled !== false
         if (want && off === undefined) off = toolCtx.tools.register(definition)
-        else if (!want && off !== undefined) { off(); off = undefined }
+        else if (!want && off !== undefined) { lifetime.abort(); lifetime = new AbortController(); off(); off = undefined }
       }
       const unwatch = scope.watch(() => { sync() })
       sync()
@@ -301,5 +315,5 @@ export function installAgentBrowserTool(
     }, 'ypuddin-dsh-tools: agent browser tool')
   })
 
-  return () => { void (fiber as { dispose?: () => unknown }).dispose?.() }
+  return () => { lifetime.abort(); void (fiber as { dispose?: () => unknown }).dispose?.() }
 }

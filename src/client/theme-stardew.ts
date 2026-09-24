@@ -1139,14 +1139,12 @@ body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]):
   width: 20px;
   height: 20px;
   flex: none;
-  /* 思考 = 品质金星(和思考强度滑块的星是同一套语言)。⚠️别用 deco-star.png:那是
-     祝尼魔表那颗四角旋转星的第 0 帧,红黄条纹的 X 形,缩到 20px 就是一团疙瘩。 */
   background: url('${ASSET}/star-gold.png') center / contain no-repeat;
   image-rendering: pixelated;
   animation: yp-turn-star-twinkle 1s steps(2, end) infinite;
 }
-/* 流光文字:照官方的 background-clip: text 打法,但高光带是硬边的(游戏 UI 的高光
-   都是硬边像素),从右往左扫;色带是棱彩碎片那六色,亮暗两种底色共用。 */
+/* At 320% width, the 34–66% highlight is entirely outside the text at both
+   endpoints. The reset occurs during the plain-color interval. */
 body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after {
   content: attr(data-yp-label);
   order: 1;
@@ -1160,13 +1158,13 @@ body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[
     #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
     #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
     #5B2B2A 66%, #5B2B2A 100%);
-  background-size: 250% 100%;
+  background-size: 320% 100%;
   background-position: 100% 0;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: yp-turn-shimmer 2.2s linear infinite;
+  animation: yp-turn-shimmer 3s linear infinite;
 }
 body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after {
   background-image: linear-gradient(90deg,
@@ -1192,8 +1190,8 @@ body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activit
 body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
 body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
 body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-run']::before {
-  background-image: url('${ASSET}/deco-gear.png');
-  animation: yp-turn-icon-spin 1.6s steps(8, end) infinite;
+  background-image: url('${ASSET}/deco-hammer.png');
+  animation: yp-turn-icon-bob 1.6s ease-in-out infinite;
 }
 body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
 body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
@@ -1232,12 +1230,12 @@ body[${ATTR}] button[data-turn-process][data-yp-turn-status]::after {
     #579B45 50%, #579B45 55.33%, #4D88B9 55.33%, #4D88B9 60.67%, #8D5AA8 60.67%, #8D5AA8 66%,
     #5B2B2A 66%, #5B2B2A 100%);
   background-position: 100% 0;
-  background-size: 200% 100%;
+  background-size: 320% 100%;
   background-clip: text;
   color: transparent;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: yp-turn-shimmer 2.2s linear infinite;
+  animation: yp-turn-shimmer 3s linear infinite;
 }
 body[${ATTR}] button[data-turn-process][data-yp-turn-status] > [class*='_chevron'] {
   order: 2;
@@ -1253,12 +1251,15 @@ body[${ATTR}][data-ds-dark-theme] button[data-turn-process][data-yp-turn-status]
     #F3E2B6 66%, #F3E2B6 100%);
 }
 @keyframes yp-turn-icon-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-@keyframes yp-turn-icon-spin { to { transform: rotate(360deg); } }
 @keyframes yp-turn-star-twinkle { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.15); filter: brightness(1.3); } }
-@keyframes yp-turn-shimmer { to { background-position: 0 0; } }
+@keyframes yp-turn-shimmer {
+  0%, 8% { background-position: 100% 0; }
+  92%, 100% { background-position: 0 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])::before { animation: none; }
-  body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after { animation: none; background-position: 0 0; background-size: 100% 100%; }
+  body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after { animation: none; background-image: none; color: #5B2B2A; -webkit-text-fill-color: #5B2B2A; }
+  body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after { background-image: none; color: #F3E2B6; -webkit-text-fill-color: #F3E2B6; }
 }
 
 /* ---- 点睛 ---- */

@@ -496,6 +496,59 @@ body[${ATTR}][data-ds-dark-theme] .yp-diffpill:hover { background: #3a2a1c; colo
 body[${ATTR}][data-ds-dark-theme] .yp-diffpill-add { color: #8fd45a; }
 body[${ATTR}][data-ds-dark-theme] .yp-diffpill-del { color: #e08070; }
 
+/* ---- 官方工作区改动/交付卡片:rc.1把每轮文件变化放进新的 data-changed-files
+   卡片。它们原生使用圆角中性卡，在像素木框场景中需要沿用同一套边框和层次。 */
+body[${ATTR}] [data-changed-files], body[${ATTR}] [data-presented-file] {
+  border: 7px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border-radius: 0;
+  background: #FFF4D2;
+  color: #5B2B2A;
+  box-shadow: 4px 4px 0 rgba(60, 30, 20, .2);
+  overflow: hidden;
+}
+body[${ATTR}] [data-changed-files] button,
+body[${ATTR}] [data-presented-file] button { border-radius: 0; }
+body[${ATTR}] [data-changed-files] [class*='header'],
+body[${ATTR}] [data-changed-files] [class*='list'],
+body[${ATTR}] [data-presented-file] { border-color: #D1A66B; }
+body[${ATTR}] [data-changed-files] [class*='header'],
+body[${ATTR}] [data-changed-files] [class*='tile'],
+body[${ATTR}] [data-presented-file] [class*='fileIcon'] { background: #F8E7BC; color: #5B2B2A; }
+body[${ATTR}] [data-changed-files] [class*='tileMark'] { background: #4A86F0; color: #FFF4D2; }
+body[${ATTR}] [data-changed-files] [class*='title'],
+body[${ATTR}] [data-presented-file] [class*='fileName'] { color: #5B2B2A; font-weight: 700; }
+body[${ATTR}] [data-changed-files] [class*='stat'],
+body[${ATTR}] [data-changed-files] [class*='path'],
+body[${ATTR}] [data-changed-files] [class*='counts'],
+body[${ATTR}] [data-presented-file] [class*='description'] { color: #8A5A3C; }
+body[${ATTR}] [data-changed-files] [class*='row']:hover,
+body[${ATTR}] [data-changed-files] [class*='header']:hover,
+body[${ATTR}] [data-changed-files] [class*='toggle']:hover,
+body[${ATTR}] [data-presented-file]:hover { background: #F2D99E; }
+body[${ATTR}] [data-changed-files] [class*='added'] { color: #2F7A1E; }
+body[${ATTR}] [data-changed-files] [class*='deleted'] { color: #B3402E; }
+body[${ATTR}][data-ds-dark-theme] [data-changed-files],
+body[${ATTR}][data-ds-dark-theme] [data-presented-file] {
+  background: #2B1E14; color: #F3E2B6; border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, .45);
+}
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='header'],
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='tile'],
+body[${ATTR}][data-ds-dark-theme] [data-presented-file] [class*='fileIcon'] { background: #3A2A1C; border-color: #6B4A2F; color: #F3E2B6; }
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='title'],
+body[${ATTR}][data-ds-dark-theme] [data-presented-file] [class*='fileName'] { color: #F3E2B6; }
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='stat'],
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='path'],
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='counts'],
+body[${ATTR}][data-ds-dark-theme] [data-presented-file] [class*='description'] { color: #C9A66B; }
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='row']:hover,
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='header']:hover,
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='toggle']:hover,
+body[${ATTR}][data-ds-dark-theme] [data-presented-file]:hover { background: #493524; }
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='added'] { color: #8FD45A; }
+body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='deleted'] { color: #E08070; }
+
 /* ---- 官方轮次导航:0.1.7 的预览卡片也换成同一套木框,否则悬停导航点
    时会从星露谷画面里跳出一张圆角白卡。导航点沿用官方的虚拟列表和
    ui-optimize 的涟漪宽度,这里只补像素色与卡片内的两级文字。 ---- */

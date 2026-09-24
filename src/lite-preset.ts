@@ -22,7 +22,7 @@ import type { ToolsSettings } from './settings.ts'
 export const LITE_PRESET_ID = 'yp-lite'
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v5'
+const MANAGED_MARK = 'yp-managed: v6'
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
 /** Build a complete 0.1.7 composition; platform selection requires no YAML JS tags. */
@@ -174,8 +174,9 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
     - id: tool-workflow
       name: '@deepseek-ai/dsh-tool-workflow'
 
-# 压缩与工具结果裁剪:窄窗口下早一点压(0.8→0.7,给输出留头寸)、留多一点近期
-# 对话(0.16→0.2),工具输出超 4KB 就只保留头 2KB + 尾 512B(标准预设是 8K/4K/1K)。
+# 压缩与工具结果裁剪:为高 maxTokens / 中等 contextWindow 的本地模型保留可用压力预算；
+# 0.7阈值、0.2近期窗口、4KB工具裁剪。headroom/maxTokens 显式设置，避免官方默认
+# headroom(65536) 与 100K 输出上限叠加后没有压力预算，导致自动压缩只记录 warning 不执行。
 - id: compaction
   name: cordis:group
   group: true
@@ -187,6 +188,8 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
       name: '@deepseek-ai/dsh-compaction-basic'
       config:
         thresholdRatio: 0.7
+        headroomTokens: 4096
+        maxTokens: 8192
         retainRatio: 0.2
     - id: command-compact
       name: '@deepseek-ai/dsh-command-compact'

@@ -31,7 +31,7 @@ YPuddin-dsh-tools/
 | --- | --- | --- |
 | 设置与版本 | `settings.ts`、`settings-compat.ts`、`config-route.ts`、`constants.ts` | `store.ts`、`card.ts`、`index.ts` |
 | 原生优化/思考强度 | `native-optimize.ts`、`model-probe.ts`、`effort-route.ts`、`turn-times.ts` | `ui-optimize.ts`、`model-seat.ts`、`paste-file.ts`、`turn-status.ts` |
-| 第三方模型/视觉/预设 | `sandbox-escalation.ts`、`vision.ts`、`sub-tune.ts`、`lite-preset.ts` | `vision.ts`、`ui-optimize-page.ts` |
+| 第三方模型/视觉/预设 | `sandbox-escalation.ts`、`vision-retirement.ts`、`model-catalog.ts`、`sub-tune.ts`、`lite-preset.ts` | `ui-optimize-page.ts` |
 | 插件/MCP/Skills | `plugins.ts`、`mcp.ts`、`skills.ts`、`manage-shared.ts` | `*-page.ts`、`manage-client.ts` |
 | Git/文件/产物/终端 | `git.ts`、`workbench.ts`、`terminal.ts` | `git-ui.ts`、`git-graph.ts`、`diff-pill.ts`、`workbench*.ts` |
 | 活动/归档 | `activity-feed.ts`、`job-output.ts`、`session-result.ts`、`archive-delete.ts` | `activity.ts`、`activity-panel.ts`、`agent-pip.ts`、`archive-delete.ts` |

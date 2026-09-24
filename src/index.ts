@@ -10,7 +10,7 @@
  *    writes settings through (shared plumbing for every feature);
  *  - `./remote-access.ts` — 远程访问, the allowlisted reverse proxy + client shims;
  *  - `./sandbox-escalation.ts` — 沙盒升级修复, the per-session tool-schema projection;
- *  - `./vision.ts` — 视觉功能, per-model image capability + a global vision fallback;
+ *  - `./vision-retirement.ts` — transfer legacy vision settings to the native model catalog;
  *  - `./plugins.ts` / `./mcp.ts` / `./skills.ts` — 插件管理 / MCP 管理 / Skills 管理,
  *    three independent routes that edit the hot-reloaded patch layer and the
  *    skill root (`./manage-shared.ts` is their common plumbing);
@@ -31,7 +31,7 @@ import { plainConfig, createSettingsScope } from './settings-compat.ts'
 import { installConfigRoute } from './config-route.ts'
 import { installRemoteAccess } from './remote-access.ts'
 import { installSandboxEscalationFix } from './sandbox-escalation.ts'
-import { installVisionFeature } from './vision.ts'
+import { installVisionRetirement } from './vision-retirement.ts'
 import { installPlugins } from './plugins.ts'
 import { installMcp } from './mcp.ts'
 import { installSkills } from './skills.ts'
@@ -66,7 +66,6 @@ export { isLoopbackHostname, sampleOwnHostnames, loopbackTargetFor } from './hos
 export { classifyConfigRequest } from './config-route.ts'
 export type { ConfigTier } from './config-route.ts'
 export { viableTargets, projectEscalationParameters, normalizeEscalationArguments } from './sandbox-escalation.ts'
-export { listVisionCatalog, messagesHaveImage, validateVisionSettings } from './vision.ts'
 export { resolveRelPath, isWithinRoot, WORKBENCH_ROUTE_PATH } from './workbench.ts'
 export { encodeSessionSegment, ARCHIVE_DELETE_ROUTE_PATH } from './archive-delete.ts'
 export { validateMemorySettings, MEMORY_ROUTE_PATH } from './memory.ts'
@@ -80,7 +79,7 @@ export const inject = ['settings', 'webServer']
 
 /**
  * Read volatile configuration and mount every feature: the config route, the
- * remote-access proxy + shims, the sandbox-escalation fix, the vision feature,
+ * remote-access proxy + shims, the sandbox-escalation fix, legacy vision migration,
  * and the three management routes (插件 / MCP / Skills). Each `install*` is
  * reconciled live against the settings value.
  * @param ctx - plugin context carrying settings and webServer.
@@ -102,7 +101,7 @@ export function apply(ctx: Context, config: ToolsConfig): void {
     () => scope.get().sandboxEscalationFix,
     callback => scope.watch(() => { callback() }),
   ), 'ypuddin-dsh-tools: sandbox-escalation-fix')
-  ctx.effect(() => installVisionFeature(ctx, scope), 'ypuddin-dsh-tools: vision')
+  ctx.effect(() => installVisionRetirement(ctx, scope), 'ypuddin-dsh-tools: vision retirement')
   ctx.effect(() => installNativeOptimize(ctx, scope), 'ypuddin-dsh-tools: native-optimize')
   ctx.effect(() => installModelProbe(ctx, scope), 'ypuddin-dsh-tools: model-probe')
   ctx.effect(() => installActivityFeed(ctx, scope), 'ypuddin-dsh-tools: activity-feed')

@@ -22,9 +22,9 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { CONFIG_ROUTE_PATH, MAX_CONFIG_BODY_BYTES, PLUGIN_VERSION } from './constants.ts'
 import { sampleOwnHostnames, isLoopbackHostname, bareHostname } from './hostnames.ts'
 import { REMOTE_ACCESS_FIELDS } from './remote-access.ts'
+import { listConfiguredModels } from './model-catalog.ts'
 import { validateToolsSettings } from './settings.ts'
 import type { ToolsSettings } from './settings.ts'
-import { listVisionCatalog } from './vision.ts'
 
 /** Read one request body up to the config-route cap; over-cap rejects. */
 function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
@@ -90,7 +90,7 @@ export function classifyConfigRequest(req: Pick<IncomingMessage, 'headers'>, own
 
 /**
  * Narrow a parsed PUT body to a partial settings patch; unknown keys or wrong
- * types reject. `visionManaged` is host-owned recovery state and is not
+ * types reject. Retired settings and host-owned recovery records are not
  * writable from the browser.
  */
 function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
@@ -102,9 +102,6 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
     else if (key === 'port' && typeof value === 'number') patch.port = value
     else if (key === 'allowedClientIps' && isStringArray(value)) patch.allowedClientIps = value
     else if (key === 'sandboxEscalationFix' && typeof value === 'boolean') patch.sandboxEscalationFix = value
-    else if (key === 'visionEnabled' && typeof value === 'boolean') patch.visionEnabled = value
-    else if (key === 'visionGlobalModel' && typeof value === 'string') patch.visionGlobalModel = value
-    else if (key === 'visionModels' && isStringArray(value)) patch.visionModels = value
     else if (key === 'uiOptimize' && typeof value === 'boolean') patch.uiOptimize = value
     else if (key === 'optRailAnim' && typeof value === 'boolean') patch.optRailAnim = value
     else if (key === 'optStickBottom' && typeof value === 'boolean') patch.optStickBottom = value
@@ -169,8 +166,7 @@ function parseSettingsPatch(raw: unknown): Partial<ToolsSettings> {
 export const MEM0_KEY_MASK = '__yp_mem0_key_set__'
 
 /**
- * Serve GET (read) and PUT (merge-patch) of the settings section plus the
- * vision catalog. The physical machine (`local`) may write any field; an
+ * Serve GET (read) and PUT (merge-patch) of the settings section and configured model catalog. The physical machine (`local`) may write any field; an
  * allowlisted remote client (`remote`) may read everything and write every
  * feature EXCEPT the remote-access controls (端口/白名单/开关), which stay a
  * decision made from the machine. A foreign/rebinding request is refused.
@@ -187,7 +183,7 @@ async function handleConfigRoute(
   }
   const tier = classifyConfigRequest(req, sampleOwnHostnames())
   const ok = (): void => {
-    const value = scope.get()
+    const { visionEnabled: _enabled, visionGlobalModel: _fallback, visionModels: _models, visionManaged: _managed, ...value } = scope.get()
     // Secrets stay host-side: the browser only learns whether a key is set.
     // The two model-key stashes are host-internal probe fallbacks — never sent.
     const masked = {
@@ -196,7 +192,7 @@ async function handleConfigRoute(
       memoryLlmApiKey: value.memoryLlmApiKey.length > 0 ? MEM0_KEY_MASK : '',
       memoryEmbApiKey: value.memoryEmbApiKey.length > 0 ? MEM0_KEY_MASK : '',
     }
-    respond(200, { value: masked, version: PLUGIN_VERSION, visionCatalog: listVisionCatalog(ctx), scope: tier })
+    respond(200, { value: masked, version: PLUGIN_VERSION, modelCatalog: listConfiguredModels(ctx), scope: tier })
   }
   if (tier === 'deny') {
     respond(403, { error: 'forbidden' })

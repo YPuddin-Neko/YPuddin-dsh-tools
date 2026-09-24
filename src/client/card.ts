@@ -1,6 +1,6 @@
 /**
  * The plugin card (设置 → 插件) — the way in to every toolbox feature. It carries
- * one compact chip per feature (远程访问 / 沙盒升级修复 / 视觉功能 / 原生功能优化 /
+ * one compact chip per feature (远程访问 / 沙盒升级修复 / 原生功能优化 /
  * 插件管理 / MCP 管理 / Skills 管理 / Git 工具 / 会话归档 / 文件工作台 / 宠物);
  * turning a feature on is what makes its settings section appear in the nav.
  *
@@ -19,7 +19,6 @@ export function FeatureCard(props: Props) {
   const [saving, setSaving] = useState<string | undefined>(undefined)
   const enabled = snapshot.value?.enabled === true
   const escalationFix = snapshot.value?.sandboxEscalationFix === true
-  const visionOn = snapshot.value?.visionEnabled === true
   const uiOptimizeOn = snapshot.value?.uiOptimize === true
   const pluginsOn = snapshot.value?.pluginsEnabled === true
   const mcpOn = snapshot.value?.mcpEnabled === true
@@ -29,7 +28,7 @@ export function FeatureCard(props: Props) {
   const petOn = snapshot.value?.petEnabled === true
   const memoryOn = snapshot.value?.memoryEnabled === true
   const themeOn = snapshot.value?.themeEnabled === true
-  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'visionEnabled' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'workbenchEnabled' | 'petEnabled' | 'memoryEnabled' | 'themeEnabled', next: boolean) => {
+  const toggle = async (field: 'enabled' | 'sandboxEscalationFix' | 'uiOptimize' | 'pluginsEnabled' | 'mcpEnabled' | 'skillsEnabled' | 'gitEnabled' | 'workbenchEnabled' | 'petEnabled' | 'memoryEnabled' | 'themeEnabled', next: boolean) => {
     setSaving(field)
     try { await props.store.save({ [field]: next }) } finally { setSaving(undefined) }
   }
@@ -48,7 +47,6 @@ export function FeatureCard(props: Props) {
       createElement('div', { className: 'yp-chips' },
         createElement(FeatureChip, { label: '远程访问', checked: enabled, disabled: busy('enabled') || remoteAccessLocked, onChange: (value) => { void toggle('enabled', value) } }),
         createElement(FeatureChip, { label: '沙盒升级修复', checked: escalationFix, disabled: busy('sandboxEscalationFix'), onChange: (value) => { void toggle('sandboxEscalationFix', value) } }),
-        createElement(FeatureChip, { label: '视觉功能', checked: visionOn, disabled: busy('visionEnabled'), onChange: (value) => { void toggle('visionEnabled', value) } }),
         createElement(FeatureChip, { label: '原生功能优化', checked: uiOptimizeOn, disabled: busy('uiOptimize'), onChange: (value) => { void toggle('uiOptimize', value) } }),
         createElement(FeatureChip, { label: '插件管理', checked: pluginsOn, disabled: busy('pluginsEnabled'), onChange: (value) => { void toggle('pluginsEnabled', value) } }),
         createElement(FeatureChip, { label: 'MCP 管理', checked: mcpOn, disabled: busy('mcpEnabled'), onChange: (value) => { void toggle('mcpEnabled', value) } }),

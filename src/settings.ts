@@ -10,12 +10,11 @@ import z from '@deepseek-ai/schemastery'
 import type { Volatile } from '@deepseek-ai/cordis'
 import { validateRemoteAccessSettings } from './remote-access.ts'
 import type { RemoteAccessSettings } from './remote-access.ts'
-import { validateVisionSettings } from './vision.ts'
-import type { VisionSettingsSlice } from './vision.ts'
+import type { LegacyVisionSettings } from './vision-retirement.ts'
 import { validateMemorySettings } from './memory.ts'
 
 /** The whole toolbox settings section: remote access plus the standalone features. */
-export interface ToolsSettings extends RemoteAccessSettings, VisionSettingsSlice {
+export interface ToolsSettings extends RemoteAccessSettings, LegacyVisionSettings {
   /** Project the sandbox-escalation tool surface per session (fixes third-party tool-call loops under full access); on by default. */
   sandboxEscalationFix: boolean
   /** Client-side UI tweaks (原生功能优化) master switch; off by default. Each sub-item has its own toggle. */
@@ -129,6 +128,7 @@ export const Config = z.object({
   port: z.natural().min(1).max(65535).default(3081).volatile(),
   allowedClientIps: z.array(z.string()).default([]).volatile(),
   sandboxEscalationFix: z.boolean().default(true).volatile(),
+  // Legacy input for the one-time transfer to native model settings.
   visionEnabled: z.boolean().default(false).volatile(),
   visionGlobalModel: z.string().default('').volatile(),
   visionModels: z.array(z.string()).default([]).volatile(),
@@ -185,9 +185,8 @@ export const Config = z.object({
   memoryEmbApiKey: z.string().role('secret').default('').volatile(),
 })
 
-/** Whole-section validation: the remote-access fields plus the vision and memory fields. */
+/** Whole-section validation: the remote-access and memory fields. */
 export function validateToolsSettings(value: ToolsSettings): void {
   validateRemoteAccessSettings(value)
-  validateVisionSettings(value)
   validateMemorySettings(value)
 }

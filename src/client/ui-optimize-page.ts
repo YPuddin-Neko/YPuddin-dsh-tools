@@ -153,8 +153,8 @@ export function UiOptimizePage(props: Props) {
   const subRouteValue = subProvider.length > 0 && subModel.length > 0 ? `${subProvider}/${subModel}` : ''
   const subRouteOptions = [
     { value: '', label: '继承父会话' },
-    ...snapshot.visionCatalog.map(entry => ({ value: `${entry.provider}/${entry.model}`, label: entry.label })),
-    ...subRouteValue !== '' && !snapshot.visionCatalog.some(entry => `${entry.provider}/${entry.model}` === subRouteValue)
+    ...snapshot.modelCatalog.map(entry => ({ value: `${entry.provider}/${entry.model}`, label: entry.label })),
+    ...subRouteValue !== '' && !snapshot.modelCatalog.some(entry => `${entry.provider}/${entry.model}` === subRouteValue)
       ? [{ value: subRouteValue, label: `${subRouteValue}(目录外)` }]
       : [],
   ]

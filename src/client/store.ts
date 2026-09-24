@@ -20,10 +20,10 @@ const CONFIG_ROUTE_PATH = '/ypuddin/settings'
 /** Build-stamped version; the host half of the same build echoes the same value on the config route. */
 const CLIENT_VERSION: string = pkg.version
 
-/** The toolbox settings section as the browser reads and patches it (host-owned `visionManaged` excluded). */
+/** The toolbox settings section as the browser reads and patches it. */
 export type ToolsSettings = {
   enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
-  visionEnabled: boolean; visionGlobalModel: string; visionModels: string[]; uiOptimize: boolean; imageMaxMb: number
+  uiOptimize: boolean; imageMaxMb: number
   optRailAnim: boolean; optStickBottom: boolean; optPasteFile: boolean; optArchiveDelete: boolean; pasteFileChars: number; litePresetEnabled: boolean; optNoAutoOpen: boolean; optThinkEffort: boolean
   llmIdleTimeoutSec: number; themeEnabled: boolean; themeActive: string; themePixelFont: boolean; themeCursor: boolean
   modelProbe: boolean; subProvider: string; subModel: string; subEffort: string
@@ -34,8 +34,6 @@ export type ToolsSettings = {
   memoryEnabled: boolean; mem0Url: string; mem0ApiKey: string; memoryUserId: string; memoryAgentId: string; memoryToolEnabled: boolean
   memoryAutoRecall: boolean; memoryAutoCapture: boolean; memoryRecallLimit: number
 }
-/** One user-configured pi-ai model as the vision page lists it. */
-export type VisionCatalogEntry = { key: string; provider: string; model: string; label: string; vision: boolean }
 type ConfigStatus = 'loading' | 'ready' | 'unavailable'
 /**
  * `restart` — the running DSH process predates the installed plugin build
@@ -48,8 +46,10 @@ type ConfigHint = 'restart'
  * client) may edit everything except the remote-access controls.
  */
 export type ConfigTier = 'local' | 'remote'
-/** The store's published state: status, the settings value, write-ability, tier, catalog, and any restart hint. */
-export type ConfigSnapshot = { status: ConfigStatus; value: ToolsSettings | undefined; writable: boolean; tier: ConfigTier; hint?: ConfigHint; visionCatalog: VisionCatalogEntry[] }
+/** One base model offered by the child-model selector. */
+export type ModelCatalogEntry = { key: string; provider: string; model: string; label: string }
+/** Settings, available models, and the connection state. */
+export type ConfigSnapshot = { status: ConfigStatus; value: ToolsSettings | undefined; writable: boolean; tier: ConfigTier; hint?: ConfigHint; modelCatalog: ModelCatalogEntry[] }
 /** Props every settings surface receives: the shared store. */
 export type Props = { store: RemoteAccessStore }
 /** The DSH client-UI slot registry this plugin injects the card and sections into. */
@@ -61,7 +61,7 @@ export type Slots = {
 /** Loopback-route client: one GET on boot, merge-PUT on save, snapshot/subscribe for React. */
 export class RemoteAccessStore {
   private requestVersion = 0
-  private snapshot: ConfigSnapshot = { status: 'loading', value: undefined, writable: false, tier: 'local', visionCatalog: [] }
+  private snapshot: ConfigSnapshot = { status: 'loading', value: undefined, writable: false, tier: 'local', modelCatalog: [] }
   private readonly listeners = new Set<() => void>()
 
   getSnapshot(): ConfigSnapshot {
@@ -82,25 +82,24 @@ export class RemoteAccessStore {
         // 403 (a foreign/rebinding request) or an older DSH build whose config
         // route pinned to loopback and refuses this remote read: either way the
         // panel cannot manage settings until DSH is (re)started.
-        this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', visionCatalog: [] })
+        this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', modelCatalog: [] })
         return
       }
       // An older DSH process serves this path as the SPA fallback (HTML) or
       // answers without a version stamp — both mean "installed build newer
       // than the running process", so the JSON parse throw lands in the same
       // restart hint as an explicit mismatch.
-      const body = await res.json() as { value: ToolsSettings; version?: string; visionCatalog?: VisionCatalogEntry[]; scope?: ConfigTier }
+      const body = await res.json() as { value: ToolsSettings; version?: string; scope?: ConfigTier; modelCatalog?: ModelCatalogEntry[] }
       if (version !== this.requestVersion) return
-      const catalog = body.visionCatalog ?? []
       const tier: ConfigTier = body.scope === 'remote' ? 'remote' : 'local'
       if (body.version !== CLIENT_VERSION) {
-        this.publish({ status: 'ready', value: body.value, writable: true, tier, hint: 'restart', visionCatalog: catalog })
+        this.publish({ status: 'ready', value: body.value, writable: true, tier, hint: 'restart', modelCatalog: body.modelCatalog ?? [] })
         return
       }
-      this.publish({ status: 'ready', value: body.value, writable: true, tier, visionCatalog: catalog })
+      this.publish({ status: 'ready', value: body.value, writable: true, tier, modelCatalog: body.modelCatalog ?? [] })
     } catch {
       if (version !== this.requestVersion) return
-      this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', visionCatalog: [] })
+      this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', modelCatalog: [] })
     }
   }
 
@@ -117,9 +116,9 @@ export class RemoteAccessStore {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(patch),
       })
-      const body = await res.json().catch(() => undefined) as { value?: ToolsSettings; error?: string; visionCatalog?: VisionCatalogEntry[] } | undefined
+      const body = await res.json().catch(() => undefined) as { value?: ToolsSettings; error?: string; modelCatalog?: ModelCatalogEntry[] } | undefined
       if (!res.ok) return body?.error ?? `保存失败(HTTP ${String(res.status)})`
-      if (version === this.requestVersion && body?.value !== undefined) this.publish({ ...this.snapshot, status: 'ready', value: body.value, writable: true, visionCatalog: body.visionCatalog ?? this.snapshot.visionCatalog })
+      if (version === this.requestVersion && body?.value !== undefined) this.publish({ ...this.snapshot, status: 'ready', value: body.value, writable: true, modelCatalog: body.modelCatalog ?? this.snapshot.modelCatalog })
       return undefined
     } catch {
       return '保存失败:无法连接服务器。'

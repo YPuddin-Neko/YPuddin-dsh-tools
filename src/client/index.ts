@@ -5,7 +5,7 @@
  * the way in, and turning a feature off removes its nav entry).
  *
  * The card and pages live in their own modules (`./card.ts`, `./remote-access.ts`,
- * `./vision.ts`); the shared data layer and UI primitives in `./store.ts` and
+ * `./workbench.ts`); the shared data layer and UI primitives in `./store.ts` and
  * `./ui.ts`.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client
@@ -19,7 +19,6 @@ import type { Props, Slots } from './store.ts'
 import { injectStyles } from './ui.ts'
 import { FeatureCard } from './card.ts'
 import { RemoteSettingsPage } from './remote-access.ts'
-import { VisionPage } from './vision.ts'
 import { PluginsPage } from './plugins-page.ts'
 import { McpPage } from './mcp-page.ts'
 import { SkillsPage } from './skills-page.ts'
@@ -299,7 +298,6 @@ export function apply(ctx: Context): void {
   }
   gatedSection(() => store.getSnapshot().value?.uiOptimize === true, { id: 'ypuddin-uioptimize', order: 29, label: '原生功能优化' }, UiOptimizePage)
   gatedSection(() => store.getSnapshot().value?.enabled === true, { id: 'ypuddin-remote-access', order: 30, label: '远程访问' }, RemoteSettingsPage)
-  gatedSection(() => store.getSnapshot().value?.visionEnabled === true, { id: 'ypuddin-vision', order: 31, label: '视觉功能' }, VisionPage)
   gatedSection(() => store.getSnapshot().value?.pluginsEnabled === true, { id: 'ypuddin-plugins', order: 32, label: '插件管理' }, PluginsPage)
   gatedSection(() => store.getSnapshot().value?.mcpEnabled === true, { id: 'ypuddin-mcp', order: 33, label: 'MCP 管理' }, McpPage)
   gatedSection(() => store.getSnapshot().value?.skillsEnabled === true, { id: 'ypuddin-skills', order: 34, label: 'Skills 管理' }, SkillsPage)

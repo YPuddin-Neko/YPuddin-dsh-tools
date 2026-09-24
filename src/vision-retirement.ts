@@ -55,7 +55,7 @@ const pending = (s: LegacyVisionSettings): boolean =>
 
 /** Retry revision conflicts without discarding recovery records; no image stream interceptor is installed. */
 export function installVisionRetirement(ctx: Context, scope: SettingsScope<LegacyVisionSettings>): () => void {
-  const fiber = ctx.inject(['settings'], migrationCtx => {
+  const fiber = ctx.inject(['llm', 'settings'], migrationCtx => {
     let disposed = false
     let running = false
     let again = false
@@ -75,7 +75,7 @@ export function installVisionRetirement(ctx: Context, scope: SettingsScope<Legac
         const revision = settingsRevision(migrationCtx, NAMESPACE)
         const catalog = readSettingsNamespace(migrationCtx, NAMESPACE) as VisionMigrationCatalog | undefined
         // Missing provider services must not consume the only recovery record.
-        if (catalog?.providers === undefined) return
+        if (catalog?.providers === undefined) { retry = true; return }
         const providers = retireVisionDeclarations(catalog, before)
         if (Object.keys(providers).length) await updateSettingsNamespace(migrationCtx, NAMESPACE, { providers }, revision)
         if (disposed) return

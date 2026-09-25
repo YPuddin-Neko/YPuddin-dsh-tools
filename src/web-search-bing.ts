@@ -58,17 +58,19 @@ async function applySearchProviderPatch(bing: boolean): Promise<void> {
   })
 }
 
-/** 结果提取:在 bing.com 结果页里跑,返回 [{url,title,snippet}]。 */
+/** 结果提取:在 bing.com 结果页里跑,返回 [{url,title,snippet}]。
+ *  用 textContent 而不是 innerText:必应风控会给 li.b_algo 上 visibility:hidden
+ *  (布局还在、innerText 返回空),textContent 不受可见性影响。2026-09 实测。 */
 const EXTRACT_JS = `(() => {
   const out = []
   for (const li of document.querySelectorAll('#b_results > li.b_algo')) {
     const a = li.querySelector('h2 a')
     if (!a) continue
     const url = a.href || ''
-    const title = (a.innerText || '').trim()
+    const title = (a.textContent || '').trim()
     if (!url || !title) continue
     const cap = li.querySelector('.b_caption p, .b_lineclamp2, .b_lineclamp3, .b_lineclamp4, .b_paractl')
-    out.push({ url, title, snippet: cap ? (cap.innerText || '').trim() : '' })
+    out.push({ url, title, snippet: cap ? (cap.textContent || '').trim() : '' })
   }
   return JSON.stringify(out)
 })()`
@@ -203,16 +205,22 @@ export function installWebSearchBing(ctx: Context, scope: SettingsScope<ToolsSet
   }
   sync()
   const unwatch = scope.watch(() => { sync() })
-  // Provider 一经注册就接管搜索;补丁行只负责把 `web.searchProvider` 指过来。
+  // `web` 服务非 volatile:每次补丁(哪怕就是 searchProvider)都会把它整个重建,
+  // provider 注册表随之作废("configured web provider \"bing\" is not registered")。
+  // cordis 的规范解法是 `ctx.inject` 绑定生命周期:web 服务一变化就卸载重跑本段,
+  // 每次都把 provider 注册到当前实例上,不再需要手工追 HMR 事件。
   const provider = new BingSearchProvider(browser)
-  const web = ctx.get('web') as { registerSearchProvider(provider: WebSearchProvider): () => void } | undefined
-  if (web === undefined) {
-    ctx.logger.warn('[web-search-bing] ctx.get("web") 不可用,必应搜索 provider 无法注册')
-  }
-  const disposeProvider = web?.registerSearchProvider(provider)
+  const fiber = ctx.inject(['web'], (child) => {
+    const web = child.get('web') as { registerSearchProvider(provider: WebSearchProvider): () => void } | undefined
+    if (web === undefined) {
+      child.logger.warn('[web-search-bing] web 服务解析为空,必应搜索 provider 无法注册')
+      return
+    }
+    return web.registerSearchProvider(provider)
+  })
   return () => {
     unwatch()
-    disposeProvider?.()
+    void fiber.dispose()
     // 卸载时把 searchProvider 还原回 deepseek-official,免得指向一个不存在的 provider。
     void applySearchProviderPatch(false).catch(() => undefined)
   }

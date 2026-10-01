@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准；**但插件自身的代码改动(含纯客户端的)一律要重启一次 DSH**——0.1.5 起插件的 client bundle 走 combo URL `/plugins/??…&rev=<指纹>`,内容是**启动时的快照**,刷新页面拿不到新代码(实测:重建产物后往里加标记,页面关缓存重取仍是旧字节)。卡片会提示「重启 DSH 后生效」直到你重启。
 
-**兼容性**：插件兼容 DSH `0.1.7-alpha.1` 和 `0.1.7-rc.1`；`0.103.1` 在 rc.1 上验证。rc.1 的插件版本校验接受本包现有 peer 范围，无需版本豁免。其他版本仍需按[升级流程](docs/upgrade-process.md)验证；仍运行 0.1.6 的部署请保留插件 0.100.0。
+**兼容性**：插件 0.105.0 兼容 DSH `0.2.0-rc.2` 起的 0.2.0 版本（peer 范围 `>=0.2.0-rc.2 <0.2.1-0`），在 0.2.0-rc.2 上验证。0.2.0 启动时会跳过 peer 范围不匹配的插件，仍运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -69,7 +69,7 @@ DSH 的 webserver 保持只绑 `127.0.0.1`,本插件**从不改绑它**。开启
 
 ## 沙盒升级修复
 
-DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个工具登记 `sandbox_permissions` + `justification` 参数——但这个枚举是注册表全局的,不随会话当前模式收窄。在 `danger-full-access`(或审批 `never`)下没有"更宽"可言,0.1.7 已允许重复声明当前模式，但较窄/不支持的模式以及不完整的理由参数仍可能在执行前被拒:`not strictly wider` / `invalid justification`。较弱的第三方模型会投机地填这些字段 → 被拒 → 重试,造成重复工具调用和"full access 有时不干活"(DSH discussion #468 / #340)。
+DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个工具登记 `sandbox_permissions` + `justification` 参数——但这个枚举是注册表全局的,不随会话当前模式收窄。在 `danger-full-access`(或审批 `never`)下没有"更宽"可言,0.1.7 起允许重复声明当前模式（0.2.0 未再改动），但较窄/不支持的模式以及不完整的理由参数仍可能在执行前被拒:`not strictly wider` / `invalid justification`。较弱的第三方模型会投机地填这些字段 → 被拒 → 重试,造成重复工具调用和"full access 有时不干活"(DSH discussion #468 / #340)。
 
 本功能**按会话**给这四个工具套一层影子,其 `parameters` 从会话真实的沙盒模式和审批策略实时投影:
 

@@ -8,34 +8,35 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/manage-shared
  */
 
-import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isMap, isSeq, parseDocument } from 'yaml'
 import { sampleOwnHostnames } from './hostnames.ts'
 import { classifyConfigRequest } from './config-route.ts'
 
 let patchQueue: Promise<void> = Promise.resolve()
+// Native saves hold this lock while they reconcile plugins, which can outlast the 2s default.
+const PATCH_LOCK_WAIT_MS = 10_000
 
-/** Serialize profile patch mutations so concurrent feature startup cannot lose rows. */
+/**
+ * Serialize profile patch mutations: in-process first, then under the same
+ * cross-process writer lock as the native config editor
+ * (`<profile>/package.json.lock`), so a read-modify-write here cannot
+ * interleave with a native settings save and drop its rows. Not reentrant:
+ * call {@link writePatch} only inside one of these sections.
+ */
 export function withPatchLock<T>(operation: () => Promise<T>): Promise<T> {
-  const run = patchQueue.then(operation)
+  const run = patchQueue.then(() => withFileLock(join(profileDir(), 'package.json'), operation, { waitMs: PATCH_LOCK_WAIT_MS }))
   patchQueue = run.then(() => undefined, () => undefined)
   return run
 }
 
-/** Replace the watched patch atomically; HMR never sees a truncated document. */
+/** Replace the watched patch atomically with the native 0600 mode; HMR never sees a truncated document. */
 export async function writePatch(text: string): Promise<void> {
-  const target = patchPath()
-  const temp = `${target}.tmp-${process.pid}-${Date.now()}`
-  await writeFile(temp, text, 'utf8')
-  try {
-    await rename(temp, target)
-  } catch (error) {
-    await unlink(temp).catch(() => undefined)
-    throw error
-  }
+  await writeFileAtomic(patchPath(), text, { mode: 0o600 })
 }
 
 /** The web profile directory (where the patch file and plugin deps live). */

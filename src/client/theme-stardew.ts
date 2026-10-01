@@ -56,6 +56,8 @@ const SOURCE = 'ypuddin-dsh-tools:stardew'
  */
 export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-bg-base': { light: '#EFD9A7', dark: '#191420' },
+  '--dsw-alias-bg-document-preview': { light: '#F7E8C6', dark: '#241C13' },
+  '--dsw-alias-bg-document-selection': { light: 'rgba(250, 147, 5, 0.35)', dark: 'rgba(232, 179, 106, 0.38)' },
   '--dsw-alias-bg-layer-1': { light: '#FCEBC5', dark: '#2A2018' },
   '--dsw-alias-bg-layer-2': { light: '#F7E2B2', dark: '#33281D' },
   '--dsw-alias-bg-layer-3': { light: '#FFF2D6', dark: '#413324' },
@@ -100,6 +102,7 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-label-caption': { light: '#A9825A', dark: '#9A7E5C' },
   '--dsw-alias-label-deep-diving': { light: '#8A5A3C', dark: '#E8B36A' },
   '--dsw-alias-label-deep-diving-shimmer': { light: '#E08914', dark: '#FFE9C0' },
+  '--dsw-alias-label-document-preview': { light: '#5B2B2A', dark: '#E8D3A8' },
   '--dsw-alias-label-dimmed': { light: '#E2C48D', dark: '#5A462E' },
   '--dsw-alias-label-primary-bluish': { light: '#44121C', dark: '#FFE9C0' },
   '--dsw-alias-label-primary-dimmed': { light: '#3A1512', dark: '#F7DFB4' },
@@ -117,6 +120,8 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-markdown-inline-code': { light: '#F3D89F', dark: '#3A2D1E' },
   '--dsw-alias-markdown-placeholder': { light: '#F7E8C6', dark: '#2E241A' },
   '--dsw-alias-markdown-tag': { light: '#F3DCA4', dark: '#3A2D1E' },
+  '--dsw-alias-menu-group-header-fill': { light: 'rgba(247, 226, 178, 0.96)', dark: 'rgba(51, 40, 29, 0.96)' },
+  '--dsw-alias-menu-icon': { light: '#7A4632', dark: '#DFC298' },
   '--dsw-alias-scrollbar-bg-l1': { light: '#C08542', dark: '#6E4E2A' },
   '--dsw-alias-scrollbar-bg-l2': { light: '#B4712F', dark: '#7E5A33' },
   '--dsw-alias-scrollbar-hover-l1': { light: '#A9691F', dark: '#84603A' },
@@ -132,8 +137,11 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-state-warn-primary': { light: '#E08914', dark: '#F7AD31' },
   '--dsw-alias-state-warn-secondary': { light: '#F0A63C', dark: '#FFC96E' },
   '--dsw-alias-state-warn-tertiary': { light: '#FBECC8', dark: '#3E2F1A' },
+  '--dsw-alias-switch-thumb': { light: '#FFF4DA', dark: '#E8D3A8' },
   '--dsw-alias-toast-bg': { light: '#4A2B24', dark: '#4E3B28' },
+  '--dsw-alias-toast-label': { light: '#FFF0D2', dark: '#FFE9C0' },
   '--dsw-alias-tooltip-bg': { light: '#4A2F37', dark: '#4E3B28' },
+  '--dsw-menu-surface-fill': { light: 'rgba(255, 242, 214, 0.96)', dark: 'rgba(65, 51, 36, 0.96)' },
   '--dsw-specific-bubble-highlight': { light: '#F7C061', dark: '#5A462E' },
   '--dsw-specific-bubble': { light: '#FFD284', dark: '#4A3826' },
   '--dsw-specific-input-major': { light: '#FFF3D2', dark: '#33281D' },
@@ -781,6 +789,25 @@ body[${ATTR}][data-ds-dark-theme] .yp-wb-editor,
 body[${ATTR}][data-ds-dark-theme] .yp-wb-backdrop { background: #241A13; color: #F3E2B6; }
 body[${ATTR}] .yp-wb-framehost { background: #EFD9A7; }
 body[${ATTR}][data-ds-dark-theme] .yp-wb-framehost { background: #1C1510; }
+/* 深色:上面的行、页签、工具钮、路径、分段钮写的是浅色棕字,深底上看不清,统一换琥珀/奶油 */
+body[${ATTR}][data-ds-dark-theme] .yp-wb-head { border-bottom-color: rgba(232, 179, 106, .22); }
+body[${ATTR}][data-ds-dark-theme] .yp-wb-nav {
+  border-top-color: rgba(232, 179, 106, .22);
+  border-bottom-color: rgba(232, 179, 106, .22);
+  background: rgba(232, 179, 106, .06);
+}
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab, .yp-wb-btn, .yp-wb-seg button, .yp-wb-path) { color: #DFC298; }
+body[${ATTR}][data-ds-dark-theme] .yp-wb-navtab { border-right-color: rgba(232, 179, 106, .18); }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab, .yp-wb-btn):hover { color: #FFE9C0; background: rgba(232, 179, 106, .14); }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-row, .yp-wb-tab, .yp-wb-menuitem) { color: #E8D9B8; }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-row, .yp-wb-tab, .yp-wb-menuitem):hover { background: rgba(232, 179, 106, .14); }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab[data-active='true'], .yp-wb-seg button[data-active='true'], .yp-wb-row[data-selected='true'], .yp-wb-tab[data-active='true']) {
+  background: #5A462E;
+  color: #FFE9C0;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-wb-seg { border-color: rgba(232, 179, 106, .3); background: rgba(232, 179, 106, .06); }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-toolbar, .yp-wb-tabsbar, .yp-wb-viewbar) { border-color: rgba(232, 179, 106, .2); background: rgba(232, 179, 106, .05); }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-empty, .yp-wb-note, .yp-wb-sub, .yp-wb-size, .yp-wb-lncol) { color: #BE9C6E; }
 
 /* 0.1.7 Settings plugin tabs are a second tablist inside the wood dialog. */
 body[${ATTR}] [role='dialog'] [role='tablist'] { border-bottom: 1px solid rgba(122, 74, 43, .35); }
@@ -1258,6 +1285,27 @@ body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
   body[${ATTR}] [data-yp-turn-status][data-yp-label]::after { animation: none; background-image: none; color: #5B2B2A; -webkit-text-fill-color: #5B2B2A; }
   body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after { background-image: none; color: #F3E2B6; -webkit-text-fill-color: #F3E2B6; }
 }
+
+/* ---- 提问卡(ask_user_question):0.2.0 起它占住输入框的位置,用同一块 textBox 木框;
+   选项、按钮去圆角,「推荐」徽章换成琥珀色 ---- */
+body[${ATTR}] [data-question-key] section[class*='_card'] {
+  border: 10px solid transparent;
+  border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
+  border-radius: 0;
+  box-shadow: none;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) [data-question-key] section[class*='_card'] { background: #FFEFC6; }
+body[${ATTR}] [data-question-key] :is([class*='_option'], [class*='_customRow'], button) { border-radius: 0; }
+body[${ATTR}] [data-question-key] [class*='_badge'] { border-radius: 0; background: #F7C061; color: #5B2B2A; }
+body[${ATTR}][data-ds-dark-theme] [data-question-key] [class*='_badge'] { background: #5A462E; color: #FFE9C0; }
+
+/* ---- 非用户触发的轮次卡(后台任务状态更新、定时消息)和「用…打开」分体按钮:
+   底色已走令牌,这里只去圆角、补一道细木色描边 ---- */
+body[${ATTR}] section[data-turn-trigger] { border-radius: 0; box-shadow: inset 0 0 0 1px rgba(139, 69, 19, 0.22); }
+body[${ATTR}][data-ds-dark-theme] section[data-turn-trigger] { box-shadow: inset 0 0 0 1px rgba(232, 179, 106, 0.22); }
+body[${ATTR}] [data-open-target] { border-radius: 0; box-shadow: inset 0 0 0 1px rgba(139, 69, 19, 0.4); }
+body[${ATTR}] [data-open-target] > button { border-radius: 0; }
+body[${ATTR}][data-ds-dark-theme] [data-open-target] { box-shadow: inset 0 0 0 1px rgba(232, 179, 106, 0.35); }
 
 /* ---- 点睛 ---- */
 body[${ATTR}] ::selection { background: rgba(250, 147, 5, 0.45); }

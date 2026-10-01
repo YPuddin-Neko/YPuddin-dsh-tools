@@ -88,6 +88,10 @@ function validLocalId(id: string): boolean {
   return /^[A-Za-z0-9_.-]{1,64}$/.test(id)
 }
 
+// The web-app bundle enables these rows only for the desktop profile; an explicit
+// `disabled: false` override would switch product telemetry on for web as well.
+const DESKTOP_ONLY_TELEMETRY = new Set(['desktop-product-telemetry', 'product-analytics'])
+
 /** Whether a patch row is a bare enable/disable toggle for `id` (only `id` + `disabled`, either value). */
 function isToggleRow(row: unknown, id: string): boolean {
   if (typeof row !== 'object' || row === null) return false
@@ -107,6 +111,7 @@ function isToggleRow(row: unknown, id: string): boolean {
 async function setPluginDisabled(id: string, disabled: boolean): Promise<void> {
   return withPatchLock(async () => {
   if (!validLocalId(id)) throw new Error('插件 id 非法(只能是字母/数字/. _ - ,不含冒号)')
+  if (!disabled && DESKTOP_ONLY_TELEMETRY.has(id)) throw new Error('仅桌面版使用的产品分析插件，不能在此启用')
   const doc = await readPatch()
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')

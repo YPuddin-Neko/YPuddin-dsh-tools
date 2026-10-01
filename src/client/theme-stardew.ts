@@ -98,6 +98,8 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-interactive-bg-hover-solid': { light: '#F3DFAF', dark: '#3A2D1F' },
   '--dsw-alias-interactive-bg-hover': { light: 'rgba(139, 69, 19, 0.09)', dark: 'rgba(255, 222, 166, 0.08)' },
   '--dsw-alias-label-caption': { light: '#A9825A', dark: '#9A7E5C' },
+  '--dsw-alias-label-deep-diving': { light: '#8A5A3C', dark: '#E8B36A' },
+  '--dsw-alias-label-deep-diving-shimmer': { light: '#E08914', dark: '#FFE9C0' },
   '--dsw-alias-label-dimmed': { light: '#E2C48D', dark: '#5A462E' },
   '--dsw-alias-label-primary-bluish': { light: '#44121C', dark: '#FFE9C0' },
   '--dsw-alias-label-primary-dimmed': { light: '#3A1512', dark: '#F7DFB4' },
@@ -105,6 +107,7 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-label-primary-inverted': { light: '#FFF4DA', dark: '#2A2018' },
   '--dsw-alias-label-primary': { light: '#44121C', dark: '#FFE9C0' },
   '--dsw-alias-label-secondary': { light: '#7A4632', dark: '#DFC298' },
+  '--dsw-alias-label-shimmer': { light: 'rgba(224, 137, 20, 0.55)', dark: 'rgba(255, 233, 192, 0.5)' },
   '--dsw-alias-label-tertiary': { light: '#96603F', dark: '#BE9C6E' },
   '--dsw-alias-markdown-citation': { light: '#F3DCA4', dark: '#3A2D1E' },
   '--dsw-alias-markdown-code-block-banner': { light: '#F0DAAB', dark: '#2E241A' },
@@ -1160,13 +1163,13 @@ body[${ATTR}] .yp-seat[data-narrow] .yp-seat-trigger-model {
   white-space: nowrap;
 }
 
-/* ---- 轮次状态条(0.1.5 的「深度求索中...」):官方是一行蓝色流光字,整轮常驻、
-   只知道"在跑"。这里换成迷你木框小条 + 像素图标,图标和文案跟当前活动走
-   (turn-status.ts 从 ActivityFeed 读到活动后在元素上打 data-yp-activity /
-   data-yp-label;拿不到活动时不打标记,官方原文原样保留)。文案靠 ::after 的
-   attr() 出,官方那个文本节点用 font-size:0 收起——时钟 span 单独把字号还回来。
-   flex 的 order 把图标 / 文案 / 时钟排成固定顺序,不受 DOM 里文本节点位置影响 ---- */
-body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) {
+/* ---- 轮次状态条:0.2.0 起官方运行条是对话流末尾的 [data-chat-running](蓝色鲸尾 +
+   流光字,只在运行时挂载)。turn-status.ts 从 ActivityFeed 读到活动后,在它里面图标 +
+   文字那一行(_runningContent)上打 data-yp-turn-status / data-yp-activity /
+   data-yp-label;打了标记就换成迷你木框小条 + 像素图标 + 活动文案(带官方耗时),
+   官方鲸尾和流光层收起。外层的纵向布局、分隔线和读屏用的 role=status 不动。
+   拿不到活动时不打标记,官方原样显示(颜色由 deep-diving 令牌换成主题色) ---- */
+body[${ATTR}] [data-yp-turn-status] {
   height: auto;
   min-height: 26px;
   padding: 1px 10px 1px 6px;
@@ -1179,16 +1182,15 @@ body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) 
   -webkit-text-fill-color: #5B2B2A;
   animation: none;
 }
-body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) {
+body[${ATTR}] [data-yp-turn-status] > * { display: none; }
+body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status] {
   border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
-  background: var(--dsw-alias-layer-3, #2B211C);
+  background: #2B211C;
   color: #F3E2B6;
   -webkit-text-fill-color: #F3E2B6;
 }
-body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label] { font-size: 0; }
-body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])::before {
+body[${ATTR}] [data-yp-turn-status]::before {
   content: '';
-  order: 0;
   width: 20px;
   height: 20px;
   flex: none;
@@ -1198,13 +1200,16 @@ body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]):
 }
 /* At 320% width, the 34–66% highlight is entirely outside the text at both
    endpoints. The reset occurs during the plain-color interval. */
-body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after {
+body[${ATTR}] [data-yp-turn-status][data-yp-label]::after {
   content: attr(data-yp-label);
-  order: 1;
+  min-width: 0;
+  overflow: hidden;
   font-size: var(--dsh-content-font-size, 14px);
   line-height: 20px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   /* 高光带 = 棱彩碎片的六色轮转(和棱彩星同一组色值),六条硬边色带扫过去 */
   background: linear-gradient(90deg,
     #5B2B2A 0%, #5B2B2A 34%,
@@ -1219,89 +1224,28 @@ body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[
   -webkit-text-fill-color: transparent;
   animation: yp-turn-shimmer 3s linear infinite;
 }
-body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after {
+body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after {
   background-image: linear-gradient(90deg,
     #F3E2B6 0%, #F3E2B6 34%,
     #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
     #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
     #F3E2B6 66%, #F3E2B6 100%);
 }
-body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) > [class*='_turnStatusClock'] {
-  order: 2;
-  margin-left: 2px;
-  font-size: var(--dsh-content-font-size-secondary, 13px);
-  color: #8A5A3C;
-  -webkit-text-fill-color: #8A5A3C;
-}
-body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status]) > [class*='_turnStatusClock'] {
-  color: #C9A66B;
-  -webkit-text-fill-color: #C9A66B;
-}
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='thinking']::before { animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-run']::before {
+body[${ATTR}] [data-yp-turn-status][data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='thinking']::before { animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-run']::before {
   background-image: url('${ASSET}/deco-hammer.png');
   animation: yp-turn-icon-bob 1.6s ease-in-out infinite;
 }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-chest.png'); }
-body[${ATTR}] :is([class*='_turnStatus'], [data-yp-turn-status])[data-yp-activity='waiting']::before {
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
   background-image: url('${ASSET}/deco-excl.png');
   animation: yp-turn-icon-bob 0.6s steps(2, end) infinite;
-}
-/* 0.1.7 TurnProcessNodeView keeps the official label inside a child span and
-   exposes no clock node. Replace that child with our activity + retained
-   duration while leaving its disclosure chevron clickable and aligned. */
-body[${ATTR}] button[data-turn-process][data-yp-turn-status] {
-  font-size: 0;
-  min-height: 26px;
-  height: auto;
-  padding: 1px 10px 1px 6px;
-  border: 6px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 6px stretch;
-  border-radius: 0;
-  background: none;
-}
-body[${ATTR}] button[data-turn-process][data-yp-turn-status] > [class*='_label'] { display: none; }
-body[${ATTR}] button[data-turn-process][data-yp-turn-status]::after {
-  content: attr(data-yp-label);
-  order: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--dsh-content-font-size, 14px);
-  line-height: 20px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background-image: linear-gradient(90deg,
-    #5B2B2A 0%, #5B2B2A 34%,
-    #D84B32 34%, #D84B32 39.33%, #E08914 39.33%, #E08914 44.67%, #C5A62A 44.67%, #C5A62A 50%,
-    #579B45 50%, #579B45 55.33%, #4D88B9 55.33%, #4D88B9 60.67%, #8D5AA8 60.67%, #8D5AA8 66%,
-    #5B2B2A 66%, #5B2B2A 100%);
-  background-position: 100% 0;
-  background-size: 320% 100%;
-  background-clip: text;
-  color: transparent;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: yp-turn-shimmer 3s linear infinite;
-}
-body[${ATTR}] button[data-turn-process][data-yp-turn-status] > [class*='_chevron'] {
-  order: 2;
-  flex: none;
-  margin-left: 4px;
-  width: 14px;
-  height: 14px;
-}
-body[${ATTR}][data-ds-dark-theme] button[data-turn-process][data-yp-turn-status]::after {
-  background-image: linear-gradient(90deg,
-    #F3E2B6 0%, #F3E2B6 34%, #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
-    #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
-    #F3E2B6 66%, #F3E2B6 100%);
 }
 @keyframes yp-turn-icon-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
 @keyframes yp-turn-star-twinkle { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.15); filter: brightness(1.3); } }
@@ -1310,9 +1254,9 @@ body[${ATTR}][data-ds-dark-theme] button[data-turn-process][data-yp-turn-status]
   92%, 100% { background-position: 0 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])::before { animation: none; }
-  body[${ATTR}] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after { animation: none; background-image: none; color: #5B2B2A; -webkit-text-fill-color: #5B2B2A; }
-  body[${ATTR}][data-ds-dark-theme] :is([class*='_turnStatus'][role='status'], [data-yp-turn-status])[data-yp-label]::after { background-image: none; color: #F3E2B6; -webkit-text-fill-color: #F3E2B6; }
+  body[${ATTR}] [data-yp-turn-status]::before { animation: none; }
+  body[${ATTR}] [data-yp-turn-status][data-yp-label]::after { animation: none; background-image: none; color: #5B2B2A; -webkit-text-fill-color: #5B2B2A; }
+  body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after { background-image: none; color: #F3E2B6; -webkit-text-fill-color: #F3E2B6; }
 }
 
 /* ---- 点睛 ---- */

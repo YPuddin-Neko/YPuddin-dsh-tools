@@ -401,6 +401,7 @@ body[${ATTR}] [data-yp-sv-icon]::before {
   background: center / contain no-repeat;
   image-rendering: pixelated;
 }
+body[${ATTR}] [class*='_itemIcon'][data-yp-sv-icon] { width: 16px; height: 16px; }
 body[${ATTR}] button[role='menuitem'][data-yp-sv-preset]::before {
   align-self: flex-start;
   margin-top: 2px;
@@ -409,10 +410,12 @@ body[${ATTR}] [data-yp-sv-preset] [class*='_itemDesc'] { color: #7A4632; }
 body[${ATTR}][data-ds-dark-theme] [data-yp-sv-preset] [class*='_itemDesc'] { color: #DFC298; }
 body[${ATTR}] [data-yp-sv-icon='deco-junimo']::before { background-image: url('${ASSET}/deco-junimo.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-gear']::before { background-image: url('${ASSET}/deco-gear.png'); }
-body[${ATTR}] [data-yp-sv-icon='star-gold']::before { background-image: url('${ASSET}/star-gold.png'); }
+body[${ATTR}] [data-yp-sv-icon='preset-lite']::before { background-image: url('${ASSET}/preset-lite.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-team']::before { background-image: url('${ASSET}/deco-team.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-chest']::before { background-image: url('${ASSET}/deco-chest.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-command']::before { background-image: url('${ASSET}/deco-command.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-plus']::before { background-image: url('${ASSET}/deco-plus.png'); }
+body[${ATTR}] [data-yp-sv-icon='perm-auto']::before { background-image: url('${ASSET}/perm-auto.png'); }
 body[${ATTR}] [data-yp-sv-icon='perm-view']::before { background-image: url('${ASSET}/perm-view.png'); }
 body[${ATTR}] [data-yp-sv-icon='perm-write']::before { background-image: url('${ASSET}/perm-write.png'); }
 body[${ATTR}] [data-yp-sv-icon='perm-full']::before { background-image: url('${ASSET}/perm-full.png'); }

@@ -48,6 +48,10 @@ CROPS = [
     ("deco-hammer.png", "TileSheets/tools..png", (80, 32, 16, 16), 4),
     ("deco-mail.png", "LooseSprites/Cursors..png", (190, 423, 16, 14), 4),
     ("deco-excl.png", "LooseSprites/Cursors..png", (403, 496, 5, 14), 4),
+    # Auto review 延续权限菜单的鸡图标；团队用花束，轻量模式用羽毛。
+    ("perm-auto.png", "Animals/Brown Chicken..png", (0, 16, 16, 16), 4),
+    ("deco-team.png", "Maps/springobjects..png", (32, 304, 16, 16), 4),
+    ("preset-lite.png", "Maps/springobjects..png", (192, 288, 16, 16), 4),
     # 羊皮纸内芯(去掉撕边,做整框平铺纹理)
     ("parchment-tile.png", "LooseSprites/letterBG..png", (24, 24, 272, 128), 4),
 ]

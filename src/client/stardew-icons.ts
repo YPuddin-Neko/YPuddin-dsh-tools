@@ -3,17 +3,19 @@ const ICON_ATTR = 'data-yp-sv-icon'
 const PRESET_ATTR = 'data-yp-sv-preset'
 const PRESET_ROW = "button[role='menuitem']:has([class*='_itemName']):has([class*='_itemDesc'])"
 const PRESET_SEAT = "button[aria-haspopup='menu']:has(> svg[class*='_seatIcon']):has(> [class*='_seatLabel'])"
+const PRESET_LABEL = "[data-slot='conversation.session.header.actions'] > span[class*='_label'][title]:has(> svg[class*='_icon'])"
 const PERMISSION_SEAT = "button[aria-label^='访问模式，当前：'], button[aria-label^='Access mode, current:']"
 
 const PERMISSIONS: Record<string, string> = {
   '仅可查看': 'perm-view', 'read only': 'perm-view',
   '工作区内修改': 'perm-write', 'workspace write': 'perm-write',
   '完全权限': 'perm-full', 'full access': 'perm-full',
+  'auto review': 'perm-auto',
 }
 const PRESETS: Record<string, string> = {
   '标准模式': 'deco-junimo', 'standard mode': 'deco-junimo',
   'ptc 模式': 'deco-gear', 'ptc mode': 'deco-gear',
-  '轻量模式': 'star-gold', 'lite mode': 'star-gold',
+  '轻量模式': 'preset-lite', 'lite mode': 'preset-lite',
   '极简模式': 'deco-chest', 'minimal mode': 'deco-chest',
   '创造模式': 'deco-command', 'creator mode': 'deco-command',
 }
@@ -31,21 +33,29 @@ export function installStardewIcons(): () => void {
     }
     for (const row of document.querySelectorAll(PRESET_ROW)) {
       const name = normalized(row.querySelector("[class*='_itemName']")?.textContent)
-      setIcon(row, PRESETS[name] ?? 'deco-junimo', true)
+      if (PRESETS[name] !== undefined) setIcon(row, PRESETS[name], true)
     }
     for (const seat of document.querySelectorAll(PRESET_SEAT)) {
       const name = normalized(seat.querySelector("[class*='_seatLabel']")?.textContent)
-      setIcon(seat, PRESETS[name] ?? 'deco-junimo', true)
+      if (PRESETS[name] !== undefined) setIcon(seat, PRESETS[name], true)
+    }
+    for (const label of document.querySelectorAll(PRESET_LABEL)) {
+      const icon = PRESETS[normalized(label.textContent)]
+      if (icon !== undefined) setIcon(label, icon)
+    }
+    for (const button of document.querySelectorAll("[data-team-action] > button[aria-haspopup='dialog']")) {
+      setIcon(button, 'deco-team')
     }
     for (const seat of document.querySelectorAll(PERMISSION_SEAT)) {
       const icon = PERMISSIONS[normalized(seat.querySelector("[class*='_triggerLabel']")?.textContent)]
       const glyph = seat.querySelector("[class*='_triggerIcon']")
-      if (icon !== undefined && glyph !== null) setIcon(glyph, icon)
+      if (icon !== undefined) setIcon(glyph ?? seat, icon)
     }
-    for (const row of document.querySelectorAll("[role='menuitem']:has([class*='_itemIcon'])")) {
-      const icon = PERMISSIONS[normalized(row.querySelector("[class*='_itemLabel']")?.textContent)]
+    for (const row of document.querySelectorAll("[role='menuitem']:has([class*='_itemLabel'])")) {
+      const label = row.querySelector("[class*='_optionLabelText']") ?? row.querySelector("[class*='_itemLabel']")
+      const icon = PERMISSIONS[normalized(label?.textContent)]
       const glyph = row.querySelector("[class*='_itemIcon']")
-      if (icon !== undefined && glyph !== null) setIcon(glyph, icon)
+      if (icon !== undefined) setIcon(glyph ?? row, icon)
     }
     for (const menu of document.querySelectorAll("[role='menu']")) {
       const rows = Array.from(menu.querySelectorAll("[role='menuitem']"))

@@ -209,6 +209,8 @@ class RemoteAccessProxy {
   private authCookie: string | undefined
   /** Startup-order retry: connection/auth may not be live when the proxy opens. */
   private mintTimer: ReturnType<typeof setTimeout> | undefined
+  private listenTimer: ReturnType<typeof setTimeout> | undefined
+  private desiredPort: number | undefined
   private warnedEmptyAllowlist = false
   private readonly sockets = new Map<Duplex, string | undefined>()
   /** Serializes listener open/close so rapid settings changes cannot interleave. */
@@ -240,6 +242,7 @@ class RemoteAccessProxy {
       this.warnedEmptyAllowlist = false
     }
     const wantPort = settings.enabled && settings.allowedClientIps.length > 0 ? settings.port : undefined
+    this.desiredPort = wantPort
     this.enqueue(async () => {
       if (this.listeningPort === wantPort) return
       await this.close()
@@ -252,6 +255,7 @@ class RemoteAccessProxy {
    * @returns settlement after the proxy is fully closed.
    */
   stop(): Promise<void> {
+    this.desiredPort = undefined
     this.enqueue(() => this.close())
     return this.tail
   }
@@ -263,7 +267,20 @@ class RemoteAccessProxy {
   }
 
   private async listen(port: number): Promise<void> {
+    if (this.desiredPort !== port) return
+    if (this.ctx.webServer.protocol === 'https:' || (this.ctx.webServer.host !== undefined && this.ctx.webServer.host !== LOOPBACK_HOST)) {
+      this.ctx.logger.error('remote access requires the DSH web server to listen on http://127.0.0.1; check the webServer host and TLS settings')
+      return
+    }
     const targetPort = this.ctx.webServer.port
+    // TLS material is acquired asynchronously in 0.2.1, before the port exists.
+    if (targetPort === undefined) {
+      this.listenTimer = setTimeout(() => {
+        this.listenTimer = undefined
+        this.enqueue(() => this.listen(port))
+      }, 100)
+      return
+    }
     if (port === targetPort) {
       this.ctx.logger.error(`remote access port ${String(port)} equals the DSH web port; pick another port`)
       return
@@ -273,6 +290,7 @@ class RemoteAccessProxy {
     // the very first forwarded request already carries injected auth (no 401
     // window). No-op on a pre-0.1.2 DSH without native auth.
     await this.refreshAuthCookie(port, targetPort)
+    if (this.desiredPort !== port) return
     const server = createServer((req, res) => { this.handleRequest(req, res, targetPort) })
     server.on('connection', (socket) => {
       if (!this.allow(socket.remoteAddress)) socket.destroy()
@@ -320,6 +338,7 @@ class RemoteAccessProxy {
   }
 
   private async close(): Promise<void> {
+    if (this.listenTimer !== undefined) { clearTimeout(this.listenTimer); this.listenTimer = undefined }
     const server = this.server
     this.server = undefined
     this.listeningPort = undefined

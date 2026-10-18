@@ -97,7 +97,7 @@ export function installSubTune(ctx: Context, scope: SettingsScope<ToolsSettings>
         const signature = JSON.stringify(defaults)
         if (signature === last) return
         last = signature
-        chain = chain.then(() => afterConfigChange(() => apply(defaults))).catch((error: unknown) => {
+        chain = chain.then(() => afterConfigChange(() => apply(defaults), ctx)).catch((error: unknown) => {
           last = ''; console.warn('[ypuddin-dsh-tools] 子代理调优失败:', error)
         })
       }

@@ -18,7 +18,7 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/model-seat
  */
 
-import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { parseEffortRoute } from '../effort-route.ts'
 import { useStore } from './store.ts'
@@ -604,6 +604,24 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
    * containing block,把这个组件的弹层(absolute 锚在座位上)一起拽歪。
    */
   const [narrow, setNarrow] = useState(false)
+  useLayoutEffect(() => {
+    if (!open) return
+    const align = (): void => {
+      const popover = rootRef.current?.querySelector<HTMLElement>('.yp-seat-pop')
+      if (popover === undefined || popover === null) return
+      const card = rootRef.current?.closest('[data-composer-card]')?.getBoundingClientRect()
+      const left = Math.max(8, card?.left ?? 8)
+      const right = Math.min(window.innerWidth - 8, card?.right ?? window.innerWidth - 8)
+      popover.style.width = `${String(Math.min(360, Math.max(0, right - left)))}px`
+      popover.style.setProperty('--yp-seat-shift', '0px')
+      const bounds = popover.getBoundingClientRect()
+      const shift = bounds.left < left ? left - bounds.left : Math.min(0, right - bounds.right)
+      popover.style.setProperty('--yp-seat-shift', `${String(shift)}px`)
+    }
+    align()
+    window.addEventListener('resize', align)
+    return () => { window.removeEventListener('resize', align) }
+  }, [open, pane, narrow])
   useEffect(() => {
     const card = rootRef.current?.closest('[data-composer-card]')
     if (card === null || card === undefined || typeof ResizeObserver === 'undefined') return

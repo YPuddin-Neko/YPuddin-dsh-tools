@@ -16,9 +16,9 @@
 | 必应搜索 | 关 | web_search 改用无头 Chrome 开 bing.com 获取结果(不承诺 Rewards 积分) |
 | 宠物 | 关 | 全身桌宠,动作跟随当前会话状态(VPet 式序列帧引擎) |
 
-一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准；**但插件自身的代码改动(含纯客户端的)一律要重启一次 DSH**——0.1.5 起插件的 client bundle 走 combo URL `/plugins/??…&rev=<指纹>`,内容是**启动时的快照**,刷新页面拿不到新代码(实测:重建产物后往里加标记,页面关缓存重取仍是旧字节)。卡片会提示「重启 DSH 后生效」直到你重启。
+一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**：插件 0.105.0 兼容 DSH `0.2.0-rc.2` 起的 0.2.0 版本（peer 范围 `>=0.2.0-rc.2 <0.2.1-0`），在 0.2.0-rc.2 上验证。0.2.0 启动时会跳过 peer 范围不匹配的插件，仍运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**：插件 0.106.0 面向 DSH `0.2.1-rc.2`，`engines.dsh` 与 DSH peer 范围均为 `>=0.2.1-rc.2 <0.2.2-0`。仍运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -46,7 +46,7 @@ dsh plugin --profile web add /path/to/YPuddin-dsh-tools
 
 ## 远程访问
 
-DSH 的 webserver 保持只绑 `127.0.0.1`,本插件**从不改绑它**。开启远程访问后,插件在 `0.0.0.0:<端口>` 起一个宿主侧 HTTP/WebSocket 反向代理:
+远程访问代理要求 DSH 的 webserver 使用 `http://127.0.0.1`，本插件**从不改绑它**。0.2.1 新增的原生 TLS 或其他监听地址不走此代理。开启远程访问后,插件在 `0.0.0.0:<端口>` 起一个宿主侧 HTTP/WebSocket 反向代理:
 
 - 只有源 IP 命中白名单(精确 IPv4/IPv6 或 CIDR,如 `192.168.1.0/24`)的连接才被接受,其余在 TCP accept 阶段直接销毁,面板一个字节都不外泄;
 - 放行的请求转发到回环 webserver,HTTP / SSE / WebSocket 全通;
@@ -109,18 +109,18 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 ## 轻量模式预设（面向第三方 / 本地模型）
 
-轻量模式基于 DSH 0.1.7 的原生工具组装，保留文件读写与编辑、检索、Shell、技能、目标、网页、计划、同步子代理和工作流，并补齐两个完整流程：
+轻量模式使用 DSH 0.2.1 的原生工具组装，保留文件读写与编辑、检索、Shell、技能、目标、网页、计划、子代理和工作流，并补齐两个完整流程：
 
 - **后台 Shell 管理**：`job_list`、`job_output`、`job_kill` 配合 Bash/PowerShell 的后台运行与超时转后台，模型可以读取结果和停止自己启动的任务。
 - **产物交付**：`present` 把已存在的文件声明为交付产物，一次最多4个；文件的普通编辑和保存无需额外调用它。
 
-子代理仍是 spawn/fork 的同步 one-shot，`maxDepth: 1`，不默认加入持续代理的通信、列表、打断工具。工作流使用0.1.7的PTC引擎；macOS/Linux使用Bash，Windows生成PowerShell配置。
+spawn/fork 子代理按 0.2.1 协议立即返回 ID，结束后通过宿主通知交付结果；提供 `send_message` 和 `interrupt_agent`，便于汇报、继续任务与取消，`maxDepth: 1`。工作流使用原生 PTC 引擎；macOS/Linux使用Bash，Windows生成PowerShell配置。
 
 轻量取舍仍在：面向小模型的执行提示、工作区说明上限16KB、工具结果超过4KB时保留头2KB和尾512B、压缩阈值0.7、近期对话保留比例0.2。轻量预设显式给自动压缩设置4096 token headroom和8192 token摘要上限，避免模型把100K输出上限和131K上下文叠加后耗尽压缩预算。工具数和请求大小会受宿主配置、插件、权限和技能目录影响，不再承诺固定的token节省比例。
 
 会话全文检索需要额外启用索引后端；LSP、完整交互终端和Office运行环境也有各自的宿主依赖，因此不默认加入轻量预设。已经由宿主或插件注册的全局工具仍会继承。
 
-预设保存在 `<DSH_HOME>/.agent-presets/yp-lite/`，由插件通过 `agentPresets` 注册，官方不扫描这个旧目录。受管文件自动更新到 `yp-managed: v6`；想手改时先删除第一行标记，之后插件保留用户版本。关闭功能只移除仍带标记的生成文件，额外用户文件保留。运行中的会话持有当前预设版本；新建会话采用更新后的组装，只有空会话能直接切换预设。
+预设保存在 `<DSH_HOME>/.agent-presets/yp-lite/`，由插件通过 `agentPresets` 注册，官方不扫描这个旧目录。受管文件自动更新到 `yp-managed: v7`；想手改时先删除第一行标记，之后插件保留用户版本。关闭功能只移除仍带标记的生成文件，额外用户文件保留。运行中的会话持有当前预设版本；新建会话采用更新后的组装，只有空会话能直接切换预设。
 
 ## 思考强度的档位文案:星巴克杯型
 
@@ -198,7 +198,7 @@ DSH 0.1.5 的原生右侧栏(文件树 + 文本预览)功能有限,而工作台�
 - **Git 图谱**:整仓分支泳道图——单条连续 SVG(无逐行接缝)、主干固定蓝色、first-parent 恒走自己泳道(不跳道)、合并行淡化、`--topo-order` 分页(200/页无限滚动),大仓库也能顺着时间线找变更;
 - 提交 = `git add -A` + `git commit -m <消息>`;推送 = 有上游直接 `push`,无上游 `push -u origin <分支>`(60s 超时)。
 
-**安全边界**:浏览器只发送 `sessionId`,**工作区路径由宿主自行解析**(sessions store → agents 注册表 → 会话持久化元数据),浏览器永远无法指名路径;所有 git 均为 argv 直启(无 shell),分支名严格校验(拒绝首连字符、`..`、`@{`、`.lock`),提交消息作为单个 argv 传递(≤2000 字符),`GIT_TERMINAL_PROMPT=0` 杜绝凭据挂起。
+**安全边界**:浏览器使用 `sessionId`，**工作目录由宿主自行解析**，跟随 0.2.1 的会话目录变化；客户端携带的目录仅用于核对是否过时，不能指定操作根目录。所有 git 均为 argv 直启(无 shell),分支名严格校验(拒绝首连字符、`..`、`@{`、`.lock`),提交消息作为单个 argv 传递(≤2000 字符),`GIT_TERMINAL_PROMPT=0` 杜绝凭据挂起。
 
 ## 会话归档(已退役)
 
@@ -206,7 +206,7 @@ DSH 0.1.5 的原生右侧栏(文件树 + 文本预览)功能有限,而工作台�
 
 ## 文件工作台
 
-对标 [`DSH-better-sidebar`](https://github.com/omdsh-dev/DSH-better-sidebar) 的右缘工作台,五个页面一个抽屉(拉手「工作台」,宽度 320–980px 可拖、开合与宽度记忆,跟随**当前会话**;浏览器只发送 `sessionId` 与工作区相对路径,目录一律由宿主解析——与 Git 工具同一安全契约)。UI 采用 better-sidebar 同款设计语言:顶部扁平标签条(活动填充 + 细分隔线)、28px 圆形图标钮、34px 行高文件树、圆角悬停行、沙箱状态线,全部配色走 DSH 原生 `--dsw-alias-*` 交互/状态令牌,深浅色同等可读。
+对标 [`DSH-better-sidebar`](https://github.com/omdsh-dev/DSH-better-sidebar) 的右缘工作台,五个页面一个抽屉(拉手「工作台」,宽度 320–980px 可拖、开合与宽度记忆,跟随**当前会话及其工作目录**；目录一律由宿主解析，与 Git 工具同一安全契约)。切换目录时保留原目录的未保存缓冲，旧文件的保存请求不会写入新目录的同名文件。UI 采用 better-sidebar 同款设计语言:顶部扁平标签条(活动填充 + 细分隔线)、28px 圆形图标钮、34px 行高文件树、圆角悬停行、沙箱状态线,全部配色走 DSH 原生 `--dsw-alias-*` 交互/状态令牌,深浅色同等可读。
 
 ### 文件
 
@@ -303,7 +303,7 @@ pnpm bundle       # tsdown:lib/index.mjs(Host,ESM)+ lib/client.js(Client,CJS,min
 
 - 源码一功能一文件:`src/<feature>.ts`(Host)与 `src/client/<feature>*.ts`(Client);
 - Client 打包为 `window.__ModuleLoader__.load` 工厂形态,react-dom 内联并钉死 `NODE_ENV=production`;
-- Host 每次请求从磁盘读 bundle(`cache-control: no-cache`):纯 Client 改动 `pnpm bundle` + 刷新页面即生效,Host 改动才需要重启 DSH。
+- 代码更新由宿主的插件热更新机制处理，Host 与 Client 需使用同一次构建；无法热更新时按宿主提示重启 DSH。
 
 ## License
 

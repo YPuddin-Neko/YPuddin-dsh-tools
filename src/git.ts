@@ -56,6 +56,7 @@ export interface GitBranch {
 
 /** Repository summary for the selector bar. */
 export interface GitInfo {
+  rootPath?: string
   /** false when `cwd` is not inside a git work tree (the selector then hides). */
   repo: boolean
   /** repository directory name (the 项目名 the bar leads with). */
@@ -135,15 +136,26 @@ function validCwd(cwd: unknown): cwd is string {
 }
 
 /** Structural face of the host session store (attached sessions). */
-interface HostSessionsLike { get(id: string): { header?: { cwd?: unknown } } | undefined }
+interface SessionDirectoryFace { header?: { cwd?: unknown }; snapshotEvents?(): readonly unknown[] }
+interface HostSessionsLike { get(id: string): SessionDirectoryFace | undefined }
 /** Structural face of the live agent registry. */
-interface AgentsLike { get(id: string): { session?: { header?: { cwd?: unknown } } } | undefined }
+interface AgentsLike { get(id: string): { session?: SessionDirectoryFace } | undefined }
 /** Structural face of the session query service (cold sessions, 0.1.2+ 句柄化后的读口)。 */
-interface SessionQueryLike { readSession(id: string): Promise<{ session?: { cwd?: unknown } } | undefined> }
+interface SessionQueryLike { readSession(id: string): Promise<{ session?: { cwd?: unknown }; events?: readonly unknown[] } | undefined> }
+
+/** Fold directory changes for cold logs while keeping the immutable project header intact. */
+export function recordedSessionCwd(original: unknown, events: readonly unknown[] = []): string | undefined {
+  let cwd = validCwd(original) ? original : undefined
+  for (const raw of events) {
+    const event = raw as { type?: unknown; data?: { cwd?: unknown } } | null
+    if (event?.type === 'working-directory/change' && validCwd(event.data?.cwd)) cwd = event.data.cwd
+  }
+  return cwd
+}
 
 /**
  * Resolve a session's working directory from the host's own records — the
- * validated absolute path the session was created in. Tries the attached
+ * effective directory, including 0.2.1 working-directory changes. Tries the attached
  * session store, then the live agent registry, then cold persistence.
  * (冷读走 sessionQuery.readSession:sessionPersistence.inspect 在 0.1.2 的句柄化
  * 重构里被删了,挂它会静默吞错——冷会话永远拿到 undefined,工作台对没打开的
@@ -152,24 +164,34 @@ interface SessionQueryLike { readSession(id: string): Promise<{ session?: { cwd?
  * this directory.
  * @param ctx - plugin context (services read via `ctx.get`, all optional).
  * @param sessionId - the conversation the browser half is showing.
- * @returns the header cwd, or undefined when the session is unknown.
+ * @returns the current cwd, or undefined when the session is unknown.
  */
-export async function resolveSessionCwd(ctx: Context, sessionId: string): Promise<string | undefined> {
-  const pick = (cwd: unknown): string | undefined => (validCwd(cwd) ? cwd : undefined)
+export async function resolveSessionCwd(ctx: Context, sessionId: string, original = false): Promise<string | undefined> {
+  const workingDirectory = ctx.get('workingDirectory') as { get(session: SessionDirectoryFace): string } | undefined
+  const pick = (session: SessionDirectoryFace | undefined): string | undefined => {
+    if (session === undefined) return undefined
+    if (original) return validCwd(session.header?.cwd) ? session.header.cwd : undefined
+    if (workingDirectory !== undefined) {
+      const current = workingDirectory.get(session)
+      return validCwd(current) ? current : undefined
+    }
+    return recordedSessionCwd(session.header?.cwd, session.snapshotEvents?.())
+  }
   const sessions = ctx.get('sessions') as HostSessionsLike | undefined
   try {
-    const direct = pick(sessions?.get(sessionId)?.header?.cwd)
+    const direct = pick(sessions?.get(sessionId))
     if (direct !== undefined) return direct
   } catch { /* detached/unknown session ids may throw in some stores; fall through */ }
   const agents = ctx.get('agents') as AgentsLike | undefined
   try {
-    const live = pick(agents?.get(sessionId)?.session?.header?.cwd)
+    const live = pick(agents?.get(sessionId)?.session)
     if (live !== undefined) return live
   } catch { /* same: unknown id must not fail the request */ }
   const query = ctx.get('sessionQuery') as SessionQueryLike | undefined
   if (query !== undefined) {
     try {
-      return pick((await query.readSession(sessionId))?.session?.cwd)
+      const cold = await query.readSession(sessionId)
+      return recordedSessionCwd(cold?.session?.cwd, original ? [] : cold?.events)
     } catch { /* a purged/foreign session id resolves to undefined */ }
   }
   return undefined
@@ -227,6 +249,7 @@ async function gitInfo(cwd: string): Promise<GitInfo> {
   }
   return {
     repo: true,
+    rootPath: cwd,
     repoName: basename(cwd),
     ...(branch !== undefined ? { branch } : {}),
     head,
@@ -325,7 +348,7 @@ function validRepoPath(path: unknown): path is string {
 }
 
 /** Parse `status --porcelain=v2` file rows into panel entries. */
-async function gitFileStatus(cwd: string): Promise<{ files: GitFileStatus[]; error?: string }> {
+async function gitFileStatus(cwd: string): Promise<{ files: GitFileStatus[]; rootPath?: string; error?: string }> {
   const res = await runGit(cwd, ['status', '--porcelain=v2', '--untracked-files=all'])
   if (!res.ok) return { files: [], error: res.stderr.trim() || '不是 git 仓库' }
   const files: GitFileStatus[] = []
@@ -357,7 +380,7 @@ async function gitFileStatus(cwd: string): Promise<{ files: GitFileStatus[]; err
       if (path.length > 0) files.push({ path, staged: false, unstaged: true, untracked: false, code: 'U!' })
     }
   }
-  return { files }
+  return { files, rootPath: cwd }
 }
 
 /** Unified diff of one file (staged or working tree); untracked files diff against /dev/null. */
@@ -477,7 +500,7 @@ async function handleGitRoute(
   try {
     const b = JSON.parse(await readBody(req, MAX_MANAGE_BODY_BYTES)) as {
       op?: unknown; sessionId?: unknown; skip?: unknown; count?: unknown; branch?: unknown; message?: unknown
-      path?: unknown; paths?: unknown; staged?: unknown; untracked?: unknown
+      path?: unknown; paths?: unknown; staged?: unknown; untracked?: unknown; expectedRoot?: unknown
     }
     if (typeof b.sessionId !== 'string' || b.sessionId.length === 0 || b.sessionId.length > 200) {
       respondJson(res, 400, { error: 'sessionId 缺失' })
@@ -490,6 +513,7 @@ async function handleGitRoute(
       respondJson(res, 200, { repo: false })
       return
     }
+    if (b.expectedRoot !== undefined && b.expectedRoot !== cwd) throw new Error('会话工作目录已变化，请刷新 Git 列表')
     if (b.op === 'info') { respondJson(res, 200, await gitInfo(cwd)); return }
     if (b.op === 'numstat') { respondJson(res, 200, await gitNumstat(cwd)); return }
     if (b.op === 'log') {

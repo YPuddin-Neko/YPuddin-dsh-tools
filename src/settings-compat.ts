@@ -14,13 +14,19 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { SETTINGS_NAMESPACE } from './constants.ts'
 import type { ToolsSettings } from './settings.ts'
 
-// The bundle is loaded at host startup, before live configuration transactions.
-// Follow-up edits must leave the notifying HMR transaction's async context.
+// A code replacement can import this module inside an HMR transaction.
+// Follow-up writes must leave that transaction even after such a replacement.
 const configurationTasks = new AsyncResource('ypuddin-config-followup')
-export function afterConfigChange<T>(operation: () => Promise<T>): Promise<T> {
-  return configurationTasks.runInAsyncScope(() => new Promise<T>((resolve, reject) => {
+export function afterConfigChange<T>(operation: () => Promise<T>, ctx?: Context): Promise<T> {
+  const schedule = () => new Promise<T>((resolve, reject) => {
     setImmediate(() => { void Promise.resolve().then(operation).then(resolve, reject) })
-  }))
+  })
+  // 0.2.1's HMR uses this same ALS exit for configuration watchers. There is
+  // no public transaction-exit method; keep this structural dependency here.
+  const hmr = ctx?.get('hmr') as { executing?: { exit<R>(callback: () => R): R } } | undefined
+  return typeof hmr?.executing?.exit === 'function'
+    ? hmr.executing.exit(schedule)
+    : configurationTasks.runInAsyncScope(schedule)
 }
 
 export type SettingsPathOp =
@@ -74,10 +80,10 @@ export function createSettingsScope(ctx: Context, config: unknown): SettingsScop
       // objects, so {} would leave stale recovery-ledger entries forever.
       if (typeof service?.mutate === 'function') {
         const ops = Object.entries(patch).map(([key, value]): SettingsPathOp => ({ op: 'set', path: [key], value }))
-        await afterConfigChange(() => service.mutate!(namespace, ops))
+        await afterConfigChange(() => service.mutate!(namespace, ops), ctx)
       } else {
         if (typeof service?.update !== 'function') throw new Error('DSH settings service does not support live updates')
-        await afterConfigChange(() => service.update!(namespace, patch))
+        await afterConfigChange(() => service.update!(namespace, patch), ctx)
       }
     },
   }
@@ -102,12 +108,12 @@ export function settingsRevision(ctx: Context, namespace: string): number | unde
 export async function mutateSettingsNamespace(ctx: Context, namespace: string, ops: readonly SettingsPathOp[], expectedRevision?: number): Promise<void> {
   const service = settingsOf(ctx)
   if (typeof service?.mutate !== 'function') throw new Error('DSH settings service does not support path mutations')
-  await afterConfigChange(() => service.mutate!(namespace, ops, expectedRevision))
+  await afterConfigChange(() => service.mutate!(namespace, ops, expectedRevision), ctx)
 }
 
 /** Merge-update another plugin's volatile settings section. */
 export async function updateSettingsNamespace(ctx: Context, namespace: string, patch: object, expectedRevision?: number): Promise<void> {
   const service = settingsOf(ctx)
   if (typeof service?.update !== 'function') throw new Error('DSH settings service does not support section updates')
-  await afterConfigChange(() => service.update!(namespace, patch, expectedRevision))
+  await afterConfigChange(() => service.update!(namespace, patch, expectedRevision), ctx)
 }

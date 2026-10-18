@@ -54,6 +54,7 @@ export function apply(ctx: Context): void {
   if (slots === undefined) return
   ctx.effect(() => injectStyles(), 'ypuddin-dsh-tools: stylesheet')
   const store = new RemoteAccessStore()
+  ctx.effect(() => () => { store.dispose() }, 'ypuddin-dsh-tools: settings store')
   void store.load()
   // Native settings pages, another browser and HMR may all edit our Config.
   // The local PUT response is only one producer of settings changes.
@@ -61,12 +62,15 @@ export function apply(ctx: Context): void {
     const remote = scope.get('remote') as { $on(event: string, fn: () => void): () => void } | undefined
     let queued = false
     let disposed = false
-    const off = remote?.$on('settings/document-updated', () => {
+    const refresh = (): void => {
       if (queued || disposed) return
       queued = true
       queueMicrotask(() => { queued = false; if (!disposed) void store.load() })
-    })
-    return () => { disposed = true; off?.() }
+    }
+    const off = remote?.$on('settings/document-updated', refresh)
+    const offReset = scope.on('connection/reset', refresh)
+    refresh()
+    return () => { disposed = true; off?.(); offReset() }
   })
   // The `sessions` client service carries the current conversation id; its
   // list store fires on session switches, so the git bar and workbench follow
@@ -97,6 +101,11 @@ export function apply(ctx: Context): void {
   const currentSessionId = (): string | undefined => {
     const legacy = sessionsOf()?.list?.getSnapshot().current
     return legacy ?? currentBinding()?.getSnapshot().key
+  }
+  const directorySource = () => currentBinding()?.getSnapshot().hooks?.session?.projections?.faceOf('workingDirectory')
+  const currentDirectory = (): string | undefined => {
+    const value = directorySource()?.getSnapshot()
+    return typeof value === 'string' ? value : undefined
   }
   /**
    * Subscribe to the session list, surviving the 0.1.2 boot order: when the
@@ -129,8 +138,17 @@ export function apply(ctx: Context): void {
   }
   /** View selection and the Host catalog have independent lifetimes in 0.1.7. */
   const currentSubscribe = (callback: () => void): (() => void) => {
-    const disposers = [currentBinding()?.subscribe(callback), sessionsOf()?.list?.subscribe(callback)]
-    return () => { for (const dispose of disposers) dispose?.() }
+    let source: ReturnType<typeof directorySource>
+    let offDirectory: (() => void) | undefined
+    const sync = (): void => {
+      const next = directorySource()
+      if (next !== source) { offDirectory?.(); source = next; offDirectory = next?.subscribe(callback) }
+      callback()
+    }
+    const disposers = [currentBinding()?.subscribe(sync), sessionsOf()?.list?.subscribe(sync)]
+    source = directorySource()
+    offDirectory = source?.subscribe(callback)
+    return () => { offDirectory?.(); for (const dispose of disposers) dispose?.() }
   }
   // 导航栏 hover 卡的时间行要知道当前会话 id(去查 turn-times 路由);惰性读取,
   // 因为 0.1.2 起 sessions 服务在插件 apply 之后才注册(apply 时捕获=永远 undefined)。
@@ -142,6 +160,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => installPasteToFile(store), 'ypuddin-dsh-tools: paste-file')
   const sessionSource: GitSessionSource & { sidebarRight: () => { isExpanded(): boolean; toggleExpanded(): void } | undefined } = {
     get: currentSessionId,
+    directory: currentDirectory,
     subscribe: currentSubscribe,
     sidebarRight: () => ctx.get('sidebarRight') as { isExpanded(): boolean; toggleExpanded(): void } | undefined,
   }

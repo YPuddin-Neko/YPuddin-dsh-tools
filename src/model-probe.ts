@@ -541,7 +541,7 @@ export function installEffortLadderRoute(ctx: Context, scope: SettingsScope<Tool
         if (JSON.stringify(old) !== JSON.stringify(value)) ops.push({ op: 'set', path: ['providers', id], value })
       }
       if (ops.length > 0 && !disposed) await mutateSettingsNamespace(ctx, NS_PIAI, ops, revision)
-    })).catch((error: unknown) => { ctx.logger.warn(`effort route sync failed: ${String(error)}`) })
+    }, ctx)).catch((error: unknown) => { ctx.logger.warn(`effort route sync failed: ${String(error)}`) })
   }
   const unlisten = ctx.on('settings/document-updated', ns => { if (ns === NS_PIAI) reconcile() })
   reconcile()

@@ -54,8 +54,8 @@ function isAutoOpenRow(row: unknown): boolean {
  * Bring the patch file to the desired auto-open state. `on` writes a
  * `web-runtime` config override with `openBrowser: false` — a patch replaces
  * the row's whole config, so the bundle row's other keys are restated
- * verbatim, including the `!!js` startup expression for `trustedHosts`
- * (dropping it would silently disarm the `--trusted-host` flag). `off`
+ * verbatim, including the `!!js` startup expression for `publicUrl`.
+ * Trust authorities are owned by `webStartup` and `connection` in 0.2.1. `off`
  * removes exactly our row; the bundle default (open, honoring `--no-open`)
  * returns. Effective on the next `dsh web` launch.
  * @param on - true → never auto-open; false → stock behavior restored.
@@ -63,21 +63,25 @@ function isAutoOpenRow(row: unknown): boolean {
 async function applyAutoOpenSwap(on: boolean): Promise<void> {
   return withPatchLock(async () => {
   const doc = await readPatch()
+  if (reconcileAutoOpenPatch(doc, on)) await writePatch(doc.toString())
+  })
+}
+
+export function reconcileAutoOpenPatch(doc: ReturnType<typeof parseDocument>, on: boolean): boolean {
   const changed = setOwnedConfigOverride(doc, WEB_RUNTIME_ID, 'ypuddin-dsh-tools: no auto-open',
     on ? { openBrowser: false } : undefined,
     row => isAutoOpenRow(row) && Object.keys(row).length === 2
       && JSON.stringify(row.config) === JSON.stringify({ openBrowser: false, printUrl: true, surfaceContext: true, trustedHosts: 'ctx.webStartup.trustedHosts' }),
-    { printUrl: true, surfaceContext: true, trustedHosts: 'ctx.webStartup.trustedHosts' })
+    { printUrl: true, surfaceContext: true, publicUrl: 'ctx.webStartup.publicUrl' })
   if (changed && isSeq(doc.contents)) {
     for (const node of doc.contents.items) {
       if (!isMap(node) || !node.commentBefore?.includes('ypuddin-dsh-tools: no auto-open')) continue
       const config = node.get('config')
-      const trusted = isMap(config) ? config.get('trustedHosts', true) : undefined
-      if (isScalar(trusted) && trusted.value === 'ctx.webStartup.trustedHosts') trusted.tag = '!!js'
+      const publicUrl = isMap(config) ? config.get('publicUrl', true) : undefined
+      if (isScalar(publicUrl) && publicUrl.value === 'ctx.webStartup.publicUrl') publicUrl.tag = '!!js'
     }
   }
-  if (changed) await writePatch(doc.toString())
-  })
+  return changed
 }
 
 /** A plain `{id, disabled}` toggle row for `id` (same shape 插件管理 writes). */

@@ -1,6 +1,6 @@
 /**
  * 「轻量模式」：DSH 0.1.7 的精简原生工具预设。
- * 保留文件、检索、Shell、任务收尾、产物交付、技能、目标、网页、计划和同步委派；
+ * 保留文件、检索、Shell、任务收尾、产物交付、技能、目标、网页、计划和子代理；
  * 不加入可持续代理管理、全套交互终端、LSP或需要额外索引后端的历史检索工具。
  * 缩短的是默认提示和工具输出预算，不承诺固定的token节省比例。
  *
@@ -22,12 +22,12 @@ import type { ToolsSettings } from './settings.ts'
 export const LITE_PRESET_ID = 'yp-lite'
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v6'
+const MANAGED_MARK = 'yp-managed: v7'
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
 /** Build a complete 0.1.7 composition; platform selection requires no YAML JS tags. */
 export const litePresetComposition = (platform: NodeJS.Platform = process.platform): string => `${HEADER}# 轻量模式：保留核心工作能力及完整的后台Shell收尾和产物交付流程。
-# 子代理继续使用同步one-shot，不默认增加后台代理管理、LSP、历史全文检索或完整终端。
+# 子代理提供消息与取消工具；不默认增加LSP、历史全文检索或完整终端。
 # 人工修改前删除第一行yp-managed标记；原始参考为web-app/presets/standard.patch.yml。
 
 - id: persona
@@ -38,7 +38,6 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
       steps: inspect before you edit, prefer targeted edits over rewrites, run the
       relevant check after a change, and report plainly what you did and what you
       could not verify.
-    suffix: Your working directory is {{cwd}}.
 
 # 工作区里的 AGENTS.md / CLAUDE.md;上限压到 16KB,小模型吃不下 64KB 的项目说明。
 - id: agent-instructions
@@ -125,9 +124,8 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 
               When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
 
-# 子代理:spawn(独立上下文)与 fork(共享上下文)两把,one-shot——派出去、等结果、
-# 回来；不带send_message / interrupt_agent / list_agents，减少持续代理调度负担。
-# 子代理仍采用同步结果返回；job_*提供给后台Shell，不额外开启后台委派。
+# 子代理:spawn(独立上下文)与 fork(共享上下文)，按宿主协议立即返回ID。
+# send_message用于子代理汇报与后续指令，interrupt_agent用于取消；job_*管理后台Shell。
 # maxDepth 1:限制递归委派，控制小模型的并发与上下文开销。
 # modelSelectionSettings 开着,子代理模型 / 思考档位跟 DSH 设置与本插件的「子代理
 # 模型」走。
@@ -143,8 +141,6 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
     provider: spawn
     toolName: subagent_spawn
     modelSelectionSettings: true
-    backgroundMode: one-shot
-    enableRunInBackground: false
     maxDepth: 1
 
 - id: tool-subagent-fork
@@ -152,13 +148,14 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
   config:
     provider: fork
     toolName: subagent_fork
-    backgroundMode: one-shot
-    enableRunInBackground: false
     maxDepth: 1
+
+- id: tool-subagent-control
+  name: '@deepseek-ai/dsh-tool-subagent-control'
 
 # 工作流:workflow 工具 + 它的引擎。引擎(workflowEngine)只有 agent 内部读,照标准预设
 # 放进一个 isolate 的组;引擎派子代理走 ctx.subagents 的 spawn 通道,不依赖上面的
-# subagent_spawn 工具，也不需要subagent-control三件套。工作流schema较大，
+# subagent_spawn 工具。工作流schema较大，
 # 用户需要进一步缩减时可接管文件后移除此组。
 - id: delegation
   name: cordis:group
@@ -202,7 +199,7 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 `
 
 const METADATA = `${HEADER}name: 轻量模式
-description: 面向第三方 / 本地模型：文件、检索、Shell与后台任务收尾、产物交付、技能、目标、网页、计划、同步子代理和工作流；保留较短提示和更紧的工具输出预算。
+description: 面向第三方 / 本地模型：文件、检索、Shell与后台任务收尾、产物交付、技能、目标、网页、计划、子代理和工作流；保留较短提示和更紧的工具输出预算。
 order: 2
 `
 

@@ -28,7 +28,7 @@ interface GitCommitRow { sha: string; parents: string[]; author: string; time: n
 export interface GitPanel { el: HTMLElement; refresh(): void; dispose(): void }
 
 /** PUT one op to the git route; throws the host's error message. */
-async function gput<T>(body: object): Promise<T> {
+async function gitRequest<T>(body: object): Promise<T> {
   const res = await fetch(GIT_ROUTE, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
@@ -66,8 +66,17 @@ export function renderDiff(diff: string): string {
  */
 export function buildGitPanel(deps: {
   getSessionId(): string | undefined
+  getDirectory?(): string | undefined
   setStatus(message: string, kind?: 'info' | 'error'): void
 }): GitPanel {
+  let rootPath: string | undefined
+  let displayedDirectory: string | undefined
+  const gput = async <T>(body: { op?: unknown; [key: string]: unknown }): Promise<T> => {
+    const response = await gitRequest<T & { rootPath?: string }>({
+      ...(['stage', 'unstage', 'discard', 'commitStaged'].includes(String(body.op)) ? { expectedRoot: rootPath } : {}), ...body,
+    })
+    return response
+  }
   const el = document.createElement('div')
   el.className = 'yp-wb-gitpanel'
 
@@ -403,13 +412,16 @@ export function buildGitPanel(deps: {
   const refresh = (): void => {
     if (disposed) return
     const sessionId = deps.getSessionId()
-    if (sessionId === displayedSession && (busy || commitBtn.disabled)) return
+    const directory = deps.getDirectory?.()
+    if (sessionId === displayedSession && directory === displayedDirectory && (busy || commitBtn.disabled)) return
     const version = ++generation
     histLoading = false
     busy = false
     commitBtn.disabled = false
-    if (sessionId !== displayedSession) {
+    if (sessionId !== displayedSession || directory !== displayedDirectory) {
       displayedSession = sessionId
+      displayedDirectory = directory
+      rootPath = directory
       files = []; commits = []; armedDiscard = ''; message.value = ''
       closeDiff(); render()
     }
@@ -419,9 +431,10 @@ export function buildGitPanel(deps: {
       loadHistory(false)
       return
     }
-    gput<{ files?: GitFileStatus[]; error?: string; repo?: boolean }>({ op: 'filestatus', sessionId })
+    gput<{ files?: GitFileStatus[]; rootPath?: string; error?: string; repo?: boolean }>({ op: 'filestatus', sessionId })
       .then((res) => {
         if (!current(sessionId, version)) return
+        rootPath = res.rootPath
         // The route answers { repo:false } for sessions without a repository.
         if (res.repo === false || res.files === undefined) { isRepo = false; files = [] } else {
           isRepo = true

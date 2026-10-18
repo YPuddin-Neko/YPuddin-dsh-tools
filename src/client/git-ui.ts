@@ -28,6 +28,7 @@ const ROW_H = 30
 
 /** Where the current conversation's session id comes from. */
 export interface GitSessionSource {
+  directory?(): string | undefined
   /** The current session id, or undefined when no conversation is open. */
   get(): string | undefined
   /** Subscribe to changes (session/workspace switches); returns the unsubscriber. */
@@ -36,6 +37,7 @@ export interface GitSessionSource {
 
 interface GitBranch { name: string; remote: boolean; sha: string }
 interface GitInfo {
+  rootPath?: string
   repo: boolean; repoName?: string; branch?: string; head?: string; dirty?: boolean
   changes?: number; ahead?: number; behind?: number; branches?: GitBranch[]; omittedBranches?: number; message?: string
 }
@@ -518,7 +520,7 @@ class GitBar {
       confirm.setAttribute('disabled', '')
       confirm.textContent = '提交中……'
       err.textContent = ''
-      void gitOp<GitInfo>({ op: 'commit', sessionId: this.sessionId, message })
+      void gitOp<GitInfo>({ op: 'commit', sessionId: this.sessionId, expectedRoot: this.info?.rootPath, message })
         .then((info) => {
           this.info = info
           this.closePop()
@@ -552,7 +554,7 @@ class GitBar {
     button.setAttribute('disabled', '')
     button.textContent = '推送中……'
     try {
-      this.info = await gitOp<GitInfo>({ op: 'push', sessionId: this.sessionId })
+      this.info = await gitOp<GitInfo>({ op: 'push', sessionId: this.sessionId, expectedRoot: this.info?.rootPath })
       this.lastRender = ''
     } catch (err) {
       // The open popover suppresses card rebuilds, so restore the button first.
@@ -636,7 +638,7 @@ class GitBar {
     this.busy = true
     this.root.style.opacity = '0.55'
     try {
-      this.info = await gitOp<GitInfo>({ op: 'switch', sessionId: this.sessionId, branch })
+      this.info = await gitOp<GitInfo>({ op: 'switch', sessionId: this.sessionId, expectedRoot: this.info?.rootPath, branch })
       this.lastError = ''
       this.closeMenu()
     } catch (err) {
@@ -678,13 +680,16 @@ export function installGitUi(store: RemoteAccessStore, sessionSource: GitSession
   const removeStyles = ensureGitStyles()
   let bar: GitBar | undefined
   let barSession: string | undefined
+  let barDirectory: string | undefined
   const sync = (): void => {
     const on = store.getSnapshot().value?.gitEnabled === true
     const session = on ? sessionSource.get() : undefined
-    if (session === barSession) return
+    const directory = sessionSource.directory?.()
+    if (session === barSession && directory === barDirectory) return
     bar?.dispose()
     bar = undefined
     barSession = session
+    barDirectory = directory
     if (session !== undefined) bar = new GitBar(session)
   }
   const unStore = store.subscribe(sync)

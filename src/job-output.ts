@@ -1,21 +1,26 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { sessionEvents } from './workbench.ts'
 import { toolResultOf } from './session-result.ts'
+import { isShellJobId } from './job-identity.ts'
 
 /** Read native jobs without consuming the model's output cursor. */
 export async function readJobOutput(ctx: Context, sessionId: string, id: string, callId?: string): Promise<{ text: string; status: string; historical: boolean }> {
-  if (!/^(?:bash|pwsh)-\d+$/.test(id)) throw new Error('进程尚未取得后台任务编号')
+  if (!isShellJobId(id)) throw new Error('进程尚未取得后台任务编号')
   // Job numbers may be reused after a Host restart. Bind a row to its exact
   // tool invocation and only use the live registry when timestamps agree.
   const events = callId === undefined ? undefined : await sessionEvents(ctx, sessionId)
   const records = (events ?? []) as { type?: string; time?: number; data?: Record<string, unknown> }[]
-  const start = records.findIndex(e => e.type === 'tool/call' && e.data?.callId === callId && ['bash', 'pwsh'].includes(String(e.data?.name)))
-  const resultIndex = records.findIndex(e => e.type === 'tool/result' && toolResultOf(e.data)?.callId === callId)
+  const registered = records.findIndex(e => e.type === 'job/registered' && e.data?.jobId === id && e.data.owner === sessionId
+    && (e.data.toolCall as { callId?: unknown } | undefined)?.callId === callId)
+  const toolStart = records.findIndex(e => e.type === 'tool/call' && e.data?.callId === callId && ['bash', 'pwsh'].includes(String(e.data?.name)))
+  const start = toolStart >= 0 ? toolStart : registered
+  const toolResult = records.findIndex(e => e.type === 'tool/result' && toolResultOf(e.data)?.callId === callId)
+  const resultIndex = toolResult >= 0 ? toolResult : registered
   const matchesId = (data: unknown): boolean => {
     const result = toolResultOf(data)
     return result !== undefined && !result.isError && new RegExp(`\\b${id}\\b`).test(JSON.stringify(result.content))
   }
-  if (callId !== undefined && (start < 0 || resultIndex < start || !matchesId(records[resultIndex]?.data))) throw new Error('该任务调用不属于当前会话')
+  if (callId !== undefined && (start < 0 || resultIndex < start || (registered < 0 && !matchesId(records[resultIndex]?.data)))) throw new Error('该任务调用不属于当前会话')
   const shellCalls = new Set(records.filter(e => e.type === 'tool/call' && ['bash', 'pwsh'].includes(String(e.data?.name))).map(e => e.data?.callId))
   const nextInstance = records.findIndex((e, i) => i > resultIndex && e.type === 'tool/result' && matchesId(e.data)
     && shellCalls.has(toolResultOf(e.data)?.callId))
@@ -28,7 +33,8 @@ export async function readJobOutput(ctx: Context, sessionId: string, id: string,
     let job: ReturnType<NonNullable<typeof jobs>['get']> | undefined
     try { job = jobs.get(id, sessionId) } catch { /* cold or expired job: inspect only this session's durable records */ }
     const exactInstance = callId === undefined || (nextInstance < 0 && typeof job?.startedAt === 'number'
-      && job.startedAt >= (records[start]?.time ?? Infinity) && job.startedAt <= (records[resultIndex]?.time ?? -Infinity))
+      && (registered >= 0 ? job.startedAt === records[registered]?.data?.startedAt
+        : job.startedAt >= (records[start]?.time ?? Infinity) && job.startedAt <= (records[resultIndex]?.time ?? -Infinity)))
     if (job !== undefined && exactInstance) {
       if (job.owner !== sessionId) throw new Error('后台任务不属于当前会话')
       const output = jobs.readAt(id, 0, sessionId)

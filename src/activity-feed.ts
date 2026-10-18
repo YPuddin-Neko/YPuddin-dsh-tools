@@ -15,7 +15,8 @@
  */
 
 import { toolResultOf } from './session-result.ts'
-import { resolve } from 'node:path'
+import { isShellJobId, SHELL_JOB_ID_SOURCE } from './job-identity.ts'
+import { isAbsolute, resolve } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
@@ -85,7 +86,7 @@ function messageTexts(ev: LogEvent): string[] {
 }
 
 /** 一趟扫完:来源 + 智能体 + 进程 + maxSeq。 */
-export function extractActivity(events: readonly unknown[], root: string | undefined): {
+export function extractActivity(events: readonly unknown[], root: string | undefined, sessionId?: string, originalRoot = root): {
   sources: SourceItem[]
   agents: ActivityRow[]
   processes: ActivityRow[]
@@ -99,12 +100,40 @@ export function extractActivity(events: readonly unknown[], root: string | undef
   const visibleProcesses = new Set<string>()
   const jobControls = new Map<string, { name: string; id?: string }>()
   let maxSeq = 0
+  let directory = originalRoot
   for (const raw of events) {
     const ev = raw as LogEvent
     if (ev === null || typeof ev !== 'object') continue
     const seq = typeof ev.seq === 'number' ? ev.seq : 0
     if (seq > maxSeq) maxSeq = seq
     const time = typeof ev.time === 'number' ? ev.time : null
+    if (ev.type === 'working-directory/change') {
+      const cwd = (ev.data as { cwd?: unknown } | undefined)?.cwd
+      if (typeof cwd === 'string' && isAbsolute(cwd)) directory = cwd
+      continue
+    }
+    if (ev.type === 'job/registered' || ev.type === 'job/settled') {
+      const data = ev.data as { jobId?: unknown; owner?: unknown; label?: unknown; kind?: unknown; startedAt?: unknown; finishedAt?: unknown; status?: unknown; detail?: unknown; toolCall?: { callId?: unknown; rootCallId?: unknown } } | undefined
+      if (data === undefined || typeof data.jobId !== 'string' || !isShellJobId(data.jobId)
+        || (sessionId !== undefined && data.owner !== sessionId) || typeof data.startedAt !== 'number') continue
+      const callId = typeof data.toolCall?.callId === 'string' ? data.toolCall.callId : undefined
+      const row = procByJob.get(data.jobId) ?? (callId === undefined ? undefined : procByCall.get(callId)) ?? {
+        id: data.jobId, callId,
+        label: typeof data.label === 'string' ? data.label : data.jobId,
+        status: 'running', detail: null, startedAt: data.startedAt, finishedAt: null,
+      }
+      const key = callId ?? data.jobId
+      row.id = data.jobId
+      row.startedAt = data.startedAt
+      row.jobResultAt = time ?? data.startedAt
+      if (ev.type === 'job/settled') {
+        row.status = typeof data.status === 'string' ? data.status : 'failed'
+        row.finishedAt = typeof data.finishedAt === 'number' ? data.finishedAt : time
+        row.detail = typeof data.detail === 'string' ? data.detail : row.detail
+      }
+      procByCall.set(key, row); procByJob.set(data.jobId, row); visibleProcesses.add(key)
+      continue
+    }
     if (ev.type === 'tool/call') {
       const call = callFields(ev)
       if (call === undefined) continue
@@ -140,7 +169,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
       if (READ_TOOLS.has(call.name)) {
         const given = call.args.file_path ?? call.args.path
         if (typeof given !== 'string' || given.length === 0) continue
-        const path = root === undefined ? given : resolve(root, given)
+        const path = directory === undefined ? given : resolve(directory, given)
         const prev = sourcesByPath.get(path)
         sourcesByPath.set(path, { count: (prev?.count ?? 0) + 1, lastSeq: Math.max(prev?.lastSeq ?? 0, seq), lastTime: time ?? prev?.lastTime ?? null })
       }
@@ -161,7 +190,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
           const status = [...result.text.matchAll(/^\[status: (running|stopping|completed|killed|failed)\b[^\]]*\]\s*$/gm)].at(-1)?.[1]
           if (status !== undefined) update(control.id, status)
         } else if (control.name === 'job_list') {
-          for (const match of result.text.matchAll(/^((?:bash|pwsh)-\d+) \[(?:bash|pwsh)\] (running|stopping|completed|killed|failed)\b/gm)) update(match[1], match[2] as string)
+          for (const match of result.text.matchAll(new RegExp(`^(${SHELL_JOB_ID_SOURCE}) \\[(?:bash|pwsh)\\] (running|stopping|completed|killed|failed)\\b`, 'gm'))) update(match[1], match[2] as string)
         } else if (result.text.includes('requested cancellation')) update(control.id, 'stopping')
         continue
       }
@@ -185,7 +214,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
           proc.detail = result.text.slice(0, 200)
           proc.finishedAt = time
         } else {
-          const job = /(?:started background job|moved to background job) ((?:bash|pwsh)-\d+)\b/.exec(result.text)?.[1]
+          const job = new RegExp(`(?:started background job|moved to background job) (${SHELL_JOB_ID_SOURCE})\\b`).exec(result.text)?.[1]
           if (job !== undefined) {
             proc.id = job
             if (time !== null) proc.jobResultAt = time
@@ -197,15 +226,16 @@ export function extractActivity(events: readonly unknown[], root: string | undef
     }
     if (ev.type === 'user/message') {
       for (const text of messageTexts(ev)) {
-        const doneAgent = /Background subagent ([A-Za-z0-9_-]+) (finished|failed|killed|cancelled)/.exec(text)
+        const doneAgent = /Background subagent ([A-Za-z0-9_-]+) (finished|failed|killed|cancelled|was stopped|ran out of room|declined the task|ended abnormally)/.exec(text)
         if (doneAgent !== null) {
           const row = agentByChild.get(doneAgent[1] as string)
           if (row !== undefined && row.finishedAt === null) {
-            row.status = doneAgent[2] === 'finished' ? 'completed' : doneAgent[2] as string
+            row.status = doneAgent[2] === 'finished' ? 'completed'
+              : ['was stopped', 'killed', 'cancelled'].includes(doneAgent[2] as string) ? 'cancelled' : 'failed'
             row.finishedAt = time
           }
         }
-        const doneJob = /background job ((?:bash|pwsh)-\d+) \(([^)]*)\) finished \[status: (\w+)[^\]]*\]/.exec(text)
+        const doneJob = new RegExp(`background job (${SHELL_JOB_ID_SOURCE}) \\(([^)]*)\\) finished \\[status: (\\w+)[^\\]]*\\]`).exec(text)
         if (doneJob !== null) {
           const row = procByJob.get(doneJob[1] as string)
           if (row !== undefined && row.finishedAt === null) {
@@ -245,7 +275,7 @@ async function handleGet(ctx: Context, res: ServerResponse, url: string): Promis
   if (sessionId.length === 0 || sessionId.length > 200) { respondJson(res, 400, { error: 'session 缺失' }); return }
   const root = await resolveSessionCwd(ctx, sessionId)
   const events = await sessionEvents(ctx, sessionId)
-  const activity = extractActivity(events, root)
+  const activity = extractActivity(events, root, sessionId, await resolveSessionCwd(ctx, sessionId, true))
   // Awaited reads/kills may suppress a separate completion notice. The native
   // registry is authoritative while live; the log remains the cold fallback.
   const jobs = ctx.get('jobs') as { list(owner: string): { id: string; owner?: string; status: string; startedAt: number; finishedAt?: number; detail?: string }[] } | undefined

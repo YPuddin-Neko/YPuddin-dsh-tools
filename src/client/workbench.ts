@@ -37,6 +37,7 @@ const WORKBENCH_ROUTE = '/ypuddin/workbench'
 
 /** The sessions handle the panel follows (same face the git bar reads). */
 export interface WorkbenchSessionSource {
+  directory?(): string | undefined
   get(): string | undefined
   subscribe(callback: () => void): () => void
   /**
@@ -51,16 +52,17 @@ interface WbEntry { name: string; dir: boolean; hidden: boolean; symlink: boolea
 interface WbLevel { entries: WbEntry[]; truncated: boolean }
 interface WbHit { rel: string; dir: boolean }
 interface WbGrepHit { rel: string; line: number; text: string }
-type WbRead =
+type WbRead = { rootPath: string } & (
   | { kind: 'text'; content: string; size: number }
   | { kind: 'image'; dataUrl: string; size: number }
-  | { kind: 'binary' | 'too-large'; size: number }
+  | { kind: 'binary' | 'too-large'; size: number })
 
 /** How one open tab renders. */
 type TabKind = 'text' | 'image' | 'pdf' | 'video' | 'audio' | 'binary' | 'too-large' | 'loading'
 
 interface TabRec {
   rel: string
+  rootPath: string
   kind: TabKind
   /** Text tabs only: the buffer (authoritative while the tab is active). */
   content: string
@@ -784,7 +786,7 @@ body[data-yp-wb-dragging] { transition: none; }
 
 // ---------- small helpers ----------
 
-async function wput<T>(body: object): Promise<T> {
+async function workbenchRequest<T>(body: object): Promise<T> {
   const res = await fetch(WORKBENCH_ROUTE, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
@@ -1121,6 +1123,14 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   let sessionId: string | undefined
   let rootName = ''
   let rootPath = ''
+  let legacyTabsAllowed = false
+  let directory = sessions.directory?.()
+  let workspaceGeneration = 0
+  const wput = <T>(body: { op?: unknown; rel?: unknown; expectedRoot?: string; [key: string]: unknown }): Promise<T> =>
+    workbenchRequest<T>({
+      ...(rootPath && !(body.op === 'list' && body.rel === '') ? { expectedRoot: rootPath } : {}),
+      ...body,
+    })
   let hasRoot = false
   const levels = new Map<string, WbLevel>()
   const expanded = new Set<string>()
@@ -1163,7 +1173,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
 
   const serveUrl = (rel: string): string =>
-    `${WORKBENCH_ROUTE}?op=serve&sessionId=${encodeURIComponent(sessionId ?? '')}&rel=${encodeURIComponent(rel)}`
+    `${WORKBENCH_ROUTE}?op=serve&sessionId=${encodeURIComponent(sessionId ?? '')}&rel=${encodeURIComponent(rel)}&expectedRoot=${encodeURIComponent(rootPath)}`
 
   // ---------- page switching ----------
   const showPage = (page: 'files' | 'git' | 'web' | 'term' | 'dlv'): void => {
@@ -1180,7 +1190,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     navDlv.dataset.active = String(page === 'dlv')
     if (page === 'git') {
       if (gitPanel === undefined) {
-        gitPanel = buildGitPanel({ getSessionId: () => sessionId, setStatus })
+        gitPanel = buildGitPanel({ getSessionId: () => sessionId, getDirectory: () => directory, setStatus })
         gitPage.appendChild(gitPanel.el)
       }
       gitPanel.refresh()
@@ -1287,6 +1297,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   const uploadFiles = async (files: readonly File[], targetDir: string): Promise<void> => {
     if (sessionId === undefined || files.length === 0) return
     const uploadSession = sessionId
+    const uploadRoot = rootPath
     busy = true
     let done = 0
     try {
@@ -1301,12 +1312,12 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
         const rel = joinRel(targetDir, relName)
         const dataB64 = await fileToB64(file)
         try {
-          await wput({ op: 'upload', sessionId: uploadSession, rel, dataB64 })
+          await wput({ op: 'upload', sessionId: uploadSession, expectedRoot: uploadRoot, rel, dataB64 })
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err)
           if (!msg.includes('已存在')) throw err
           if (!window.confirm(`${relName} 已存在,覆盖?`)) continue
-          await wput({ op: 'upload', sessionId: uploadSession, rel, dataB64, overwrite: true })
+          await wput({ op: 'upload', sessionId: uploadSession, expectedRoot: uploadRoot, rel, dataB64, overwrite: true })
         }
         done++
       }
@@ -1321,7 +1332,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
 
   // ---------- tabs ----------
-  const tabsKey = (): string => `yp-wb-tabs:${sessionId ?? ''}`
+  const tabsKey = (): string => `yp-wb-tabs:${sessionId ?? ''}${directory === undefined ? '' : `:${directory}`}`
   const persistTabs = (): void => {
     try {
       localStorage.setItem(tabsKey(), JSON.stringify({ open: tabs.map(tab => tab.rel), active: activeTab?.rel ?? '' }))
@@ -1513,6 +1524,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     }
     const base: TabRec = {
       rel,
+      rootPath,
       kind: 'loading',
       content: '',
       dirty: false,
@@ -1535,6 +1547,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     try {
       const data = await wput<WbRead>({ op: 'read', sessionId, rel })
       if (!tabs.includes(base)) return
+      base.rootPath = data.rootPath
       if (data.kind === 'text') {
         base.kind = 'text'
         base.content = data.content
@@ -1584,7 +1597,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     saving = true
     saveBtn.disabled = true
     try {
-      await wput({ op: 'write', sessionId: owner, rel: tab.rel, content: written })
+      await wput({ op: 'write', sessionId: owner, expectedRoot: tab.rootPath, rel: tab.rel, content: written })
       if (!mounted || sessionId !== owner || !tabs.includes(tab)) return
       syncActiveIntoTab()
       setDirty(tab, tab.content !== written)
@@ -2014,9 +2027,10 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   const loadLevel = async (rel: string): Promise<void> => {
     if (sessionId === undefined) return
     const requestedSession = sessionId
+    const generation = workspaceGeneration
     try {
-      const level = await wput<{ root: boolean; name?: string; rootPath?: string } & WbLevel>({ op: 'list', sessionId, rel })
-      if (!mounted || requestedSession !== sessionId) return
+      const level = await wput<{ root: boolean; name?: string; rootPath?: string; projectPath?: string } & WbLevel>({ op: 'list', sessionId, rel })
+      if (!mounted || requestedSession !== sessionId || generation !== workspaceGeneration) return
       if (!level.root) {
         hasRoot = false
         renderTree()
@@ -2026,11 +2040,12 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       if (rel === '') {
         if (typeof level.name === 'string') { rootName = level.name; title.textContent = rootName; title.title = rootName }
         if (typeof level.rootPath === 'string') rootPath = level.rootPath
+        legacyTabsAllowed = level.rootPath !== undefined && level.rootPath === level.projectPath
       }
       levels.set(rel, { entries: level.entries, truncated: level.truncated })
       setStatus('')
     } catch (err) {
-      if (!mounted || requestedSession !== sessionId) return
+      if (!mounted || requestedSession !== sessionId || generation !== workspaceGeneration) return
       failWith(err)
       if (rel !== '') expanded.delete(rel)
     }
@@ -2075,6 +2090,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   const restoreTabs = (): void => {
     try {
       const raw = localStorage.getItem(tabsKey())
+        ?? (legacyTabsAllowed ? localStorage.getItem(`yp-wb-tabs:${sessionId ?? ''}`) : null)
       if (raw === null) return
       const saved = JSON.parse(raw) as { open?: string[]; active?: string }
       for (const rel of (saved.open ?? []).slice(0, 12)) {
@@ -2333,6 +2349,10 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
 
   // ---------- feature gate + session follow ----------
   const resetForSession = (): void => {
+    workspaceGeneration++
+    rootPath = ''; rootName = ''
+    legacyTabsAllowed = false
+    closeMenu()
     jobPanel?.dispose(); jobPanel = undefined
     if (activePage === 'term') showPage('files')
     exitSearch()
@@ -2348,14 +2368,17 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
   const syncSession = (): void => {
     const next = sessions.get()
-    if (next === sessionId) return
+    const nextDirectory = sessions.directory?.()
+    if (next === sessionId && nextDirectory === directory) return
+    const draftKey = JSON.stringify([sessionId, directory])
     syncActiveIntoTab()
     if (sessionId !== undefined && anyDirty()) {
-      sessionDrafts.set(sessionId, { tabs: [...tabs], active: activeTab })
-    } else if (sessionId !== undefined) sessionDrafts.delete(sessionId)
+      sessionDrafts.set(draftKey, { tabs: [...tabs], active: activeTab })
+    } else if (sessionId !== undefined) sessionDrafts.delete(draftKey)
     sessionId = next
+    directory = nextDirectory
     resetForSession()
-    const draft = next === undefined ? undefined : sessionDrafts.get(next)
+    const draft = next === undefined ? undefined : sessionDrafts.get(JSON.stringify([next, directory]))
     if (draft !== undefined) {
       tabs.push(...draft.tabs)
       if (draft.active !== undefined) presentTab(draft.active)

@@ -112,7 +112,7 @@ button.yp-act-jobrow{cursor:pointer}
 .yp-seat-trigger-effort{flex:none;color:var(--dsw-alias-label-tertiary)}
 .yp-seat-trigger-chev{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s}
 .yp-seat-trigger.is-open .yp-seat-trigger-chev{transform:rotate(180deg)}
-.yp-seat-pop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:60;width:360px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-3,#fff);box-shadow:0 10px 30px rgba(0,0,0,.2);user-select:none;overflow:hidden;box-sizing:border-box}
+.yp-seat-pop{position:absolute;right:calc(0px - var(--yp-seat-shift,0px));bottom:calc(100% + 8px);z-index:60;width:min(360px,calc(100vw - 16px));border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-3,#fff);box-shadow:0 10px 30px rgba(0,0,0,.2);user-select:none;overflow:hidden;box-sizing:border-box}
 .yp-seat-pane{padding:14px 14px 6px;animation:yp-pane-in .17s cubic-bezier(.22,1,.36,1)}
 @keyframes yp-pane-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 /* 头部:左侧占位 · 居中一摞(档位 + 模型名,整块点进模型列表)· 右侧刷新钮。三列

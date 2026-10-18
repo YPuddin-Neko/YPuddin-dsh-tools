@@ -61,6 +61,8 @@ export type Slots = {
 /** Loopback-route client: one GET on boot, merge-PUT on save, snapshot/subscribe for React. */
 export class RemoteAccessStore {
   private requestVersion = 0
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private disposed = false
   private snapshot: ConfigSnapshot = { status: 'loading', value: undefined, writable: false, tier: 'local', modelCatalog: [] }
   private readonly listeners = new Set<() => void>()
 
@@ -73,8 +75,23 @@ export class RemoteAccessStore {
     return () => { this.listeners.delete(listener) }
   }
 
-  async load(): Promise<void> {
+  dispose(): void {
+    this.disposed = true
+    this.requestVersion++
+    clearTimeout(this.retryTimer)
+    this.listeners.clear()
+  }
+
+  async load(retries = 3): Promise<void> {
+    if (this.disposed) return
+    clearTimeout(this.retryTimer)
     const version = ++this.requestVersion
+    const retry = (): void => {
+      if (retries === 0 || this.disposed || version !== this.requestVersion) return
+      this.retryTimer = setTimeout(() => {
+        if (!this.disposed && version === this.requestVersion) void this.load(retries - 1)
+      }, 250 * (4 - retries))
+    }
     try {
       const res = await fetch(CONFIG_ROUTE_PATH)
       if (version !== this.requestVersion) return
@@ -83,6 +100,7 @@ export class RemoteAccessStore {
         // route pinned to loopback and refuses this remote read: either way the
         // panel cannot manage settings until DSH is (re)started.
         this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', modelCatalog: [] })
+        if (res.status === 404 || res.status >= 500) retry()
         return
       }
       // An older DSH process serves this path as the SPA fallback (HTML) or
@@ -100,6 +118,7 @@ export class RemoteAccessStore {
     } catch {
       if (version !== this.requestVersion) return
       this.publish({ status: 'unavailable', value: undefined, writable: false, tier: 'local', hint: 'restart', modelCatalog: [] })
+      retry()
     }
   }
 
@@ -127,7 +146,10 @@ export class RemoteAccessStore {
 
   private publish(next: ConfigSnapshot): void {
     this.snapshot = next
-    for (const listener of [...this.listeners]) listener()
+    for (const listener of [...this.listeners]) {
+      try { listener() }
+      catch (error) { console.error('[ypuddin-dsh-tools] settings subscriber failed', error) }
+    }
   }
 }
 

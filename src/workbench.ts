@@ -497,6 +497,7 @@ async function handleServe(ctx: Context, req: IncomingMessage, res: ServerRespon
   if (sessionId.length === 0 || sessionId.length > 200) { respondJson(res, 400, { error: 'sessionId 缺失' }); return }
   const root = await resolveSessionCwd(ctx, sessionId)
   if (root === undefined) { respondJson(res, 404, { error: '会话没有工作区' }); return }
+  if (url.searchParams.has('expectedRoot') && url.searchParams.get('expectedRoot') !== root) throw new Error('会话工作目录已变化，请重新打开文件')
   const path = resolveRelPath(root, rel)
   if (path === root) { respondJson(res, 400, { error: '缺少文件路径' }); return }
   const info = await stat(path)
@@ -756,15 +757,21 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
   // standing layer); resolving without the scope would miss every preset tool.
   await using presentation = await presenterScope(ctx, sessionId, agentPreset)
   const scope = presentation.key
-  const calls = new Map<string, { name: string; args: unknown }>()
+  const calls = new Map<string, { name: string; args: unknown; directory: string }>()
+  let directory = await resolveSessionCwd(ctx, sessionId, true) ?? root
   const byPath = new Map<string, { count: number; lastSeq: number; lastTime: number | null }>()
   for (const raw of events as { type?: unknown; seq?: unknown; time?: unknown; data?: unknown }[]) {
     if (raw === null || typeof raw !== 'object' || typeof raw.data !== 'object' || raw.data === null) continue
+    if (raw.type === 'working-directory/change') {
+      const cwd = (raw.data as { cwd?: unknown }).cwd
+      if (typeof cwd === 'string' && isAbsolute(cwd)) directory = cwd
+      continue
+    }
     if (raw.type === 'tool/call') {
       const data = raw.data as { callId?: unknown; name?: unknown; arguments?: unknown }
       if (typeof data.callId !== 'string' || typeof data.name !== 'string' || typeof data.arguments !== 'string') continue
       try {
-        calls.set(data.callId, { name: data.name, args: JSON.parse(data.arguments) })
+        calls.set(data.callId, { name: data.name, args: JSON.parse(data.arguments), directory })
       } catch { /* unparseable stored arguments: this call presents nothing */ }
       continue
     }
@@ -790,7 +797,7 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
     for (const reported of paths) {
       // Native presenters preserve relative tool arguments. Resolve them in
       // this session's workspace just as the native file card does.
-      const path = resolve(root, reported)
+      const path = resolve(call.directory, reported)
       const seq = typeof raw.seq === 'number' ? raw.seq : 0
       const time = typeof raw.time === 'number' ? raw.time : null
       const entry = byPath.get(path)
@@ -872,7 +879,7 @@ async function handleWorkbenchRoute(
   try {
     const body = JSON.parse(await readBody(req, MAX_WORKBENCH_BODY_BYTES)) as {
       op?: unknown; sessionId?: unknown; rel?: unknown; to?: unknown; content?: unknown; dir?: unknown
-      recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown; url?: unknown; jobId?: unknown; callId?: unknown
+      recursive?: unknown; q?: unknown; mode?: unknown; dataB64?: unknown; overwrite?: unknown; url?: unknown; jobId?: unknown; callId?: unknown; expectedRoot?: unknown
     }
     // The real-browser ops drive the host's headless Chrome — no session or
     // workspace involved (the settings page calls detect/restart too), so they
@@ -900,6 +907,7 @@ async function handleWorkbenchRoute(
       respondJson(res, 200, { root: false })
       return
     }
+    if (body.expectedRoot !== undefined && body.expectedRoot !== root) throw new Error('会话工作目录已变化，请重新打开文件')
     if (body.op === 'deliverables') {
       respondJson(res, 200, await listDeliverables(ctx, body.sessionId, root))
       return
@@ -909,11 +917,11 @@ async function handleWorkbenchRoute(
       const level = await listLevel(path)
       // rootPath feeds the client's 复制绝对路径 action — the requester is the
       // workspace's owner behind the trust tiers, not an anonymous reader.
-      respondJson(res, 200, { root: true, name: basename(root), rootPath: root, ...level })
+      respondJson(res, 200, { root: true, name: basename(root), rootPath: root, projectPath: await resolveSessionCwd(ctx, body.sessionId, true), ...level })
       return
     }
     if (body.op === 'read') {
-      respondJson(res, 200, await readEntry(resolveRelPath(root, body.rel)))
+      respondJson(res, 200, { ...await readEntry(resolveRelPath(root, body.rel)), rootPath: root })
       return
     }
     if (body.op === 'search' && typeof body.q === 'string') {

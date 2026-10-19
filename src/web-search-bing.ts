@@ -14,8 +14,12 @@
  */
 
 import { readFile } from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
+import { isMap, isSeq, type parseDocument } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
+import { afterConfigChange, readSettingsNamespace } from './settings-compat.ts'
+import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-web'
 import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
 import type { HeadlessBrowser } from './browser-host.ts'
@@ -41,7 +45,7 @@ function isBingRow(row: unknown, comment?: string | null): boolean {
   if (typeof row !== 'object' || row === null) return false
   const r = row as Record<string, unknown>
   if (r.id !== WEB_ROW_ID || 'name' in r || 'insert' in r) return false
-  if (comment?.includes(PATCH_OWNER)) return true
+  if (comment?.includes(PATCH_OWNER)) return (r.config as { searchProvider?: unknown } | undefined)?.searchProvider === BING_PROVIDER_ID
   // Recognize only the exact legacy row emitted by this feature. Other web
   // overrides belong to the user and must survive enable/disable.
   const config = r.config as Record<string, unknown> | undefined
@@ -49,13 +53,47 @@ function isBingRow(row: unknown, comment?: string | null): boolean {
     && Object.keys(config).length === 2 && config.searchProvider === BING_PROVIDER_ID && config.fetchProvider === 'http'
 }
 
-/** 把补丁文件带到期望状态(幂等;只增删本功能的行,写后 loader 热重载)。 */
-async function applySearchProviderPatch(bing: boolean): Promise<void> {
-  return withPatchLock(async () => {
-  const doc = await readPatch()
-  if (setOwnedConfigOverride(doc, WEB_ROW_ID, PATCH_OWNER,
-    bing ? { searchProvider: BING_PROVIDER_ID } : undefined, isBingRow)) await writePatch(doc.toString())
+/** Maintain the owned search override while preserving native edits and the fetch provider. */
+export function reconcileBingPatch(doc: ReturnType<typeof parseDocument>, bing: boolean, base: Record<string, unknown>): boolean {
+  const seq = doc.contents
+  if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表')
+  let changed = false
+  for (const node of seq.items) {
+    if (!isMap(node) || node.get('id') !== WEB_ROW_ID || !node.commentBefore?.includes(PATCH_OWNER)) continue
+    const config = node.get('config')
+    if (isMap(config) && config.get('searchProvider') !== BING_PROVIDER_ID) {
+      node.commentBefore = node.commentBefore.replace(PATCH_OWNER, '').trim() || undefined
+      changed = true
+    }
+  }
+  const rows = doc.toJS() as Record<string, unknown>[]
+  const owned = rows.map((row, i) => isBingRow(row, isMap(seq.items[i]) ? seq.items[i].commentBefore : undefined))
+  const inherited = { ...base }
+  rows.forEach((row, i) => { if (!owned[i] && row.id === WEB_ROW_ID && typeof row.config === 'object') Object.assign(inherited, row.config) })
+  const edited: Record<string, unknown> = {}
+  rows.forEach((row, i) => {
+    if (!owned[i] || row.config === null || typeof row.config !== 'object') return
+    for (const [key, value] of Object.entries(row.config)) if (key !== 'searchProvider' && !isDeepStrictEqual(value, inherited[key])) edited[key] = value
   })
+  if (Object.keys(edited).length > 0) { doc.add({ id: WEB_ROW_ID, config: { ...inherited, ...edited } }); changed = true }
+  return setOwnedConfigOverride(doc, WEB_ROW_ID, PATCH_OWNER,
+    bing ? { searchProvider: BING_PROVIDER_ID } : undefined, isBingRow, base) || changed
+}
+
+async function applySearchProviderPatch(ctx: Context, bing: boolean, active?: () => boolean): Promise<void> {
+  const base = readSettingsNamespace(ctx, WEB_ROW_ID, 'base') ?? { searchProvider: 'deepseek-official', fetchProvider: 'http' }
+  await withPatchLock(async () => {
+    const doc = await readPatch()
+    if (reconcileBingPatch(doc, bing, base)) await writePatch(doc.toString())
+  })
+  if (active?.() !== true) return
+  // Reconcile through the native editor rather than waiting for its file watcher.
+  // Returning the current config keeps user edits and the restored layer intact.
+  const editor = ctx.get('configEditor')
+  const entry = editor?.entries().find(row => row.options.id === WEB_ROW_ID)
+  if (editor !== undefined && entry !== undefined) await afterConfigChange(async () => {
+    if (active()) await editor.edit(entry, current => current)
+  }, ctx)
 }
 
 /** 结果提取:在 bing.com 结果页里跑,返回 [{url,title,snippet}]。
@@ -194,21 +232,20 @@ export class BingSearchProvider implements WebSearchProvider {
 /** 安装:开关开着就注册 provider + 把 `web.searchProvider` 指到必应;关掉就还原。 */
 export function installWebSearchBing(ctx: Context, scope: SettingsScope<ToolsSettings>, browser: HeadlessBrowser): () => void {
   let last: boolean | undefined
+  let disposed = false
   let chain: Promise<void> = Promise.resolve()
   const sync = (): void => {
     const on = scope.get().bingSearchEnabled === true
+    if (disposed || ctx.get('web') === undefined) return
     if (on === last) return
     last = on
     chain = chain
-      .then(() => applySearchProviderPatch(on))
-      .catch((error: unknown) => { console.warn('[ypuddin-dsh-tools] 必应搜索补丁写入失败:', error) })
+      .then(async () => { if (!disposed) await applySearchProviderPatch(ctx, on, () => !disposed) })
+      .catch((error: unknown) => { last = undefined; console.warn('[ypuddin-dsh-tools] 必应搜索补丁写入失败:', error) })
   }
   sync()
   const unwatch = scope.watch(() => { sync() })
-  // `web` 服务非 volatile:每次补丁(哪怕就是 searchProvider)都会把它整个重建,
-  // provider 注册表随之作废("configured web provider \"bing\" is not registered")。
-  // cordis 的规范解法是 `ctx.inject` 绑定生命周期:web 服务一变化就卸载重跑本段,
-  // 每次都把 provider 注册到当前实例上,不再需要手工追 HMR 事件。
+  // Keep provider registration bound to the current service instance.
   const provider = new BingSearchProvider(browser)
   const fiber = ctx.inject(['web'], (child) => {
     const web = child.get('web') as { registerSearchProvider(provider: WebSearchProvider): () => void } | undefined
@@ -216,12 +253,17 @@ export function installWebSearchBing(ctx: Context, scope: SettingsScope<ToolsSet
       child.logger.warn('[web-search-bing] web 服务解析为空,必应搜索 provider 无法注册')
       return
     }
-    return web.registerSearchProvider(provider)
+    const unregister = web.registerSearchProvider(provider)
+    last = undefined
+    sync()
+    return unregister
   })
-  return () => {
+  return async () => {
+    disposed = true
     unwatch()
-    void fiber.dispose()
-    // 卸载时把 searchProvider 还原回 deepseek-official,免得指向一个不存在的 provider。
-    void applySearchProviderPatch(false).catch(() => undefined)
+    // Disposal can run inside HMR. Only clean the file here: waiting for an
+    // editor task queued behind that same transaction would deadlock reload.
+    await applySearchProviderPatch(ctx, false).catch(() => undefined)
+    await fiber.dispose()
   }
 }

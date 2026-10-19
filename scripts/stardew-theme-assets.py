@@ -52,6 +52,9 @@ CROPS = [
     ("perm-auto.png", "Animals/Brown Chicken..png", (0, 16, 16, 16), 4),
     ("deco-team.png", "Maps/springobjects..png", (32, 304, 16, 16), 4),
     ("preset-lite.png", "Maps/springobjects..png", (192, 288, 16, 16), 4),
+    # 自动化与速度统计用咖啡，用量统计用金锭。
+    ("deco-coffee.png", "Maps/springobjects..png", (177, 258, 12, 13), 4),
+    ("deco-tokens.png", "Maps/springobjects..png", (0, 224, 16, 16), 4),
     # 羊皮纸内芯(去掉撕边,做整框平铺纹理)
     ("parchment-tile.png", "LooseSprites/letterBG..png", (24, 24, 272, 128), 4),
 ]

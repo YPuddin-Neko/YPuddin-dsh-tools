@@ -21,7 +21,7 @@ export interface ToolsSettings extends RemoteAccessSettings, LegacyVisionSetting
   uiOptimize: boolean
   /** 原生功能优化子项:官方导航栏优化(dock 涟漪、未加载刻度观感拉平、悬停卡片补该轮日期时间——宿主从 turn/start 事件供时,未加载轮次也有);随总开关生效。0.56.0 起并入原 optRailTime;插件版对话导航栏(chat-nav)同版退役删除。 */
   optRailAnim: boolean
-  /** 原生功能优化子项:贴底跟随守卫(原生放弃跟随流式尾巴时把视图补回底部;DSH 0.1.5 起原生已修,留着护旧版并防回退);随总开关生效。 */
+  /** Legacy profile field; scrolling is owned by DSH 0.2.1. */
   optStickBottom: boolean
   /** 原生功能优化子项:超长粘贴自动转 .txt 附件(附件只给模型一行句柄+只读路径,不挤占上下文);随总开关生效。 */
   optPasteFile: boolean

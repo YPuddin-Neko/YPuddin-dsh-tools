@@ -43,7 +43,7 @@ type VolatileLike = { get(): unknown }
 type SettingsService = {
   update?: (namespace: string, patch: object, expectedRevision?: number) => Promise<void>
   mutate?: (namespace: string, ops: readonly SettingsPathOp[], expectedRevision?: number) => Promise<void>
-  describe?: () => readonly { ns: string; value: unknown; revision?: number }[]
+  describe?: () => readonly { ns: string; value: unknown; base?: unknown; revision?: number }[]
 }
 
 function isVolatile(value: unknown): value is VolatileLike {
@@ -90,10 +90,10 @@ export function createSettingsScope(ctx: Context, config: unknown): SettingsScop
 }
 
 /** Read another plugin's resolved settings section in the 0.1.7 settings service. */
-export function readSettingsNamespace(ctx: Context, namespace: string): Record<string, unknown> | undefined {
+export function readSettingsNamespace(ctx: Context, namespace: string, view: 'value' | 'base' = 'value'): Record<string, unknown> | undefined {
   const service = settingsOf(ctx)
   const row = service?.describe?.().find(entry => entry.ns === namespace)
-  const value = row?.value
+  const value = row?.[view]
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : undefined

@@ -1,6 +1,6 @@
 /**
  * 原生功能优化 settings page: per-item switches for the tweaks bundled under
- * the `uiOptimize` feature — 官方导航栏优化 / 贴底跟随守卫 / 超长粘贴转附件
+ * the `uiOptimize` feature — 官方导航栏优化 / 超长粘贴转附件
  * (browser-side, apply live) — plus the single-image send cap (`imageMaxMb`,
  * a cordis patch-layer edit that needs a DSH restart). The directory-picker
  * swap has no row here: it simply rides the feature's master switch.
@@ -184,11 +184,6 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optRailAnim', label: '官方导航栏优化',
         hint: '给 DSH 内置的轮次导航栏(对话区右缘)加上插件版增强:悬停 dock 涟漪(刻度放大变色、相邻按距离跟随、回弹曲线)、未加载刻度观感拉平、预览卡片底部补该轮日期时间;关闭恢复官方原生观感。',
-        onError: setErr,
-      }),
-      h(SwitchRow, {
-        store: props.store, field: 'optStickBottom', label: '贴底跟随守卫',
-        hint: '发消息后视图停在新消息偏上、要手动往下滑时,自动补齐到底部。',
         onError: setErr,
       }),
       h(SwitchRow, {

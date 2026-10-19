@@ -19,6 +19,13 @@ const PRESETS: Record<string, string> = {
   '极简模式': 'deco-chest', 'minimal mode': 'deco-chest',
   '创造模式': 'deco-command', 'creator mode': 'deco-command',
 }
+const MENU_ACTIONS: Record<string, string> = {
+  '设置': 'deco-gear', 'settings': 'deco-gear',
+  '意见反馈': 'deco-mail', 'feedback': 'deco-mail',
+  '安装第三方插件': 'deco-attach', 'install a third-party plugin': 'deco-attach',
+  '让 agent 创建插件': 'deco-hammer', 'let the agent create a plugin': 'deco-hammer',
+  '复制 session id': 'deco-attach', 'copy session id': 'deco-attach',
+}
 const normalized = (value: string | null | undefined): string => value?.trim().toLowerCase() ?? ''
 
 /** Only mark recognized controls; unknown menus keep their original glyphs. */
@@ -46,6 +53,17 @@ export function installStardewIcons(): () => void {
     for (const button of document.querySelectorAll("[data-team-action] > button[aria-haspopup='dialog']")) {
       setIcon(button, 'deco-team')
     }
+    for (const glyph of document.querySelectorAll("button:is([aria-label='自动化任务'], [aria-label='Automation tasks']) [class*='_panelGlyph']")) {
+      setIcon(glyph, 'deco-coffee')
+    }
+    for (const control of document.querySelectorAll('[data-schedule-reminder-entry], [data-session-schedule-mark]')) {
+      setIcon(control, 'deco-coffee')
+    }
+    for (const anchor of document.querySelectorAll('[data-composer-stat]')) {
+      const pill = anchor.firstElementChild
+      const stat = anchor.getAttribute('data-composer-stat')
+      if (pill !== null && (stat === 'activity' || stat === 'usage')) setIcon(pill, stat === 'activity' ? 'deco-coffee' : 'deco-tokens')
+    }
     for (const seat of document.querySelectorAll(PERMISSION_SEAT)) {
       const icon = PERMISSIONS[normalized(seat.querySelector("[class*='_triggerLabel']")?.textContent)]
       const glyph = seat.querySelector("[class*='_triggerIcon']")
@@ -54,6 +72,8 @@ export function installStardewIcons(): () => void {
     for (const row of document.querySelectorAll("[role='menuitem']:has([class*='_itemLabel'])")) {
       const label = row.querySelector("[class*='_optionLabelText']") ?? row.querySelector("[class*='_itemLabel']")
       const icon = PERMISSIONS[normalized(label?.textContent)]
+        ?? MENU_ACTIONS[normalized(label?.textContent)]
+        ?? MENU_ACTIONS[normalized(label?.firstElementChild?.firstElementChild?.textContent)]
       const glyph = row.querySelector("[class*='_itemIcon']")
       if (icon !== undefined) setIcon(glyph ?? row, icon)
     }

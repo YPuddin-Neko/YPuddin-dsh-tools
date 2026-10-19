@@ -7,8 +7,6 @@
  *    see the RAIL_ANIM_CSS / RAIL_TIME_CSS docs below. (The plugin's own
  *    left-edge chat-nav rail retired in 0.56.0 — DSH's native rail plus this
  *    polish covers it.)
- * 2. Bottom-follow guard (`optStickBottom`): re-pin the conversation to the
- *    tail when native follow lets go — see stickSample's doc.
  *
  * 退役记录:统计行加宽(`optStatsWide`)与统计行实时走字(`optStatsLive`)在插件
  * 0.76.0 删除。DSH 0.1.5 把 StatsLine 重做成 StatsPills(药丸按钮 + 点开弹面板,
@@ -22,10 +20,6 @@
 
 import type { RemoteAccessStore } from './store.ts'
 
-/** 与原生 ChatView 的 FOLLOW_THRESHOLD(24)对齐,判定"还算贴着底"。 */
-const STICK_THRESHOLD = 25
-/** 一次最多补这么多:再大就不是坞抖动那类几十上百像素的账本漂移了,不接手。 */
-const STICK_MAX = 2000
 /** Style tag id for the official turn-rail animation enhancement. */
 const RAIL_ANIM_TAG_ID = 'ypuddin-rail-anim-style'
 
@@ -131,75 +125,12 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
   let railNav: HTMLElement | undefined
   const timeCache: TurnTimeCache = { sid: undefined, times: new Map(), fetchedAt: 0, inflight: false }
 
-  // --- 贴底守卫状态 ---
-  let stickOn = false
-  /** 当前盯着的滚动容器(随会话重挂而换)。 */
-  let stickEl: HTMLElement | undefined
-  /** 上一次采样时是否贴着底。 */
-  let stickPinned = true
-  /** 上一次采样的 scrollTop——用来区分"内容长高"和"读者往上滚"。 */
-  let stickTop = 0
   let observer: MutationObserver | undefined
   let scheduled = false
-
-  /**
-   * 贴底跟随守卫。原生 ChatView 用一份 observedTop 账本判断"是不是读者自己滚
-   * 的":任何偏离账本的 scrollTop 都算读者接管,于是放弃跟随流式尾巴。而提交
-   * 瞬间队列坞(`[class*='_dock']`,40px)会在滚动容器内闪现再消失——内容先缩
-   * 一口,浏览器把 scrollTop 夹回地板,内容长回来时滚动锚定又把它挪回去,这一
-   * 挪就偏离了账本,于是原生撒手,视图停在新消息偏上百来像素等人手滑。实测
-   * 38 轮会话上稳定复现 116/156px(把插件整个关掉也一样,是原生行为)。
-   *
-   * 补法:只在"上一采样还贴着底、scrollTop 没往上动、gap 却变大"时重新贴底。
-   * 读者往上滚一定让 scrollTop 变小,所以这条规则天生不跟人抢;而贴着底时下
-   * 方没有内容可跳,轮次导航跳转只会往上,同样落在规则之外。重贴一次也顺手
-   * 把原生拉回跟随态:它看到偏离账本 → 按几何重算 → 正好在底 → atBottom 复位。
-   */
-  const stickSample = (): void => {
-    const el = stickTarget()
-    if (el === undefined) return
-    const gap = el.scrollHeight - el.clientHeight - el.scrollTop
-    const top = el.scrollTop
-    if (stickPinned && gap > STICK_THRESHOLD && gap <= STICK_MAX && top >= stickTop - 1) {
-      el.scrollTop = el.scrollHeight
-      stickTop = el.scrollTop
-      return
-    }
-    stickPinned = gap <= STICK_THRESHOLD
-    stickTop = top
-  }
-
-  /** 解析并盯住滚动容器;换了一个就把监听搬过去,并按几何重置采样基准。 */
-  const stickTarget = (): HTMLElement | undefined => {
-    if (stickEl !== undefined && stickEl.isConnected) return stickEl
-    const found = document.querySelector<HTMLElement>('[data-conversation-scroll]') ?? undefined
-    if (found !== stickEl) {
-      stickEl?.removeEventListener('scroll', stickSample)
-      stickEl = found
-      if (found !== undefined) {
-        // 夹取/锚定都会发 scroll 事件,所以监听它能在同一拍里把底补回来。
-        found.addEventListener('scroll', stickSample, { passive: true })
-        stickPinned = found.scrollHeight - found.clientHeight - found.scrollTop <= STICK_THRESHOLD
-        stickTop = found.scrollTop
-      }
-    }
-    return stickEl
-  }
-
-  const syncStick = (on: boolean): void => {
-    stickOn = on
-    if (on) stickTarget()
-    else if (stickEl !== undefined) {
-      stickEl.removeEventListener('scroll', stickSample)
-      stickEl = undefined
-    }
-  }
 
   const scan = (): void => {
     scheduled = false
     bindRailTip()
-    // 光靠 scroll 事件不够:内容在底下长高时 scrollTop 没变,浏览器不发事件。
-    if (stickOn) stickSample()
   }
   const schedule = (): void => {
     if (scheduled) return
@@ -208,7 +139,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     requestAnimationFrame(scan)
   }
 
-  /** rAF-coalesced body watcher: re-binds the rail observer and samples the guard. */
+  /** rAF-coalesced body watcher: re-binds the rail observer. */
   const enableScanner = (): void => {
     if (observer === undefined && typeof MutationObserver !== 'undefined') {
       observer = new MutationObserver(schedule)
@@ -345,10 +276,7 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     const rail = master && value?.optRailAnim !== false
     syncRailAnim(rail)
     syncRailTime(rail)
-    const stick = master && value?.optStickBottom !== false
-    syncStick(stick)
-    // 扫描器负责给 rail 重绑观察器、给贴底守卫补采样,所以两者单开也要它。
-    if (rail || stick) enableScanner()
+    if (rail) enableScanner()
     else disableScanner()
   }
   const unsubscribeStore = store.subscribe(sync)
@@ -358,6 +286,5 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     disableScanner()
     syncRailAnim(false)
     syncRailTime(false)
-    syncStick(false)
   }
 }

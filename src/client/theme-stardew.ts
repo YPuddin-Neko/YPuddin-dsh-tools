@@ -37,7 +37,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 29
+const ASSET_VERSION = 30
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -392,6 +392,7 @@ body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before { 
 /* Native controls are tagged by stardew-icons.ts, not by menu position or
    SVG paths. Unknown menus keep their native icons and check marks. */
 body[${ATTR}] [data-yp-sv-icon] > svg:not([class*='_check']):not([class*='_chevron']) { display: none; }
+body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon] svg { display: none; }
 body[${ATTR}] [data-yp-sv-icon]::before {
   content: '';
   display: block;
@@ -415,6 +416,13 @@ body[${ATTR}] [data-yp-sv-icon='deco-team']::before { background-image: url('${A
 body[${ATTR}] [data-yp-sv-icon='deco-chest']::before { background-image: url('${ASSET}/deco-chest.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-command']::before { background-image: url('${ASSET}/deco-command.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-plus']::before { background-image: url('${ASSET}/deco-plus.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-coffee']::before { background-image: url('${ASSET}/deco-coffee.png'); }
+body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon='deco-coffee']::before { width: 18px; height: 18px; flex-basis: 18px; }
+body[${ATTR}] [data-yp-sv-icon='deco-tokens']::before { background-image: url('${ASSET}/deco-tokens.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-hammer']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-attach']::before { background-image: url('${ASSET}/deco-attach.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-mail']::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] [data-session-schedule-mark][data-yp-sv-icon]::before { width: 14px; height: 14px; flex-basis: 14px; }
 body[${ATTR}] [data-yp-sv-icon='perm-auto']::before { background-image: url('${ASSET}/perm-auto.png'); }
 body[${ATTR}] [data-yp-sv-icon='perm-view']::before { background-image: url('${ASSET}/perm-view.png'); }
 body[${ATTR}] [data-yp-sv-icon='perm-write']::before { background-image: url('${ASSET}/perm-write.png'); }
@@ -823,9 +831,28 @@ body[${ATTR}] [role='dialog'] [role='tab'][aria-selected='true'] {
 body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'] { color: #C9A66B; }
 body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'][aria-selected='true'] { color: #F3E2B6; background: #453425; }
 
-/* 原生已归档页里插件补的「删除」钮:方角、木色描边,按下(armed)整块警示红 */
-body[${ATTR}] .yp-arch-del { border-radius: 0; border: 1px solid #A3352A; color: #A3352A; }
-body[${ATTR}] .yp-arch-del[data-armed] { background: #A3352A; color: #FFF2D6; }
+body[${ATTR}] .yp-arch-del {
+  border-radius: 0;
+  border: 4px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 4px stretch;
+  min-height: 24px;
+  padding: 1px 6px;
+  background: #F5DDA4;
+  color: #A3352A;
+}
+body[${ATTR}] .yp-arch-del:hover { color: #7A201D; filter: brightness(1.06); }
+body[${ATTR}] .yp-arch-del[data-armed] {
+  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
+  background: #A3352A;
+  color: #FFF2D6;
+}
+body[${ATTR}] .yp-arch-del:focus-visible { outline: 2px solid #E08914; outline-offset: 2px; }
+body[${ATTR}][data-ds-dark-theme] .yp-arch-del {
+  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
+  background: #38271C;
+  color: #FFB398;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-arch-del[data-armed] { background: #842B24; color: #FFF2D6; }
 
 /* ---- 思考强度滑块 → 凹槽轨道(选项菜单滑块本尊)+ 品质星把手(关闭=暗星、
    低=银、中=金、最高=紫铱,滑到哪档星升到哪个品质)+ 夜空填充(原创像素夜空

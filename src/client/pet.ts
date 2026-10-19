@@ -207,6 +207,9 @@ class PetWidget {
   private mouseX = 0
   private mouseY = 0
   private gazeRaf = 0
+  private positioned = false
+  private dragging = false
+  private layoutRaf = 0
   private readonly onMouse: (e: MouseEvent) => void
   private onReset: (() => void) | undefined
   /** Layered idle art (loaded from the asset route; absent = emoji mode). */
@@ -243,6 +246,26 @@ class PetWidget {
     document.body.append(this.root)
     this.restorePosition()
     this.installDrag()
+    const scheduleLayout = (): void => {
+      if (this.layoutRaf !== 0 || this.disposed) return
+      this.layoutRaf = requestAnimationFrame(() => {
+        this.layoutRaf = 0
+        const next = document.querySelector<HTMLElement>('[data-composer-card]')
+        if (next !== composer) {
+          if (composer !== null) resize.unobserve(composer)
+          composer = next
+          if (composer !== null) resize.observe(composer)
+        }
+        this.applyConfig()
+      })
+    }
+    let composer: HTMLElement | null = null
+    const resize = new ResizeObserver(scheduleLayout)
+    resize.observe(this.root)
+    const mutations = new MutationObserver(scheduleLayout)
+    mutations.observe(document.body, { childList: true, subtree: true })
+    window.addEventListener('resize', scheduleLayout)
+    this.unsubs.push(() => { resize.disconnect(); mutations.disconnect(); window.removeEventListener('resize', scheduleLayout) })
     const list = sources.sessions?.list
     if (list !== undefined) this.unsubs.push(list.subscribe(() => { this.update() }))
     this.feed = new ActivityFeed(sources)
@@ -303,6 +326,7 @@ class PetWidget {
       this.root.style.left = ''
       this.root.style.top = ''
       this.restorePosition()
+      this.applyConfig()
     }
     window.addEventListener(PET_RESET_EVENT, this.onReset)
     this.unsubs.push(store.subscribe(() => { this.applyConfig(); this.render() }))
@@ -323,14 +347,44 @@ class PetWidget {
   /** Apply size/opacity/wag to the DOM (live, no remount). */
   private applyConfig(): void {
     const c = this.cfg()
+    const composer = this.composerBounds()
+    const aspect = this.rig2 !== undefined ? this.rig2.w / this.rig2.h : this.seqAspect
+    const available = composer !== undefined && composer.top > 84 ? composer.top - 84 : window.innerHeight - 84
+    const size = Math.min(c.size, available, (window.innerWidth - 32) / aspect,
+      window.innerWidth < 640 ? window.innerHeight * 0.25 : c.size)
     this.root.style.opacity = String(c.opacity / 100)
     if (this.seq !== undefined && this.rigEl !== undefined) {
-      this.rigEl.style.height = `${String(c.size)}px`
-      this.rigEl.style.width = `${String(Math.round(c.size * this.seqAspect))}px`
+      this.rigEl.style.height = `${String(size)}px`
+      this.rigEl.style.width = `${String(Math.round(size * this.seqAspect))}px`
     } else if (this.rig2 !== undefined && this.rigEl !== undefined) {
-      this.rigEl.style.height = `${String(c.size)}px`
-      this.rigEl.style.width = `${String(Math.round(c.size * this.rig2.w / this.rig2.h))}px`
+      this.rigEl.style.height = `${String(size)}px`
+      this.rigEl.style.width = `${String(Math.round(size * aspect))}px`
     }
+    this.keepClearOfComposer()
+  }
+
+  private composerBounds(): { top: number; bottom: number; left: number; right: number } | undefined {
+    const card = document.querySelector<HTMLElement>('[data-composer-card]')?.getBoundingClientRect()
+    if (card === undefined) return undefined
+    const bar = document.querySelector<HTMLElement>('.yp-gitcard')?.getBoundingClientRect()
+    return bar !== undefined && bar.height > 0 && bar.left < card.right && bar.right > card.left
+      ? { top: Math.min(card.top, bar.top), bottom: card.bottom, left: Math.min(card.left, bar.left), right: Math.max(card.right, bar.right) }
+      : card
+  }
+
+  /** Fit restored positions to the real artwork bounds and keep the composer usable. */
+  private keepClearOfComposer(): void {
+    if (this.dragging) return
+    const rect = this.root.getBoundingClientRect()
+    const x = Math.max(8, Math.min(this.positioned ? rect.left : window.innerWidth - rect.width - 24, window.innerWidth - rect.width - 8))
+    let y = Math.max(8, Math.min(this.positioned ? rect.top : window.innerHeight - rect.height - 110, window.innerHeight - rect.height - 8))
+    const composer = this.composerBounds()
+    if (composer !== undefined && x < composer.right && x + rect.width > composer.left
+      && y < composer.bottom && y + rect.height > composer.top) y = Math.max(8, composer.top - rect.height - 12)
+    this.root.style.left = `${String(x)}px`
+    this.root.style.top = `${String(y)}px`
+    this.root.style.right = 'auto'
+    this.root.style.bottom = 'auto'
   }
 
   /** Display mode ladder: frame sequences → full-body rig → bust rig → emoji. */
@@ -675,7 +729,8 @@ class PetWidget {
       const raw = localStorage.getItem(POS_KEY)
       if (raw !== null) pos = JSON.parse(raw) as { x: number; y: number }
     } catch { /* corrupted position resets to the default corner */ }
-    if (pos !== undefined && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+    this.positioned = pos !== undefined && Number.isFinite(pos.x) && Number.isFinite(pos.y)
+    if (this.positioned && pos !== undefined) {
       this.root.style.left = `${String(Math.min(Math.max(0, pos.x), window.innerWidth - 80))}px`
       this.root.style.top = `${String(Math.min(Math.max(0, pos.y), window.innerHeight - 80))}px`
     } else {
@@ -690,10 +745,9 @@ class PetWidget {
     let startY = 0
     let baseLeft = 0
     let baseTop = 0
-    let dragging = false
     let moved = false
     const onMove = (e: PointerEvent): void => {
-      if (!dragging) return
+      if (!this.dragging) return
       const dx = e.clientX - startX
       const dy = e.clientY - startY
       if (Math.abs(dx) + Math.abs(dy) > 4) moved = true
@@ -706,10 +760,13 @@ class PetWidget {
       this.root.style.bottom = 'auto'
     }
     const onUp = (): void => {
-      if (!dragging) return
-      dragging = false
+      if (!this.dragging) return
+      this.dragging = false
       document.removeEventListener('pointermove', onMove)
       document.removeEventListener('pointerup', onUp)
+      document.removeEventListener('pointercancel', onUp)
+      if (moved) this.positioned = true
+      this.keepClearOfComposer()
       if (moved) {
         const rect = this.root.getBoundingClientRect()
         try { localStorage.setItem(POS_KEY, JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) })) } catch { /* private mode: position just not saved */ }
@@ -717,8 +774,8 @@ class PetWidget {
         if (this.seq?.has('touch') === true && this.transientSeq === undefined) this.transientSeq = 'touch'
       }
     }
-    this.root.addEventListener('pointerdown', (e: PointerEvent) => {
-      dragging = true
+    const onDown = (e: PointerEvent): void => {
+      this.dragging = true
       moved = false
       startX = e.clientX
       startY = e.clientY
@@ -727,6 +784,15 @@ class PetWidget {
       baseTop = rect.top
       document.addEventListener('pointermove', onMove)
       document.addEventListener('pointerup', onUp)
+      document.addEventListener('pointercancel', onUp)
+    }
+    this.root.addEventListener('pointerdown', onDown)
+    this.unsubs.push(() => {
+      this.dragging = false
+      this.root.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('pointermove', onMove)
+      document.removeEventListener('pointerup', onUp)
+      document.removeEventListener('pointercancel', onUp)
     })
   }
 
@@ -739,6 +805,7 @@ class PetWidget {
     document.removeEventListener('mousemove', this.onMouse)
     if (this.onReset !== undefined) window.removeEventListener(PET_RESET_EVENT, this.onReset)
     if (this.gazeRaf !== 0) cancelAnimationFrame(this.gazeRaf)
+    if (this.layoutRaf !== 0) cancelAnimationFrame(this.layoutRaf)
     for (const un of this.unsubs) un()
     this.faceUnsub?.()
     this.ctxUnsub?.()

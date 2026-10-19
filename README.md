@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**：插件 0.106.1 面向 DSH `0.2.1-rc.2`，`engines.dsh` 与 DSH peer 范围均为 `>=0.2.1-rc.2 <0.2.2-0`。仍运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**：插件 0.106.2 面向 DSH `0.2.1-rc.2`，`engines.dsh` 与 DSH peer 范围均为 `>=0.2.1-rc.2 <0.2.2-0`。仍运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -92,7 +92,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 对 DSH 原生行为的替代与修饰集合(设置字段沿用 `uiOptimize`):
 
 - **工作区目录选择网页化**:DSH 默认的目录选择是宿主机上的原生弹窗(macOS `osascript` / Linux zenity)——从远程浏览器点「添加工作区」时,弹窗出现在宿主机屏幕上,网页端只能干等。开启本功能后,组装换成上游自带的 **browse 选择器对**(页内目录浏览对话框 + `host.listDirectory`/`createDirectory` 文件系统原语,支持新建文件夹),本地与远端统一在网页里选目录。实现为 cordis.patch.yml 覆盖(上游注释背书的钉定方式:禁用 auto 选择器行、插入 browse 两行),关闭功能即撤销这些行、恢复原生弹窗。**装配级变更,开关后需重启一次 DSH。**
-- **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 默认单张图片上限 `DEFAULT_MAX_IMAGE_BYTES = 3.5MB`,超过直接拒收。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把随之而来的像素/尺寸/单条消息聚合上限一并放宽(`maxImageDimension` 60000、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数 × 4 与 100MB 取大),避免高分辨率图字节没超却卡在别的默认上限。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复 3.5MB 默认。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行(与目录选择的行互不干扰),**装配级变更,改后需重启一次 DSH。**
+- **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 在 DSH 0.2.1-rc.2 中默认单张图片上限为 20MiB,超过直接拒收。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把随之而来的像素/尺寸/单条消息聚合上限一并放宽(`maxImageDimension` 60000、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数 × 4 与 100MB 取大),避免高分辨率图字节没超却卡在别的默认上限。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复宿主默认上限。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行(与目录选择的行互不干扰),**装配级变更,改后需重启一次 DSH。**
 - **超长粘贴转附件**:粘贴的文字超过阈值(默认 4000 字,可调,下限 500)就自动变成 `pasted-<时间戳>.txt` 附件。值得做的原因在原生机制里:DSH 给模型的**文件附件从不带内容**,只有一行句柄——`[File "x.txt" (N bytes, sha256:…): verbatim read-only copy saved at "/path". Read that path with your file tools…]`(`@deepseek-ai/dsh-llm` 的 `fileHandleText`),而粘贴进输入框的文字是 `text` 部分、原封不动进上下文。同一段两万字:直接粘=立刻吃掉上下文,转附件=一行句柄 + agent 按需分块读。实现上不碰原生代码:document 捕获阶段拦 paste(原生粘贴挂在 Lexical 编辑器的冒泡阶段),合成 File 塞进 composer 那个隐藏的 `<input type="file" multiple>` 再派发 change,后面完全走原生通路(后台 Worker 上传、附件芯片、失败提示都是官方的)。剪贴板里带文件时整个让给原生;拿不到那个 input 就原样放过——宁可不转,也不吞用户粘的东西。
 - **模型超时**(设置字段 `llmIdleTimeoutSec`,秒):本地慢模型把"等首个 token / 等后续输出"的上限调大。模型请求从上到下有**三道**超时,任何一道先到都以 TIMEOUT 结束并触发 DSH 重试:① 适配器的流空闲看门狗 `streamIdleTimeoutMs`(默认 300s,报错 `pi-ai stream idle timeout after Nms`);② OpenAI SDK 请求超时(pi-ai `timeoutMs`,默认 600s,只盖"发出请求到收到响应头");③ Node fetch(undici)的 `headersTimeout` / `bodyTimeout`(默认各 300s,报错被 openai-node 归成 `Request timed out.`)。llm-deck 这类 MLX / llama 后端把整段 prompt 预填完才 flush 响应头,32k 上下文的 27B 轻松超 300s——所以 0.52.0 只调第一层时,第三层照样在 300s 掐断、重试再预填再被掐,会话日志里那串每隔 301s 一次的 "Request timed out." 就是它(用户看到的"400 多 ms"是重试退避 `delayMs`,不是超时)。0.83.0 起三层一起走这一个数:前两层 `settings.mutate` 路径编辑(受 schema 校验、热应用、0 = unset 回默认);第三层给 undici 全局 dispatcher(`Symbol.for('undici.globalDispatcher.2')`)套一层 Proxy,只改 `dispatch` 往每个请求塞按请求的 `headersTimeout` / `bodyTimeout`(client-h1 里按请求值优先于 Client 默认),不整个换掉——DSH 自带的 http-proxy 在有代理环境时会装自己带路由 factory 的 Agent,换掉就把代理路由盖了;调用方自带这两个字段的请求尊重调用方;0 = 拆掉包装还原。全局 dispatcher 是 fetch 第一次被调用时才建的,插件启动时用 `fetch('data:,')` 触发初始化、不碰网络。毫秒值钉在 2^31−1 内(超过 Node 当 1ms 处理,超时反而立刻触发)。
 - **原生右侧栏主题化**:0.1.5 新增的原生右侧栏(`ui-sidebar-right` + `ui-dockkit` + 文件树/文本预览)默认是直角深色面板,和主题化的对话区并排很割裂;星露谷主题按同一套木框语汇收编——面板套九宫木框、停靠标签条做成木质页签(选中压深 + 顶部橙线)、入口卡片迷你木框、文件树与文本预览的行去圆角改像素橙高亮。⚠️同前缀子串陷阱:`_panel` 会咬到 `panelBody`、`_entry` 会咬到 `entryIcon/entryText/entryTitle/entryDescription`(实测套出三层框),选择器逐个排除。
@@ -284,7 +284,7 @@ pet-assets/
 - VPet 三段语法:`start` 一次 → `loop` 循环 → 离开播 `end`;
 - 帧名按自然序排序;路径逐段白名单(≤3 段、无 `..`);
 - 清单接口每次请求实时扫描,挂件在页面加载时拉取——**换素材后刷新页面**;
-- 「宠物设置」页可调大小(120–600px)、不透明度、一键归位右下角。
+- 「宠物设置」页可调大小(120–600px)、不透明度、一键归位右下角。窗口空间不足时缩小显示，保留设定大小；恢复位置和拖动结束后会避开输入框及 Git 工具栏。
 
 素材生产建议:**纯绿底竖版视频**(720×1280、24fps、5–8 秒,循环动作首尾姿势接近),色键/去绿边/循环接缝/统一画布由维护者的处理管线完成。
 

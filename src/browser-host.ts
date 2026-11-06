@@ -176,6 +176,9 @@ export class HeadlessBrowser {
   private readonly pending = new Map<number, Pending>()
   /** targetId → attached (flat) sessionId. */
   private readonly attached = new Map<string, string>()
+  private readonly attaching = new Map<string, Promise<string>>()
+  /** Chrome can list a target briefly after acknowledging its close request. */
+  private readonly closedTargets = new Set<string>()
   /** De-headlessed User-Agent (real UA with "HeadlessChrome" → "Chrome"); '' until launch resolves it. */
   private userAgent = ''
   /** targetId → its own pinned viewport (the agent's tab), overriding the global one. */
@@ -218,7 +221,7 @@ export class HeadlessBrowser {
 
   /** Launch once; concurrent callers share the same in-flight launch. */
   private async ensure(): Promise<void> {
-    if (this.alive()) return
+    if (this.launching === undefined && this.alive()) return
     this.operationSignal.getStore()?.throwIfAborted()
     this.launching ??= this.operationSignal.exit(() => this.launch().finally(() => { this.launching = undefined }))
     await this.launching
@@ -278,7 +281,10 @@ export class HeadlessBrowser {
     // close every pre-existing page target so the panel starts clean.
     const { targetInfos } = await this.call<{ targetInfos: { targetId: string; type: string }[] }>('Target.getTargets')
     for (const info of targetInfos) {
-      if (info.type === 'page') await this.call('Target.closeTarget', { targetId: info.targetId }).catch(() => undefined)
+      if (info.type === 'page') {
+        this.closedTargets.add(info.targetId)
+        await this.call('Target.closeTarget', { targetId: info.targetId }).catch(() => undefined)
+      }
     }
   }
 
@@ -329,6 +335,7 @@ export class HeadlessBrowser {
       const targetId = msg.params?.targetId
       if (targetId !== undefined) {
         this.attached.delete(targetId)
+        this.attaching.delete(targetId)
         this.tabViewports.delete(targetId)
         this.emit(targetId, { kind: 'gone' })
         this.streams.delete(targetId)
@@ -404,6 +411,8 @@ export class HeadlessBrowser {
     for (const [, entry] of this.pending) { clearTimeout(entry.timer); entry.reject(error) }
     this.pending.clear()
     this.attached.clear()
+    this.attaching.clear()
+    this.closedTargets.clear()
   }
 
   private call<T = unknown>(method: string, params: object = {}, sessionId?: string): Promise<T> {
@@ -437,13 +446,34 @@ export class HeadlessBrowser {
   private async session(targetId: string): Promise<string> {
     const cached = this.attached.get(targetId)
     if (cached !== undefined) return cached
-    const { sessionId } = await this.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
-    await this.call('Page.enable', {}, sessionId).catch(() => undefined)
-    await this.applyUserAgent(sessionId)
-    await this.applyViewport(sessionId, targetId)
-    await this.applyInitScript(sessionId)
-    this.attached.set(targetId, sessionId)
-    return sessionId
+    let pending = this.attaching.get(targetId)
+    if (pending === undefined) {
+      const attach = this.operationSignal.exit(async () => {
+        const { sessionId } = await this.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true })
+        await this.call('Page.enable', {}, sessionId).catch(() => undefined)
+        await this.applyUserAgent(sessionId)
+        await this.applyViewport(sessionId, targetId)
+        await this.applyInitScript(sessionId)
+        if (this.attaching.get(targetId) !== pending) throw new Error('浏览器标签连接已失效')
+        this.attached.set(targetId, sessionId)
+        return sessionId
+      })
+      pending = attach.finally(() => {
+        if (this.attaching.get(targetId) === pending) this.attaching.delete(targetId)
+      })
+      this.attaching.set(targetId, pending)
+    }
+    const signal = this.operationSignal.getStore()
+    if (signal === undefined) return pending
+    signal.throwIfAborted()
+    return new Promise<string>((resolve, reject) => {
+      const abort = (): void => { reject(signal.reason) }
+      signal.addEventListener('abort', abort, { once: true })
+      void pending.then(
+        value => { signal.removeEventListener('abort', abort); resolve(value) },
+        error => { signal.removeEventListener('abort', abort); reject(error) },
+      )
+    })
   }
 
   /** Per-session flag so the WebAuthn override is only registered once. */
@@ -544,7 +574,7 @@ export class HeadlessBrowser {
     await this.ensure()
     const { targetInfos } = await this.call<{ targetInfos: { targetId: string; type: string; url: string; title: string }[] }>('Target.getTargets')
     return targetInfos
-      .filter(info => info.type === 'page')
+      .filter(info => info.type === 'page' && !this.closedTargets.has(info.targetId))
       .map(info => ({ id: info.targetId, url: info.url, title: info.title }))
   }
 
@@ -558,8 +588,11 @@ export class HeadlessBrowser {
   async closeTab(targetId: string): Promise<void> {
     await this.ensure()
     this.attached.delete(targetId)
+    this.attaching.delete(targetId)
     this.tabViewports.delete(targetId)
-    await this.call('Target.closeTarget', { targetId })
+    this.closedTargets.add(targetId)
+    try { await this.call('Target.closeTarget', { targetId }) }
+    catch (error) { this.closedTargets.delete(targetId); throw error }
   }
 
   async navigate(targetId: string, url: string): Promise<void> {

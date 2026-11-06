@@ -19,6 +19,7 @@
  */
 
 import type { RemoteAccessStore } from './store.ts'
+import { openBrowserStream, type BrowserStream } from './browser-stream.ts'
 
 /**
  * Minimal running-state face: is ANY agent turn active right now? The PiP uses
@@ -101,8 +102,8 @@ class PipWidget {
   private readonly img: HTMLImageElement
   private readonly cursor: HTMLElement
   private readonly hintEl: HTMLElement
-  private agentStream: EventSource | undefined
-  private tabStream: EventSource | undefined
+  private agentStream: BrowserStream | undefined
+  private tabStream: BrowserStream | undefined
   private streamTabId = ''
   private frameW = 1280
   private frameH = 800
@@ -168,7 +169,7 @@ class PipWidget {
 
   /** Subscribe to the global agent channel — the trigger for showing the window. */
   private openAgentStream(): void {
-    const es = new EventSource(`${WORKBENCH_ROUTE}?op=agentStream`)
+    const es = openBrowserStream(`${WORKBENCH_ROUTE}?op=agentStream`)
     this.agentStream = es
     es.addEventListener('agent', (event) => {
       if (this.agentStream !== es || this.disposed) return
@@ -192,7 +193,7 @@ class PipWidget {
   private watchTab(tabId: string): void {
     this.tabStream?.close()
     this.streamTabId = tabId
-    const es = new EventSource(`${WORKBENCH_ROUTE}?op=browserStream&id=${encodeURIComponent(tabId)}`)
+    const es = openBrowserStream(`${WORKBENCH_ROUTE}?op=browserStream&id=${encodeURIComponent(tabId)}`)
     this.tabStream = es
     es.addEventListener('frame', (event) => {
       if (this.tabStream !== es) return

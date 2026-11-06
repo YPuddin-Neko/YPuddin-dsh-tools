@@ -40,6 +40,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
 import { resolveSessionCwd } from './git.ts'
 import { HeadlessBrowser, detectBrowsers } from './browser-host.ts'
+import { handleBrowserEvents } from './browser-events.ts'
 import { installAgentBrowserTool } from './agent-browser.ts'
 import { readJobOutput } from './job-output.ts'
 import { readBody, denied, respondJson } from './manage-shared.ts'
@@ -863,6 +864,10 @@ async function handleWorkbenchRoute(
       }
       if (url.searchParams.get('op') === 'agentStream') {
         handleAgentStream(browser, req, res)
+        return
+      }
+      if (url.searchParams.get('op') === 'browserEvents') {
+        await handleBrowserEvents(browser, url.searchParams.getAll('id'), req, res)
         return
       }
       await handleServe(ctx, req, res)

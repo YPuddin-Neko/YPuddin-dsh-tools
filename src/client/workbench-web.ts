@@ -21,6 +21,8 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/workbench-web
  */
 
+import { openBrowserStream, type BrowserStream } from './browser-stream.ts'
+
 const WORKBENCH_ROUTE = '/ypuddin/workbench'
 
 /** Normalize one address-bar entry to a safe http(s) URL, or undefined. */
@@ -119,7 +121,7 @@ export function buildWebPanel(): WebPanel {
   let active: WebTab | undefined
   let visible = false
   /** Live SSE stream of the active tab (screencast frames + nav pushes). */
-  let stream: EventSource | undefined
+  let stream: BrowserStream | undefined
   let streamTabId = ''
   let frameW = 1280
   let frameH = 800
@@ -203,7 +205,7 @@ export function buildWebPanel(): WebPanel {
     if (want && watchdog === undefined) {
       watchdog = setInterval(() => {
         const tab = active
-        if (tab === undefined || Date.now() - lastFrameAt < 10_000) return
+        if (document.visibilityState === 'hidden' || tab === undefined || Date.now() - lastFrameAt < 10_000) return
         void bop<{ data: string; width: number; height: number }>('frame', { id: tab.id })
           .then((frame) => { if (active?.id === tab.id) applyShot(frame.data, frame.width, frame.height) })
           .catch(() => undefined)
@@ -243,7 +245,7 @@ export function buildWebPanel(): WebPanel {
     stream?.close()
     streamTabId = tab.id
     applyCursor('default')
-    const es = new EventSource(`${WORKBENCH_ROUTE}?op=browserStream&id=${encodeURIComponent(tab.id)}`)
+    const es = openBrowserStream(`${WORKBENCH_ROUTE}?op=browserStream&id=${encodeURIComponent(tab.id)}`)
     stream = es
     es.addEventListener('frame', (event) => {
       if (stream !== es || active?.id !== tab.id) return
@@ -625,7 +627,7 @@ export function buildWebPanel(): WebPanel {
   })
 
   // ── Follow the agent: switch to the tab it drives, animate its cursor ──
-  let agentStream: EventSource | undefined
+  let agentStream: BrowserStream | undefined
   let cursorTimer: ReturnType<typeof setTimeout> | undefined
   const FOLLOW_KEY = 'yp-wb-follow'
   // Monochrome inline icons (currentColor) — matches the toolbar's other glyph
@@ -678,7 +680,7 @@ export function buildWebPanel(): WebPanel {
   const syncAgentStream = (): void => {
     const want = visible && !disposed
     if (want && agentStream === undefined) {
-      const es = new EventSource(`${WORKBENCH_ROUTE}?op=agentStream`)
+      const es = openBrowserStream(`${WORKBENCH_ROUTE}?op=agentStream`)
       agentStream = es
       es.addEventListener('agent', (event) => {
         if (agentStream !== es || !followAgent) return

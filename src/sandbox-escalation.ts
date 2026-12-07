@@ -38,7 +38,7 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-user-approval'
 
 /** The escalation-bearing tools DSH ships; only these carry `sandbox_permissions`. */
-const TARGET_TOOLS = ['bash', 'pwsh', 'write', 'edit'] as const
+const TARGET_TOOLS = ['bash', 'pwsh', 'write', 'edit', 'apply_patch'] as const
 type TargetToolName = (typeof TARGET_TOOLS)[number]
 
 const SANDBOX_PERMISSIONS = 'sandbox_permissions'
@@ -150,6 +150,7 @@ function createWrapper(ctx: Context, agent: Agent, initial: ToolDefinition): { d
   // present only when the original declared them (a bare passthrough would
   // change the tool's advertised capabilities).
   if (initial.timeoutMs !== undefined) Object.defineProperty(definition, 'timeoutMs', { enumerable: true, get: () => delegate.timeoutMs })
+  if (initial.projectContent !== undefined) definition.projectContent = (exec, result) => delegate.projectContent?.(exec, result)
   if (initial.finalizeContent !== undefined) definition.finalizeContent = (exec, result) => delegate.finalizeContent?.(exec, result)
   if (initial.isConcurrencySafe !== undefined) definition.isConcurrencySafe = args => delegate.isConcurrencySafe?.(args) === true
   if (initial.presentCall !== undefined) definition.presentCall = args => delegate.presentCall?.(args)

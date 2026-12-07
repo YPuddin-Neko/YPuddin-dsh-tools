@@ -13,7 +13,8 @@
 import type { RemoteAccessStore } from './store.ts'
 import { ActivityFeed, type ActivitySources, type ActivityState } from './activity.ts'
 
-const SELECTOR = "[data-chat-running] > [class*='_runningContent']"
+const ALL_ROWS_SELECTOR = "[data-chat-running] > [class*='_runningContent']"
+const SELECTOR = "[data-chat-running]:not([data-holding]) > [class*='_runningContent']"
 const ACTIVITY_ATTR = 'data-yp-activity'
 const LABEL_ATTR = 'data-yp-label'
 
@@ -72,11 +73,12 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
   let active = false
 
   const elements = (): Element[] => Array.from(document.querySelectorAll(SELECTOR))
+  const allElements = (): Element[] => Array.from(document.querySelectorAll(ALL_ROWS_SELECTOR))
   const repaint = (): void => {
     const state = feed.getSnapshot()
     const rows = elements()
     const latest = rows.at(-1)
-    for (const el of rows) {
+    for (const el of allElements()) {
       if (el === latest && (state.running || state.waiting)) paint(el, state)
       else clear(el)
     }
@@ -100,19 +102,19 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
       let touched = false
       for (const record of records) {
         const target = record.target instanceof Element ? record.target : record.target.parentElement
-        if (target?.closest(SELECTOR) != null) { touched = true; break }
+        if (target?.closest("[data-chat-running]") != null) { touched = true; break }
         for (const node of record.addedNodes) {
-          if (node instanceof Element && (node.matches(SELECTOR) || node.querySelector(SELECTOR) !== null)) { touched = true; break }
+          if (node instanceof Element && (node.matches(ALL_ROWS_SELECTOR) || node.querySelector(ALL_ROWS_SELECTOR) !== null)) { touched = true; break }
         }
         if (touched) break
         for (const node of record.removedNodes) {
-          if (node instanceof Element && (node.matches(SELECTOR) || node.querySelector(SELECTOR) !== null)) { touched = true; break }
+          if (node instanceof Element && (node.matches(ALL_ROWS_SELECTOR) || node.querySelector(ALL_ROWS_SELECTOR) !== null)) { touched = true; break }
         }
         if (touched) break
       }
       if (touched) { syncFeed(); repaint() }
     })
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-holding'] })
     syncFeed()
     repaint()
   }
@@ -123,7 +125,7 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
     observer = undefined
     feedUnsub?.()
     feedUnsub = undefined
-    for (const el of elements()) clear(el)
+    for (const el of allElements()) clear(el)
   }
 
   const sync = (): void => {

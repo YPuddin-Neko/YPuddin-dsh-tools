@@ -19,7 +19,7 @@
 
 import { isSeq, isMap, isScalar, type parseDocument } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
-import { mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
+import { afterConfigChange, mutateSettingsNamespace, readSettingsNamespace } from './settings-compat.ts'
 import type { SettingsPathOp, SettingsScope } from './settings-compat.ts'
 import { settingsNamespace } from './constants.ts'
 import { parseEffortRoute } from './effort-route.ts'
@@ -98,48 +98,64 @@ function isOwnInsert(row: unknown, id: string): boolean {
   return Array.isArray(inserts) && inserts.some((e) => (e as { id?: unknown }).id === id)
 }
 
-/**
- * Bring the patch file to the desired picker composition. Idempotent: writes
- * only when a row is actually missing/superfluous, so boot-time syncs do not
- * churn the loader's file watcher.
- * @param on - true → browse pair composed; false → stock auto/native restored.
- */
-export function reconcilePickerPatch(doc: ReturnType<typeof parseDocument>, on: boolean): boolean {
+type HmrReconciler = {
+  runExclusive?: <T>(operation: () => Promise<T>) => Promise<T>
+  reconcileProfile?: (requiredIds?: readonly string[]) => Promise<unknown>
+}
+
+const PICKER_OWNER = 'ypuddin-dsh-tools: directory picker'
+
+function hasLegacyPickerRows(doc: ReturnType<typeof parseDocument>): boolean {
+  const seq = doc.contents
+  if (!isSeq(seq)) return false
+  const rows = doc.toJS() as unknown
+  if (!Array.isArray(rows)) return false
+  return rows.some((row, index) => {
+    const node = seq.items[index]
+    const marked = isMap(node) && node.commentBefore?.includes(PICKER_OWNER) === true
+    return !marked && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, UI_ID))
+  })
+}
+
+function reconcilePickerStep(
+  doc: ReturnType<typeof parseDocument>,
+  on: boolean,
+  step: 'unload' | 'mount',
+  legacyOverride?: boolean,
+): boolean {
   const seq = doc.contents
   if (!isSeq(seq)) throw new Error('cordis.patch.yml 的根不是列表,无法自动编辑')
   const rows = doc.toJS() as unknown
   if (!Array.isArray(rows)) throw new Error('cordis.patch.yml 解析结果不是列表')
   let changed = false
-  const owner = 'ypuddin-dsh-tools: directory picker'
   const marked = (index: number): boolean => {
     const node = seq.items[index]
-    return isMap(node) && node.commentBefore?.includes(owner) === true
+    return isMap(node) && node.commentBefore?.includes(PICKER_OWNER) === true
   }
-  const legacy = rows.some((row, index) => !marked(index) && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, UI_ID)))
+  const legacy = legacyOverride ?? rows.some((row, index) => !marked(index) && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, UI_ID)))
   const append = (value: object): void => {
     const node = doc.createNode(value)
-    node.commentBefore = ` ${owner}`
+    node.commentBefore = ` ${PICKER_OWNER}`
     seq.add(node)
   }
   if (on) {
-    const disabled = rows.some((r) => isToggleRow(r, AUTO_ID) && (r as { disabled?: unknown }).disabled === true)
-    if (!disabled) {
-      append({ id: AUTO_ID, disabled: true })
-      changed = true
-    }
-    for (const [id, name] of [[HOST_ID, HOST_PKG], [UI_ID, UI_PKG]] as const) {
-      if (!rows.some((r) => isOwnInsert(r, id))) {
-        append({ insert: [{ id, name }] })
+    if (step === 'unload') {
+      const disabled = rows.some((r) => isToggleRow(r, AUTO_ID) && (r as { disabled?: unknown }).disabled === true)
+      if (!disabled) {
+        append({ id: AUTO_ID, disabled: true })
         changed = true
       }
+    } else {
+      for (const [id, name] of [[HOST_ID, HOST_PKG], [UI_ID, UI_PKG]] as const) {
+        if (!rows.some((r) => isOwnInsert(r, id))) {
+          append({ insert: [{ id, name }] })
+          changed = true
+        }
+      }
     }
-  } else {
+  } else if (step === 'unload') {
     // Keep unrelated entries when users put several inserts in one row.
     for (let i = rows.length - 1; i >= 0; i--) {
-      const row = rows[i]
-      if (isToggleRow(row, AUTO_ID) && (row as { disabled?: unknown }).disabled === true && (marked(i) || legacy)) {
-        doc.deleteIn([i]); changed = true; continue
-      }
       const node = seq.items[i]
       const inserts = isMap(node) ? node.get('insert') : undefined
       if (!isSeq(inserts)) continue
@@ -151,15 +167,57 @@ export function reconcilePickerPatch(doc: ReturnType<typeof parseDocument>, on: 
       }
       if (inserts.items.length === 0) doc.deleteIn([i])
     }
+  } else {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]
+      if (isToggleRow(row, AUTO_ID) && (row as { disabled?: unknown }).disabled === true && (marked(i) || legacy)) {
+        doc.deleteIn([i]); changed = true
+      }
+    }
   }
   return changed
 }
 
-async function applyPickerSwap(on: boolean): Promise<void> {
-  return withPatchLock(async () => {
-    const doc = await readPatch()
-    if (reconcilePickerPatch(doc, on)) await writePatch(doc.toString())
-  })
+/**
+ * Bring the patch file to the desired picker composition. Idempotent: writes
+ * only when a row is actually missing/superfluous, so boot-time syncs do not
+ * churn the loader's file watcher.
+ * @param on - true → browse pair composed; false → stock auto/native restored.
+ */
+export function reconcilePickerPatch(doc: ReturnType<typeof parseDocument>, on: boolean): boolean {
+  const legacy = hasLegacyPickerRows(doc)
+  const unloaded = reconcilePickerStep(doc, on, 'unload', legacy)
+  const mounted = reconcilePickerStep(doc, on, 'mount', legacy)
+  return unloaded || mounted
+}
+
+async function applyPickerSwap(ctx: Context, on: boolean, isDisposed: () => boolean): Promise<void> {
+  await afterConfigChange(async () => {
+    if (isDisposed()) return
+    const hmr = ctx.get('hmr') as HmrReconciler | undefined
+    const canReconcile = typeof hmr?.runExclusive === 'function' && typeof hmr?.reconcileProfile === 'function'
+    const run = (): Promise<void> => withPatchLock(async () => {
+      if (isDisposed()) return
+      const doc = await readPatch()
+      if (!canReconcile) {
+        if (reconcilePickerPatch(doc, on)) await writePatch(doc.toString())
+        return
+      }
+      // directory-picker-auto unmounts NativeDirectoryPicker asynchronously in an effect
+      // disposer; reconcile the outgoing provider out before mounting its replacement so
+      // both never register ctx.directoryPicker in the same Loader update batch.
+      const legacy = hasLegacyPickerRows(doc)
+      if (reconcilePickerStep(doc, on, 'unload', legacy)) {
+        await writePatch(doc.toString())
+        await hmr.reconcileProfile!()
+      }
+      if (reconcilePickerStep(doc, on, 'mount', legacy)) {
+        await writePatch(doc.toString())
+        await hmr.reconcileProfile!()
+      }
+    })
+    await (canReconcile ? hmr.runExclusive!(run) : run())
+  }, ctx)
 }
 
 /** Whether a row is our image-limit override for `attachment-local`. */
@@ -184,15 +242,16 @@ async function applyImageLimit(mb: number): Promise<void> {
   const bytes = Math.round(mb * 1024 * 1024)
   const changed = setOwnedConfigOverride(doc, ATTACHMENT_ID, 'ypuddin-dsh-tools: image limits',
     mb > 0 ? {
-      maxImageBytes: bytes, maxImageDimension: 60_000, maxImagePixels: 500_000_000,
+      maxImageBytes: bytes, maxImageDimension: 65_535, maxImagePixels: 500_000_000,
       maxMessageImageBytes: Math.max(100 * 1024 * 1024, bytes * 4),
-      normalizedImageMaxDimension: 60_000, normalizedImageMaxBytes: bytes, normalizedImageMaxPixels: 500_000_000,
+      normalizedImageMaxDimension: 65_535, normalizedImageMaxBytes: bytes, normalizedImageMaxPixels: 500_000_000,
     } : undefined,
     row => {
       if (!isImageLimitRow(row) || Object.keys(row).length !== 2) return false
       const cfg = row.config as Record<string, unknown>
-      return Object.keys(cfg).length === 7 && cfg.maxImageDimension === 60_000 && cfg.maxImagePixels === 500_000_000
-        && cfg.normalizedImageMaxDimension === 60_000 && cfg.normalizedImageMaxPixels === 500_000_000
+      const dim = cfg.maxImageDimension
+      return Object.keys(cfg).length === 7 && (dim === 60_000 || dim === 65_535) && cfg.maxImagePixels === 500_000_000
+        && cfg.normalizedImageMaxDimension === dim && cfg.normalizedImageMaxPixels === 500_000_000
         && cfg.normalizedImageMaxBytes === cfg.maxImageBytes
         && cfg.maxMessageImageBytes === Math.max(100 * 1024 * 1024, Number(cfg.maxImageBytes) * 4)
     })
@@ -308,7 +367,7 @@ export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSe
     const picker = value.uiOptimize === true
     if (picker !== lastPicker) {
       lastPicker = picker
-      enqueue(() => applyPickerSwap(picker), '目录选择器组装切换')
+      enqueue(() => applyPickerSwap(ctx, picker, () => disposed), '目录选择器组装切换')
     }
     // The image cap is a sub-tweak of 原生功能优化: honor the configured MB only
     // while the feature is on, and drop the override (0) the moment it is off —

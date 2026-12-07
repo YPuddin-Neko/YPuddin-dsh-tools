@@ -50,7 +50,7 @@ export function installStardewIcons(): () => void {
       const icon = PRESETS[normalized(label.textContent)]
       if (icon !== undefined) setIcon(label, icon)
     }
-    for (const button of document.querySelectorAll("[data-team-action] > button[aria-haspopup='dialog']")) {
+    for (const button of document.querySelectorAll("[data-team-action] > button[aria-haspopup='dialog'], [data-subagent-action] > button[aria-haspopup='dialog']:not([class*='_switcherTrigger'])")) {
       setIcon(button, 'deco-team')
     }
     for (const glyph of document.querySelectorAll("button:is([aria-label='自动化任务'], [aria-label='Automation tasks']) [class*='_panelGlyph']")) {

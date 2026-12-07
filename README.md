@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**：插件 0.106.2 面向 DSH `0.2.1-rc.2`，`engines.dsh` 与 DSH peer 范围均为 `>=0.2.1-rc.2 <0.2.2-0`。仍运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**：插件 0.107.0 面向 DSH `0.2.2-rc.5`，`engines.dsh` 与 DSH peer 范围均为 `>=0.2.2-rc.5 <0.2.3-0`。仍运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -33,14 +33,20 @@
 ## 安装
 
 ```sh
-# 已发布的包
+# 方式一：安装发布的 .tgz 包（推荐，含已构建的 lib/，无需本地编译）
+dsh plugin --profile web add /path/to/ypuddin-neko-ypuddin-dsh-tools-0.107.0.tgz
+
+# 方式二：安装 npm 包（已发布到 registry 时）
 dsh plugin --profile web add @ypuddin-neko/ypuddin-dsh-tools
 
-# 或从已经完成依赖准备和 pnpm bundle 的源码目录本地安装
-dsh plugin --profile web add /path/to/YPuddin-dsh-tools
+# 方式三：从 GitHub 源码构建后本地安装（构建时需可解析 DSH peer 依赖）
+git clone https://github.com/YPuddin-Neko/YPuddin-dsh-tools.git
+cd YPuddin-dsh-tools
+pnpm install --frozen-lockfile && pnpm bundle
+dsh plugin --profile web add "$(pwd)"
 ```
 
-装好后重启一次运行中的 DSH Web 进程,Host 与 Client 两半即加载完成。
+装好后重启一次运行中的 DSH Web 进程，Host 与 Client 两半即加载完成；在 **设置 → 内置插件 → YPuddin DSH Tools** 中开启「轻量模式预设」即可在新建会话的模式菜单里选用「轻量模式」。
 
 ---
 
@@ -69,9 +75,9 @@ dsh plugin --profile web add /path/to/YPuddin-dsh-tools
 
 ## 沙盒升级修复
 
-DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个工具登记 `sandbox_permissions` + `justification` 参数——但这个枚举是注册表全局的,不随会话当前模式收窄。在 `danger-full-access`(或审批 `never`)下没有"更宽"可言,0.1.7 起允许重复声明当前模式（0.2.1-rc.2 仍保留此语义），但较窄/不支持的模式以及不完整的理由参数仍可能在执行前被拒:`not strictly wider` / `invalid justification`。较弱的第三方模型会投机地填这些字段 → 被拒 → 重试,造成重复工具调用和"full access 有时不干活"(DSH discussion #468 / #340)。
+DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit`（以及启用后的 `apply_patch`）登记 `sandbox_permissions` + `justification` 参数——但这个枚举是注册表全局的,不随会话当前模式收窄。在 `danger-full-access`(或审批 `never`)下没有"更宽"可言,0.1.7 起允许重复声明当前模式（0.2.2-rc.5 仍保留此语义），但较窄/不支持的模式以及不完整的理由参数仍可能在执行前被拒:`not strictly wider` / `invalid justification`。较弱的第三方模型会投机地填这些字段 → 被拒 → 重试,造成重复工具调用和"full access 有时不干活"(DSH discussion #468 / #340)。
 
-本功能**按会话**给这四个工具套一层影子,其 `parameters` 从会话真实的沙盒模式和审批策略实时投影:
+本功能**按会话**给这些工具套一层影子,其 `parameters` 从会话真实的沙盒模式和审批策略实时投影:
 
 - `danger-full-access` 或审批 `never` → 从 schema 里移除升级字段,模型根本看不到;
 - `workspace-write`(审批 `ask`)→ `sandbox_permissions.enum` 收窄到唯一真正更宽的 `danger-full-access`;
@@ -92,7 +98,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 对 DSH 原生行为的替代与修饰集合(设置字段沿用 `uiOptimize`):
 
 - **工作区目录选择网页化**:DSH 默认的目录选择是宿主机上的原生弹窗(macOS `osascript` / Linux zenity)——从远程浏览器点「添加工作区」时,弹窗出现在宿主机屏幕上,网页端只能干等。开启本功能后,组装换成上游自带的 **browse 选择器对**(页内目录浏览对话框 + `host.listDirectory`/`createDirectory` 文件系统原语,支持新建文件夹),本地与远端统一在网页里选目录。实现为 cordis.patch.yml 覆盖(上游注释背书的钉定方式:禁用 auto 选择器行、插入 browse 两行),关闭功能即撤销这些行、恢复原生弹窗。**装配级变更,开关后需重启一次 DSH。**
-- **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 在 DSH 0.2.1-rc.2 中默认单张图片上限为 20MiB,超过直接拒收。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把随之而来的像素/尺寸/单条消息聚合上限一并放宽(`maxImageDimension` 60000、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数 × 4 与 100MB 取大),避免高分辨率图字节没超却卡在别的默认上限。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复宿主默认上限。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行(与目录选择的行互不干扰),**装配级变更,改后需重启一次 DSH。**
+- **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 在 DSH 0.2.2-rc.5 中默认单张图片上限为 50MiB（单边 65535px）,超过直接拒收。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把随之而来的像素/尺寸/单条消息聚合上限一并放宽(`maxImageDimension` 65535、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数 × 4 与 100MB 取大),避免高分辨率图字节没超却卡在别的默认上限。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复宿主默认上限。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行(与目录选择的行互不干扰),**装配级变更,改后需重启一次 DSH。**
 - **超长粘贴转附件**:粘贴的文字超过阈值(默认 4000 字,可调,下限 500)就自动变成 `pasted-<时间戳>.txt` 附件。值得做的原因在原生机制里:DSH 给模型的**文件附件从不带内容**,只有一行句柄——`[File "x.txt" (N bytes, sha256:…): verbatim read-only copy saved at "/path". Read that path with your file tools…]`(`@deepseek-ai/dsh-llm` 的 `fileHandleText`),而粘贴进输入框的文字是 `text` 部分、原封不动进上下文。同一段两万字:直接粘=立刻吃掉上下文,转附件=一行句柄 + agent 按需分块读。实现上不碰原生代码:document 捕获阶段拦 paste(原生粘贴挂在 Lexical 编辑器的冒泡阶段),合成 File 塞进 composer 那个隐藏的 `<input type="file" multiple>` 再派发 change,后面完全走原生通路(后台 Worker 上传、附件芯片、失败提示都是官方的)。剪贴板里带文件时整个让给原生;拿不到那个 input 就原样放过——宁可不转,也不吞用户粘的东西。
 - **模型超时**(设置字段 `llmIdleTimeoutSec`,秒):本地慢模型把"等首个 token / 等后续输出"的上限调大。模型请求从上到下有**三道**超时,任何一道先到都以 TIMEOUT 结束并触发 DSH 重试:① 适配器的流空闲看门狗 `streamIdleTimeoutMs`(默认 300s,报错 `pi-ai stream idle timeout after Nms`);② OpenAI SDK 请求超时(pi-ai `timeoutMs`,默认 600s,只盖"发出请求到收到响应头");③ Node fetch(undici)的 `headersTimeout` / `bodyTimeout`(默认各 300s,报错被 openai-node 归成 `Request timed out.`)。llm-deck 这类 MLX / llama 后端把整段 prompt 预填完才 flush 响应头,32k 上下文的 27B 轻松超 300s——所以 0.52.0 只调第一层时,第三层照样在 300s 掐断、重试再预填再被掐,会话日志里那串每隔 301s 一次的 "Request timed out." 就是它(用户看到的"400 多 ms"是重试退避 `delayMs`,不是超时)。0.83.0 起三层一起走这一个数:前两层 `settings.mutate` 路径编辑(受 schema 校验、热应用、0 = unset 回默认);第三层给 undici 全局 dispatcher(`Symbol.for('undici.globalDispatcher.2')`)套一层 Proxy,只改 `dispatch` 往每个请求塞按请求的 `headersTimeout` / `bodyTimeout`(client-h1 里按请求值优先于 Client 默认),不整个换掉——DSH 自带的 http-proxy 在有代理环境时会装自己带路由 factory 的 Agent,换掉就把代理路由盖了;调用方自带这两个字段的请求尊重调用方;0 = 拆掉包装还原。全局 dispatcher 是 fetch 第一次被调用时才建的,插件启动时用 `fetch('data:,')` 触发初始化、不碰网络。毫秒值钉在 2^31−1 内(超过 Node 当 1ms 处理,超时反而立刻触发)。
 - **原生右侧栏主题化**:0.1.5 新增的原生右侧栏(`ui-sidebar-right` + `ui-dockkit` + 文件树/文本预览)默认是直角深色面板,和主题化的对话区并排很割裂;星露谷主题按同一套木框语汇收编——面板套九宫木框、停靠标签条做成木质页签(选中压深 + 顶部橙线)、入口卡片迷你木框、文件树与文本预览的行去圆角改像素橙高亮。⚠️同前缀子串陷阱:`_panel` 会咬到 `panelBody`、`_entry` 会咬到 `entryIcon/entryText/entryTitle/entryDescription`(实测套出三层框),选择器逐个排除。
@@ -109,18 +115,20 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit` 四个�
 
 ## 轻量模式预设（面向第三方 / 本地模型）
 
-轻量模式使用 DSH 0.2.1 的原生工具组装，保留文件读写与编辑、检索、Shell、技能、目标、网页、计划、子代理和工作流，并补齐两个完整流程：
+轻量模式使用 DSH 0.2.2 的原生工具组装，保留文件读写与编辑、检索、Shell、按需 Office 文档处理、时间与提醒、技能、目标、网页、计划、子代理和工作流，并补齐两个完整流程：
 
 - **后台 Shell 管理**：`job_list`、`job_output`、`job_kill` 配合 Bash/PowerShell 的后台运行与超时转后台，模型可以读取结果和停止自己启动的任务。
 - **产物交付**：`present` 把已存在的文件声明为交付产物，一次最多4个；文件的普通编辑和保存无需额外调用它。
 
-spawn/fork 子代理按 0.2.1 协议立即返回 ID，结束后通过宿主通知交付结果；提供 `send_message` 和 `interrupt_agent`，便于汇报、继续任务与取消，`maxDepth: 1`。工作流使用原生 PTC 引擎；macOS/Linux使用Bash，Windows生成PowerShell配置。
+与 0.2.2 标准预设一致，轻量模式注入当前时间，提供 `schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit` 四个提醒工具（宿主没有提醒服务时不注册），并挂载按需激活的 `tool-office`（仅在加载 Office 技能后进入工具清单，常态零开销）。
 
-轻量取舍仍在：面向小模型的执行提示、工作区说明上限16KB、工具结果超过4KB时保留头2KB和尾512B、压缩阈值0.7、近期对话保留比例0.2。轻量预设显式给自动压缩设置4096 token headroom和8192 token摘要上限，避免模型把100K输出上限和131K上下文叠加后耗尽压缩预算。工具数和请求大小会受宿主配置、插件、权限和技能目录影响，不再承诺固定的token节省比例。
+spawn/fork 子代理按 0.2.2 协议使用 `subagent` / `subagent_fork` 并立即返回名称，结束后通过宿主通知交付结果；`tool-subagent-control` 提供 `send_message`、`list_agents`、`wait_agent`（`interrupt` 照标准预设关闭），与 0.2.2 内建的 Agent Team 共享任务板（`team_task_*`）无冲突。委派深度跟随 DSH 的子代理深度设置（默认1），开启 `modelSelection` 与 `modelDiscovery`。工作流使用原生 PTC 引擎；macOS/Linux使用Bash，Windows生成PowerShell配置。
+
+轻量取舍仍在：面向小模型的执行提示（包括多步任务先用 `create_goal` 建立目标、说出下一步就在同一回复里调用工具），工作区说明上限16KB、工具结果超过4KB时保留头2KB和尾512B、压缩阈值0.7、近期对话保留比例0.2。轻量预设显式给自动压缩设置4096 token headroom和8192 token摘要上限，避免模型把100K输出上限和131K上下文叠加后耗尽压缩预算。工具数和请求大小会受宿主配置、插件、权限和技能目录影响，不再承诺固定的token节省比例。
 
 会话全文检索需要额外启用索引后端；LSP、完整交互终端和Office运行环境也有各自的宿主依赖，因此不默认加入轻量预设。已经由宿主或插件注册的全局工具仍会继承。
 
-预设保存在 `<DSH_HOME>/.agent-presets/yp-lite/`，由插件通过 `agentPresets` 注册，官方不扫描这个旧目录。受管文件自动更新到 `yp-managed: v7`；想手改时先删除第一行标记，之后插件保留用户版本。关闭功能只移除仍带标记的生成文件，额外用户文件保留。运行中的会话持有当前预设版本；新建会话采用更新后的组装，只有空会话能直接切换预设。
+预设保存在 `<DSH_HOME>/.agent-presets/yp-lite/`，由插件通过 `agentPresets` 注册，官方不扫描这个旧目录。受管文件自动更新到 `yp-managed: v8`；想手改时先删除第一行标记，之后插件保留用户版本。关闭功能只移除仍带标记的生成文件，额外用户文件保留。运行中的会话持有当前预设版本；新建会话采用更新后的组装，只有空会话能直接切换预设。
 
 ## 思考强度的档位文案:星巴克杯型
 

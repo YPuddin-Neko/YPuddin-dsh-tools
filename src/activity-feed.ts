@@ -201,7 +201,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
           agent.detail = result.text.slice(0, 200)
           agent.finishedAt = time
         } else {
-          const child = /started subagent ([A-Za-z0-9_-]+)/.exec(result.text)?.[1]
+          const child = /started subagent ([A-Za-z0-9_./-]+)/.exec(result.text)?.[1]
           if (child !== undefined) { agent.id = child; agentByChild.set(child, agent) }
           else { agent.status = 'completed'; agent.finishedAt = time }
         }
@@ -226,7 +226,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
     }
     if (ev.type === 'user/message') {
       for (const text of messageTexts(ev)) {
-        const doneAgent = /Background subagent ([A-Za-z0-9_-]+) (finished|failed|killed|cancelled|was stopped|ran out of room|declined the task|ended abnormally)/.exec(text)
+        const doneAgent = /Background subagent ([A-Za-z0-9_./-]+) (finished|failed|killed|cancelled|was stopped|ran out of room|declined the task|ended abnormally)/.exec(text)
         if (doneAgent !== null) {
           const row = agentByChild.get(doneAgent[1] as string)
           if (row !== undefined && row.finishedAt === null) {

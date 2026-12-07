@@ -81,7 +81,7 @@ export function reconcileBingPatch(doc: ReturnType<typeof parseDocument>, bing: 
 }
 
 async function applySearchProviderPatch(ctx: Context, bing: boolean, active?: () => boolean): Promise<void> {
-  const base = readSettingsNamespace(ctx, WEB_ROW_ID, 'base') ?? { searchProvider: 'deepseek-official', fetchProvider: 'http' }
+  const base = readSettingsNamespace(ctx, WEB_ROW_ID, 'base') ?? { fetchProvider: 'http' }
   await withPatchLock(async () => {
     const doc = await readPatch()
     if (reconcileBingPatch(doc, bing, base)) await writePatch(doc.toString())
@@ -147,6 +147,11 @@ function unwrapBingUrl(url: string): string {
  */
 export class BingSearchProvider implements WebSearchProvider {
   readonly id = BING_PROVIDER_ID
+  readonly title = 'Bing（无头浏览器）'
+  readonly description = {
+    en: 'Search bing.com through the workbench headless Chromium profile without a paid search API.',
+    zh: '通过工作台无头 Chrome 打开 bing.com 搜索，不依赖付费搜索 API。',
+  }
   private lastSearchAt = 0
 
   constructor(private readonly browser: HeadlessBrowser) {}

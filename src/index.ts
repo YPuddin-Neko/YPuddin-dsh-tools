@@ -53,6 +53,7 @@ import { installTurnTimes } from './turn-times.ts'
 import { installMemory } from './memory.ts'
 import { installMemoryTool } from './memory-tool.ts'
 import { installMemoryAuto } from './memory-auto.ts'
+import { installSelfUpdate } from './self-update.ts'
 
 // Public surface: identity + settings.
 export { SETTINGS_NAMESPACE }
@@ -83,7 +84,19 @@ export { encodeSessionSegment, ARCHIVE_DELETE_ROUTE_PATH } from './archive-delet
 export { validateMemorySettings, MEMORY_ROUTE_PATH } from './memory.ts'
 export { validThemeRel, THEME_ASSET_ROUTE_PATH } from './theme-assets.ts'
 export { TURN_TIMES_ROUTE_PATH } from './turn-times.ts'
+export { LITE_PRESET_ID, isPluginDisabledInProfile, resetDefaultPresetIfLite } from './lite-preset.ts'
 export type { MemorySettingsSlice, MemoryItem } from './memory.ts'
+export {
+  SELF_UPDATE_ROUTE_PATH,
+  parseSemver,
+  compareSemver,
+  isAllowedReleaseAssetUrl,
+  parseLatestRelease,
+  inspectInstallSource,
+  SelfUpdater,
+  installSelfUpdate,
+} from './self-update.ts'
+export type { InstallKind, InstallSourceInfo, ReleaseInfo, SelfUpdateStatus, SelfUpdateDeps, PluginManagerLike } from './self-update.ts'
 
 export const name = 'ypuddin-dsh-tools'
 
@@ -143,4 +156,5 @@ export function apply(ctx: Context, config: ToolsConfig): void {
   ctx.effect(() => installMemory(ctx, scope), 'ypuddin-dsh-tools: memory')
   ctx.effect(() => installMemoryTool(ctx, scope), 'ypuddin-dsh-tools: memory-tool')
   ctx.effect(() => installMemoryAuto(ctx, scope), 'ypuddin-dsh-tools: memory-auto')
+  ctx.effect(() => installSelfUpdate(ctx), 'ypuddin-dsh-tools: self-update')
 }

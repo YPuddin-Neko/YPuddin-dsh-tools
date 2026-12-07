@@ -451,7 +451,8 @@ body[${ATTR}] button[data-sidebar-toggle]:has([class*='_railMark']):hover::befor
 
 /* Native controls are tagged by stardew-icons.ts, not by menu position or
    SVG paths. Unknown menus keep their native icons and check marks. */
-body[${ATTR}] [data-yp-sv-icon] > svg:not([class*='_check']):not([class*='_chevron']) { display: none; }
+body[${ATTR}] [data-yp-sv-icon] > svg:not([class*='_check']):not([class*='_chevron']),
+body[${ATTR}] [class*='_itemIcon'][data-yp-sv-icon] svg { display: none; }
 body[${ATTR}] [data-subagent-action] [data-yp-sv-icon] [class*='_activitySlot'] > svg { display: none; }
 body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon] svg { display: none; }
 body[${ATTR}] [data-yp-sv-icon]::before {
@@ -475,6 +476,7 @@ body[${ATTR}] [data-yp-sv-icon='deco-gear']::before { background-image: url('${A
 body[${ATTR}] [data-yp-sv-icon='preset-lite']::before { background-image: url('${ASSET}/preset-lite.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-team']::before { background-image: url('${ASSET}/deco-team.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-chest']::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-chest-open']::before { background-image: url('${ASSET}/deco-chest-open.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-command']::before { background-image: url('${ASSET}/deco-command.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-plus']::before { background-image: url('${ASSET}/deco-plus.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-coffee']::before { background-image: url('${ASSET}/deco-coffee.png'); }
@@ -770,8 +772,8 @@ body[${ATTR}] .yp-switch[aria-checked='true'] .yp-knob {
   filter: none;
 }
 body[${ATTR}] .yp-switch:focus-visible { outline-offset: 2px; }
-/* 原生 DSH Switch(插件页开关等):统一换成同一套木质滑块;thumb 走普通流布局,兼容 position:static 的扩展命中区 */
-body[${ATTR}] button[role='switch']:not(.yp-switch) {
+/* 原生 DSH Switch(插件页开关等):仅匹配 ui-primitives 的 Switch._switch,不误伤 TrajectoryToolbar 等带文字或 hidden 的 role=switch 控件 */
+body[${ATTR}] button[role='switch'][class*='_switch']:not(.yp-switch):not([hidden]) {
   display: inline-flex;
   align-items: center;
   width: 44px;
@@ -783,7 +785,7 @@ body[${ATTR}] button[role='switch']:not(.yp-switch) {
   background: url('${ASSET}/deco-toggle-track.png') center / 44px 12px no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] button[role='switch']:not(.yp-switch) [class*='_thumb'] {
+body[${ATTR}] button[role='switch'][class*='_switch']:not(.yp-switch):not([hidden]) [class*='_thumb'] {
   display: block;
   width: 20px;
   height: 12px;
@@ -795,10 +797,10 @@ body[${ATTR}] button[role='switch']:not(.yp-switch) [class*='_thumb'] {
   transform: translateX(0);
   transition: transform 0.16s, filter 0.16s;
 }
-body[${ATTR}] button[role='switch']:not(.yp-switch)[aria-checked='false'] [class*='_thumb'] {
+body[${ATTR}] button[role='switch'][class*='_switch']:not(.yp-switch):not([hidden])[aria-checked='false'] [class*='_thumb'] {
   background: url('${ASSET}/deco-toggle-knob.png') center / contain no-repeat;
 }
-body[${ATTR}] button[role='switch']:not(.yp-switch)[aria-checked='true'] [class*='_thumb'] {
+body[${ATTR}] button[role='switch'][class*='_switch']:not(.yp-switch):not([hidden])[aria-checked='true'] [class*='_thumb'] {
   background: url('${ASSET}/deco-toggle-knob.png') center / contain no-repeat;
   transform: translateX(24px);
   filter: none;
@@ -810,6 +812,25 @@ body[${ATTR}] .yp-card {
   border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
   border-radius: 0;
 }
+body[${ATTR}] .yp-upd-btn,
+body[${ATTR}] .yp-upd-badge,
+body[${ATTR}] .yp-upd-bar,
+body[${ATTR}] .yp-upd-fill { border-radius: 0; }
+body[${ATTR}] .yp-upd-badge { background: rgba(122, 74, 43, .14); color: #7A4632; }
+body[${ATTR}][data-ds-dark-theme] .yp-upd-badge { background: rgba(232, 179, 106, .18); color: #FFE9C0; }
+body[${ATTR}] .yp-upd-btn-primary {
+  border-color: #3D1A1C;
+  background: #5B2B2A;
+  color: #FFEBC4;
+}
+body[${ATTR}] .yp-upd-btn-primary:hover:not(:disabled) { background: #74423A; color: #FFF7E2; opacity: 1; }
+body[${ATTR}][data-ds-dark-theme] .yp-upd-btn-primary {
+  border-color: #B57520;
+  background: #E8A33D;
+  color: #2B1E14;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-upd-btn-primary:hover:not(:disabled) { background: #FFC96E; color: #1F140C; opacity: 1; }
+body[${ATTR}] .yp-upd-fill { background: linear-gradient(90deg, #E08914, #FFB84D); }
 /* 工作台终端的 shell 选单与页签改名框:同一套迷你木框 / 方角 */
 body[${ATTR}] .yp-wb-termmenu {
   border: 7px solid transparent;
@@ -1318,12 +1339,13 @@ body[${ATTR}] [class*='_rightbarCol'] :is([class*='_statusLine'], [class*='_stat
   border-radius: 0;
 }
 
-/* ---- 会话顶部「对话 / 轨迹」页签(0.1.6 header._tabs > button._tab[role=tab]):原生是文字 +
-   底下一道 2px 橙线。改成游戏菜单页签:每个页签一枚迷你木框,选中压深、橙字、加粗,原生
-   下划线(::after)收掉;上面给侧栏 _tab 写的"顶部橙线"规则在这里也要抵消 ---- */
-body[${ATTR}] header[class*='_header'] [class*='_tabs'] { gap: 10px; padding-bottom: 2px; }
-body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab'] {
+/* ---- 会话顶部「对话 / 轨迹」页签(0.1.6 为 header._tabs > [role=tab]; 0.2.2 改为
+   [data-conversation-tabs] > [role=tab]):改成游戏菜单页签,每个页签一枚迷你木框,选中压深、
+   橙字、加粗,原生下划线(::after)与右侧栏 _tabActive 顶部橙线一并收掉 ---- */
+body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) { gap: 8px; align-items: center; padding-bottom: 4px; }
+body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab'] {
   min-height: 26px;
+  margin: 0;
   padding: 0 9px;
   border: 6px solid transparent;
   border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
@@ -1332,10 +1354,10 @@ body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab'] {
   color: var(--dsw-alias-label-secondary);
   font-weight: 500;
 }
-body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab']::after,
-body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab']::before { display: none; }
-body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab']:hover { background: rgba(224, 137, 20, .1); }
-body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab'][aria-selected='true'] {
+body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab']::after,
+body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab']::before { display: none; }
+body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab']:hover { background: rgba(224, 137, 20, .1); }
+body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab'][aria-selected='true'] {
   border-top-color: transparent;
   background: rgba(224, 137, 20, .18);
   color: #E08914;
@@ -1347,7 +1369,7 @@ body[${ATTR}] header[class*='_header'] [class*='_tabs'] > [role='tab'][aria-sele
 /* 工具条:时长 / 轮次 / 调用 三钮做成迷你木框按钮;按下(aria-pressed / aria-checked)
    压深并换橙字——和滑块触发钮同一套 */
 /* ⚠️只认 button:_toggleIcon / _actionIcon / _controlTrack 这些子元素同前缀,子串会一起套框 */
-body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) :is(button[class*='_toggle'], button[class*='_action'], button[class*='_control']) {
+body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) :is(button[class*='_toggle'], button[class*='_action'], button[class*='_control']):not([hidden]) {
   min-height: 22px;
   padding: 0 3px;
   border: 5px solid transparent;

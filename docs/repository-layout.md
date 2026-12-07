@@ -29,7 +29,7 @@ YPuddin-dsh-tools/
 
 | 功能 | 宿主 | 浏览器（`src/client/`） |
 | --- | --- | --- |
-| 设置与版本 | `settings.ts`、`settings-compat.ts`、`config-route.ts`、`constants.ts` | `store.ts`、`card.ts`、`index.ts` |
+| 设置与版本 | `settings.ts`、`settings-compat.ts`、`config-route.ts`、`constants.ts`、`self-update.ts` | `store.ts`、`card.ts`、`index.ts` |
 | 原生优化/思考强度 | `native-optimize.ts`、`model-probe.ts`、`effort-route.ts`、`turn-times.ts` | `ui-optimize.ts`、`model-seat.ts`、`paste-file.ts`、`turn-status.ts` |
 | 第三方模型/视觉/预设 | `sandbox-escalation.ts`、`windows-sandbox-acl.ts`、`vision-retirement.ts`、`model-catalog.ts`、`sub-tune.ts`、`lite-preset.ts` | `ui-optimize-page.ts` |
 | 插件/MCP/Skills | `plugins.ts`、`mcp.ts`、`skills.ts`、`manage-shared.ts` | `*-page.ts`、`manage-client.ts` |

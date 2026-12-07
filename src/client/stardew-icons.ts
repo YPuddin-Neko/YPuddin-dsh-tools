@@ -25,9 +25,25 @@ const MENU_ACTIONS: Record<string, string> = {
   '联系我们': 'deco-mail', 'contact us': 'deco-mail',
   '登录': 'deco-star', 'sign in': 'deco-star',
   '退出登录': 'deco-stop', 'sign out': 'deco-stop',
+  '浏览更多插件': 'deco-command', 'browse other plugins': 'deco-command',
+  '创建你的插件': 'deco-plus', 'create your plugin': 'deco-plus',
+  '插件': 'deco-command', 'plugins': 'deco-command',
+  '自动化任务': 'deco-coffee', 'automation tasks': 'deco-coffee',
   '安装第三方插件': 'deco-attach', 'install a third-party plugin': 'deco-attach',
   '让 agent 创建插件': 'deco-hammer', 'let the agent create a plugin': 'deco-hammer',
   '复制 session id': 'deco-attach', 'copy session id': 'deco-attach',
+  '复制文件路径': 'deco-attach', 'copy file path': 'deco-attach',
+  '复制文件夹路径': 'deco-attach', 'copy folder path': 'deco-attach',
+  '重命名': 'deco-hammer', 'rename': 'deco-hammer',
+  '编辑': 'deco-hammer', 'edit': 'deco-hammer',
+  '分叉会话': 'deco-plus', 'fork session': 'deco-plus',
+  '归档会话': 'deco-chest', 'archive session': 'deco-chest',
+  '取消归档': 'deco-chest-open', 'unarchive': 'deco-chest-open', 'unarchive session': 'deco-chest-open',
+  '置顶会话': 'deco-star', 'pin session': 'deco-star',
+  '取消置顶': 'deco-star', 'unpin': 'deco-star', 'unpin session': 'deco-star',
+  '删除工作区': 'deco-stop', 'delete workspace': 'deco-stop',
+  '删除任务': 'deco-stop', 'delete task': 'deco-stop',
+  '删除': 'deco-stop', 'delete': 'deco-stop',
 }
 const normalized = (value: string | null | undefined): string => value?.trim().toLowerCase() ?? ''
 
@@ -80,12 +96,14 @@ export function installStardewIcons(): () => void {
       if (icon !== undefined) setIcon(glyph ?? seat, icon)
     }
     for (const row of document.querySelectorAll("[role='menuitem']:has([class*='_itemLabel'])")) {
-      const label = row.querySelector("[class*='_optionLabelText']") ?? row.querySelector("[class*='_itemLabel']")
+      const label = row.querySelector("[class*='_optionLabelText']")
+        ?? row.querySelector("[class*='_entryTitle']")
+        ?? row.querySelector("[class*='_itemLabel']")
       const icon = PERMISSIONS[normalized(label?.textContent)]
         ?? MENU_ACTIONS[normalized(label?.textContent)]
         ?? MENU_ACTIONS[normalized(label?.firstElementChild?.firstElementChild?.textContent)]
       const glyph = row.querySelector("[class*='_itemIcon']")
-      if (icon !== undefined) setIcon(glyph ?? row, icon)
+      if (icon !== undefined && glyph !== null) setIcon(glyph, icon)
     }
     for (const menu of document.querySelectorAll("[role='menu']")) {
       const rows = Array.from(menu.querySelectorAll("[role='menuitem']"))

@@ -14,8 +14,10 @@
  */
 
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { isMap, isSeq, type parseDocument } from 'yaml'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { isMap, isSeq, parseDocument } from 'yaml'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
 import { afterConfigChange, readSettingsNamespace } from './settings-compat.ts'
@@ -23,7 +25,7 @@ import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-web'
 import type { WebSearchProvider, WebSearchRequest, WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
 import type { HeadlessBrowser } from './browser-host.ts'
-import { readPatch, withPatchLock, writePatch, setOwnedConfigOverride } from './manage-shared.ts'
+import { patchPath, profileDir, readPatch, withPatchLock, writePatch, setOwnedConfigOverride } from './manage-shared.ts'
 import type { ToolsSettings } from './settings.ts'
 
 /** Provider 注册 id;`web.searchProvider` 指到它即选中必应。 */
@@ -266,9 +268,31 @@ export function installWebSearchBing(ctx: Context, scope: SettingsScope<ToolsSet
   return async () => {
     disposed = true
     unwatch()
-    // Disposal can run inside HMR. Only clean the file here: waiting for an
-    // editor task queued behind that same transaction would deadlock reload.
-    await applySearchProviderPatch(ctx, false).catch(() => undefined)
+    // Disposal can run inside PluginManager.setBundleEnabled/removeBundle while it
+    // holds `package.json.lock`. Awaiting `withPatchLock` here would self-deadlock
+    // for 10s. Skip entirely when no Bing override exists, and defer cleanup past
+    // the active lock using captured profile paths when one does exist.
+    const base = readSettingsNamespace(ctx, WEB_ROW_ID, 'base') ?? { fetchProvider: 'http' }
+    const capturedDir = profileDir()
+    const capturedPatch = patchPath()
+    let needsCleanup = false
+    try {
+      needsCleanup = reconcileBingPatch(await readPatch(), false, base)
+    } catch {
+      needsCleanup = false
+    }
+    if (needsCleanup) {
+      const timer = setTimeout(() => {
+        void withFileLock(join(capturedDir, 'package.json'), async () => {
+          const raw = await readFile(capturedPatch, 'utf8').catch(() => '[]\n')
+          const doc = parseDocument(raw.trim().length > 0 ? raw : '[]\n')
+          if (doc.errors.length === 0 && isSeq(doc.contents) && reconcileBingPatch(doc, false, base)) {
+            await writeFileAtomic(capturedPatch, doc.toString(), { mode: 0o600 })
+          }
+        }, { waitMs: 10_000 }).catch(() => undefined)
+      }, 50)
+      timer.unref?.()
+    }
     await fiber.dispose()
   }
 }

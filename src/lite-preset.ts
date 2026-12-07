@@ -15,11 +15,111 @@ import { childModelDefaults, tunePresetPlugins } from './sub-tune.ts'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
-import type { SettingsScope } from './settings-compat.ts'
+import { afterConfigChange, type SettingsPathOp, type SettingsScope } from './settings-compat.ts'
 import type { ToolsSettings } from './settings.ts'
+import { patchPath, profileDir } from './manage-shared.ts'
+import { isSelfUpdateInProgress, PACKAGE_NAME } from './self-update.ts'
 
 /** 预设目录名 = 预设 id(下拉里的内部标识;显示名在 preset.yml)。 */
 export const LITE_PRESET_ID = 'yp-lite'
+export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
+const CORDIS_ORIGINAL = Symbol.for('cordis.original')
+
+export interface PresetSettingsServiceLike {
+  describe?: () => readonly { ns: string; value: unknown; revision?: number }[]
+  mutate?: (namespace: string, ops: readonly SettingsPathOp[], expectedRevision?: number) => Promise<void>
+  update?: (namespace: string, patch: object, expectedRevision?: number) => Promise<void>
+}
+
+function unwrapService<T>(service: T | undefined): T | undefined {
+  if (service === undefined || service === null) return undefined
+  const original = (service as Record<symbol, unknown>)[CORDIS_ORIGINAL]
+  return (typeof original === 'object' && original !== null ? original : service) as T
+}
+
+/**
+ * Check whether this plugin is disabled or removed in the profile manifest / user patch,
+ * distinguishing an intentional plugin disable/uninstall from a normal DSH process shutdown.
+ */
+export async function isPluginDisabledInProfile(
+  dir: string = profileDir(),
+  userPatchPath: string = patchPath(),
+): Promise<boolean> {
+  try {
+    const rawPkg = await readFile(join(dir, 'package.json'), 'utf8')
+    const manifest = JSON.parse(rawPkg) as { dsh?: { profile?: { bundles?: unknown } } }
+    const bundles = manifest.dsh?.profile?.bundles
+    if (Array.isArray(bundles) && !bundles.includes(PACKAGE_NAME)) return true
+  } catch {
+    // Missing/unreadable manifest does not prove an intentional disable.
+  }
+  try {
+    const rawPatch = await readFile(userPatchPath, 'utf8')
+    const rows = parse(rawPatch) as unknown
+    if (Array.isArray(rows)) {
+      let disabled: boolean | undefined
+      for (const row of rows) {
+        if (typeof row !== 'object' || row === null) continue
+        const rec = row as Record<string, unknown>
+        if (rec.id === 'ypuddin-dsh-tools' || rec.name === PACKAGE_NAME) {
+          if (typeof rec.disabled === 'boolean') disabled = rec.disabled
+        }
+      }
+      if (disabled === true) return true
+    }
+  } catch {
+    // Ignore missing/corrupt patch file during cleanup.
+  }
+  return false
+}
+
+/**
+ * If DSH's saved default preset (`agent-preset-registry.selectedDefault`) currently points
+ * to `yp-lite`, unset it so subsequent new sessions fall back to DSH's built-in default
+ * instead of failing with an unknown preset error after this plugin or preset is disabled.
+ */
+export async function resetDefaultPresetIfLite(
+  service: PresetSettingsServiceLike | undefined,
+  log: (line: string) => void = () => undefined,
+  hmrCtx?: Context,
+  initialDelayMs = 0,
+): Promise<boolean> {
+  if (service === undefined || typeof service.describe !== 'function') return false
+  const delays = initialDelayMs > 0 ? [initialDelayMs, 200, 600, 1500] : [0, 150, 500, 1200]
+  for (let attempt = 0; attempt < delays.length; attempt += 1) {
+    const delay = delays[attempt] ?? 0
+    if (delay > 0) await new Promise(resolveDelay => setTimeout(resolveDelay, delay))
+    const entry = service.describe().find(item => item.ns === AGENT_PRESET_SETTINGS_NS)
+    const value = entry?.value
+    const selectedDefault = typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>).selectedDefault
+      : undefined
+    if (selectedDefault !== LITE_PRESET_ID) return false
+    try {
+      if (typeof service.mutate === 'function') {
+        await afterConfigChange(
+          () => service.mutate!(AGENT_PRESET_SETTINGS_NS, [{ op: 'unset', path: ['selectedDefault'] }], entry?.revision),
+          hmrCtx,
+        )
+      } else if (typeof service.update === 'function') {
+        await afterConfigChange(
+          () => service.update!(AGENT_PRESET_SETTINGS_NS, { selectedDefault: 'standard' }, entry?.revision),
+          hmrCtx,
+        )
+      } else {
+        return false
+      }
+      log('lite-preset: 已将默认预设恢复为 DSH 内置默认值')
+      return true
+    } catch (error) {
+      if (attempt === delays.length - 1) {
+        log(`lite-preset: 恢复默认预设失败: ${error instanceof Error ? error.message : String(error)}`)
+        return false
+      }
+    }
+  }
+  return false
+}
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
 const MANAGED_MARK = 'yp-managed: v8'
@@ -296,7 +396,15 @@ async function apply(on: boolean, log: (line: string) => void): Promise<void> {
  * @returns 卸载器(停止监听并释放预设注册;用户接管的文件保留)。
  */
 export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettings>, log: (line: string) => void): () => void {
+  // Capture unwrapped root settings service up front so disposal cleanup can still
+  // unset `agent-preset-registry.selectedDefault` after this plugin fiber tears down.
+  const readCtx = (c: Context, key: string): unknown =>
+    typeof (c as { get?: (k: string) => unknown }).get === 'function' ? (c as { get: (k: string) => unknown }).get(key) : undefined
+  const rawSettings = unwrapService(readCtx(ctx, 'settings') as PresetSettingsServiceLike | undefined)
+  const rawHmr = unwrapService(readCtx(ctx, 'hmr'))
+  const hmrCarrier = rawHmr === undefined ? undefined : ({ get: (key: string) => key === 'hmr' ? rawHmr : undefined } as unknown as Context)
   const fiber = ctx.inject(['agentPresets'], child => {
+    const activeSettings = unwrapService(readCtx(child, 'settings') as PresetSettingsServiceLike | undefined) ?? rawSettings
     let stopped = false
     let last: string | undefined
     let unregister: (() => Promise<void>) | undefined
@@ -311,7 +419,11 @@ export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettin
         if (stopped) return
         if (unregister !== undefined) { await unregister(); unregister = undefined }
         await apply(on, log)
-        if (!on || stopped) return
+        if (!on) {
+          await resetDefaultPresetIfLite(activeSettings, log, child)
+          return
+        }
+        if (stopped) return
         const dir = litePresetDir()
         const plugins = tunePresetPlugins(parse(await readFile(join(dir, 'agent.cordis.yml'), 'utf8')), defaults, {}, LITE_PRESET_ID)
         const meta = parse(await readFile(join(dir, 'preset.yml'), 'utf8'))
@@ -321,7 +433,18 @@ export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettin
     child.effect(() => {
       const unwatch = scope.watch(sync)
       sync()
-      return async () => { stopped = true; unwatch(); await chain; await unregister?.() }
+      return async () => {
+        stopped = true
+        unwatch()
+        await chain
+        await unregister?.()
+        const currentDir = profileDir()
+        if (!isSelfUpdateInProgress(currentDir) && await isPluginDisabledInProfile(currentDir, patchPath())) {
+          // Run outside the HMR disposal transaction without relying on disposed `child`.
+          // Give PluginManager ~50ms to release `package.json.lock` before mutating settings.
+          void resetDefaultPresetIfLite(activeSettings, log, hmrCarrier, 50)
+        }
+      }
     })
   })
   return () => { void fiber.dispose() }

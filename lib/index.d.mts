@@ -22,6 +22,16 @@ declare const CONFIG_ROUTE_PATH = "/ypuddin/settings";
 /** String/symbol keyed dictionary type. */
 type Dict<T = any, K extends string | symbol = string> = { [key in K]: T; };
 //#endregion
+//#region src/settings-compat.d.ts
+type SettingsPathOp = {
+  op: 'set';
+  path: readonly string[];
+  value: unknown;
+} | {
+  op: 'unset';
+  path: readonly string[];
+};
+//#endregion
 //#region src/remote-access.d.ts
 /** The remote-access fields (the subset the reverse proxy reads). */
 interface RemoteAccessSettings {
@@ -579,6 +589,149 @@ declare function validThemeRel(rel: string): boolean;
 /** Web route the rail-time client half reads (`GET ?session=<id>`). */
 declare const TURN_TIMES_ROUTE_PATH = "/ypuddin/turn-times";
 //#endregion
+//#region src/lite-preset.d.ts
+/** 预设目录名 = 预设 id(下拉里的内部标识;显示名在 preset.yml)。 */
+declare const LITE_PRESET_ID = "yp-lite";
+interface PresetSettingsServiceLike {
+  describe?: () => readonly {
+    ns: string;
+    value: unknown;
+    revision?: number;
+  }[];
+  mutate?: (namespace: string, ops: readonly SettingsPathOp[], expectedRevision?: number) => Promise<void>;
+  update?: (namespace: string, patch: object, expectedRevision?: number) => Promise<void>;
+}
+/**
+ * Check whether this plugin is disabled or removed in the profile manifest / user patch,
+ * distinguishing an intentional plugin disable/uninstall from a normal DSH process shutdown.
+ */
+declare function isPluginDisabledInProfile(dir?: string, userPatchPath?: string): Promise<boolean>;
+/**
+ * If DSH's saved default preset (`agent-preset-registry.selectedDefault`) currently points
+ * to `yp-lite`, unset it so subsequent new sessions fall back to DSH's built-in default
+ * instead of failing with an unknown preset error after this plugin or preset is disabled.
+ */
+declare function resetDefaultPresetIfLite(service: PresetSettingsServiceLike | undefined, log?: (line: string) => void, hmrCtx?: Context, initialDelayMs?: number): Promise<boolean>;
+//#endregion
+//#region src/self-update.d.ts
+/** HTTP route for checking and triggering plugin self-updates. */
+declare const SELF_UPDATE_ROUTE_PATH = "/ypuddin/self-update";
+type InstallKind = 'managed' | 'local-link' | 'unmanaged';
+type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'removing' | 'installing' | 'restoring' | 'done' | 'error';
+interface InstallSourceInfo {
+  kind: InstallKind;
+  spec?: string;
+  canAutoUpdate: boolean;
+  reason?: string;
+}
+interface ReleaseInfo {
+  version: string;
+  tagName: string;
+  releaseUrl: string;
+  assetName: string;
+  assetUrl: string;
+  assetSize?: number;
+  assetDigest?: string;
+  publishedAt?: string;
+  releaseNotes?: string;
+}
+interface SelfUpdateStatus {
+  currentVersion: string;
+  installKind: InstallKind;
+  canAutoUpdate: boolean;
+  reason?: string;
+  phase: UpdatePhase;
+  latestVersion?: string;
+  hasUpdate?: boolean;
+  releaseUrl?: string;
+  publishedAt?: string;
+  downloadedBytes?: number;
+  totalBytes?: number;
+  message?: string;
+  needsRestart?: boolean;
+  needsRefresh?: boolean;
+  error?: string;
+  updatedAt: number;
+}
+interface PluginManagerChangeResult {
+  changed?: boolean;
+  application?: string;
+  stage?: string;
+  version?: string;
+  error?: {
+    code?: string;
+    diagnostic?: string;
+    message?: string;
+  };
+  packageResult?: {
+    output?: string;
+    exitCode?: number | null;
+  };
+}
+interface PluginManagerLike {
+  installBundle(spec: string, options?: {
+    enabled?: boolean;
+    saveExact?: boolean;
+    expected?: {
+      name: string;
+      version?: string;
+    };
+  }): Promise<PluginManagerChangeResult>;
+  removeBundle(name: string): Promise<PluginManagerChangeResult>;
+}
+interface SelfUpdateDeps {
+  currentVersion?: string;
+  profileDir?: () => string;
+  updatesDir?: () => string;
+  releaseApiUrl?: string;
+  allowLoopbackDownloads?: boolean;
+  fetch?: typeof fetch;
+  getPluginManager?: () => PluginManagerLike | undefined;
+  hasHmr?: () => boolean;
+  logger?: {
+    info(msg: string): void;
+    warn(msg: string): void;
+  };
+}
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+/** Parse a strict semver string (optional leading `v`). */
+declare function parseSemver(raw: string): ParsedSemver | null;
+/** Compare two semver strings: >0 if `a > b`, <0 if `a < b`, 0 if equal (or invalid). */
+declare function compareSemver(a: string, b: string): number;
+/** Validate that a release download URL stays on official GitHub release hosts (or loopback in tests). */
+declare function isAllowedReleaseAssetUrl(rawUrl: string, allowLoopback?: boolean): boolean;
+/** Extract the expected release tarball asset from a GitHub Releases API payload. */
+declare function parseLatestRelease(payload: unknown, allowLoopback?: boolean): ReleaseInfo | null;
+/** Determine whether the current profile's installation of this plugin can be auto-updated safely. */
+declare function inspectInstallSource(dir: string): Promise<InstallSourceInfo>;
+/** Stateful coordinator for checking releases and executing safe self-updates for one profile. */
+declare class SelfUpdater {
+  private readonly currentVersion;
+  private readonly getProfileDir;
+  private readonly getUpdatesDir;
+  private readonly releaseApiUrl;
+  private readonly allowLoopback;
+  private readonly fetchImpl;
+  private readonly getPluginManager;
+  private readonly hasHmr;
+  private readonly logger;
+  constructor(deps?: SelfUpdateDeps);
+  private slot;
+  private updateStatus;
+  getStatus(): Promise<SelfUpdateStatus>;
+  checkForUpdates(): Promise<SelfUpdateStatus>;
+  cancel(): SelfUpdateStatus;
+  startUpdate(): Promise<SelfUpdateStatus>;
+  private executeUpdate;
+}
+/** Register `/ypuddin/self-update` on DSH's webServer. */
+declare function installSelfUpdate(ctx: Context, deps?: Partial<SelfUpdateDeps>): () => void;
+//#endregion
 //#region src/index.d.ts
 declare const name = "ypuddin-dsh-tools";
 declare const inject: string[];
@@ -592,4 +745,4 @@ declare const inject: string[];
  */
 declare function apply(ctx: Context, config: ToolsConfig): void;
 //#endregion
-export { ARCHIVE_DELETE_ROUTE_PATH, type AclDiagnosisSummary, type AclRepairOutcome, type AclRepairRequest, type AllowlistRule, CONFIG_ROUTE_PATH, Config, type ConfigTier, MEMORY_ROUTE_PATH, type MemoryItem, type MemorySettingsSlice, PLUGIN_VERSION, type RemoteAccessSettings, SETTINGS_NAMESPACE, THEME_ASSET_ROUTE_PATH, TURN_TIMES_ROUTE_PATH, type ToolsConfig, type ToolsSettings, WORKBENCH_ROUTE_PATH, type WindowsAclRepairDeps, WindowsSandboxAclRepairer, apply, attachWindowsSandboxConfineRepair, backupDirectoryFor, buildAllowMatcher, classifyConfigRequest, encodeSessionSegment, extractGrantWritePath, inject, injectClientShims, isLoopbackHostname, isWindowsAclWorkspaceGrantFailure, isWithinRoot, isWithinWindowsRoot, loopbackTargetFor, name, normalizeEscalationArguments, normalizeRemoteAddress, parseAclDiagnosisSummary, parseAllowlistEntry, projectEscalationParameters, resolveRelPath, resolveWindowsPowerShell, sampleOwnHostnames, validThemeRel, validateMemorySettings, validateRemoteAccessSettings, validateToolsSettings, viableTargets };
+export { ARCHIVE_DELETE_ROUTE_PATH, type AclDiagnosisSummary, type AclRepairOutcome, type AclRepairRequest, type AllowlistRule, CONFIG_ROUTE_PATH, Config, type ConfigTier, type InstallKind, type InstallSourceInfo, LITE_PRESET_ID, MEMORY_ROUTE_PATH, type MemoryItem, type MemorySettingsSlice, PLUGIN_VERSION, type PluginManagerLike, type ReleaseInfo, type RemoteAccessSettings, SELF_UPDATE_ROUTE_PATH, SETTINGS_NAMESPACE, type SelfUpdateDeps, type SelfUpdateStatus, SelfUpdater, THEME_ASSET_ROUTE_PATH, TURN_TIMES_ROUTE_PATH, type ToolsConfig, type ToolsSettings, WORKBENCH_ROUTE_PATH, type WindowsAclRepairDeps, WindowsSandboxAclRepairer, apply, attachWindowsSandboxConfineRepair, backupDirectoryFor, buildAllowMatcher, classifyConfigRequest, compareSemver, encodeSessionSegment, extractGrantWritePath, inject, injectClientShims, inspectInstallSource, installSelfUpdate, isAllowedReleaseAssetUrl, isLoopbackHostname, isPluginDisabledInProfile, isWindowsAclWorkspaceGrantFailure, isWithinRoot, isWithinWindowsRoot, loopbackTargetFor, name, normalizeEscalationArguments, normalizeRemoteAddress, parseAclDiagnosisSummary, parseAllowlistEntry, parseLatestRelease, parseSemver, projectEscalationParameters, resetDefaultPresetIfLite, resolveRelPath, resolveWindowsPowerShell, sampleOwnHostnames, validThemeRel, validateMemorySettings, validateRemoteAccessSettings, validateToolsSettings, viableTargets };

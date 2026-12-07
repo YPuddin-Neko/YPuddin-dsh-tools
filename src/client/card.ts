@@ -1,18 +1,240 @@
 /**
- * The plugin card (设置 → 插件) — the way in to every toolbox feature. It carries
+ * The plugin card (设置 → 内置插件) — the way in to every toolbox feature. It carries
  * one compact chip per feature (远程访问 / 沙盒升级修复 / 原生功能优化 /
- * 插件管理 / MCP 管理 / Skills 管理 / Git 工具 / 会话归档 / 文件工作台 / 宠物);
- * turning a feature on is what makes its settings section appear in the nav.
+ * 插件管理 / MCP 管理 / Skills 管理 / Git 工具 / 文件工作台 / 记忆 / 主题 / 宠物)
+ * plus an inline version & one-click GitHub Release update bar.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/card
  */
 
-import { createElement, useState } from 'react'
+import { createElement, useEffect, useRef, useState } from 'react'
+import pkg from '../../package.json' with { type: 'json' }
 import { useStore } from './store.ts'
 import type { Props } from './store.ts'
 import { Chevron, FeatureChip } from './ui.ts'
 
-/** The collapsible toolbox card with its per-feature chips and the restart hint. */
+const SELF_UPDATE_ROUTE = '/ypuddin/self-update'
+const CLIENT_VERSION: string = pkg.version
+const ACTIVE_PHASES = new Set(['checking', 'downloading', 'removing', 'installing', 'restoring'])
+const SWAP_PHASES = new Set(['removing', 'installing', 'restoring'])
+
+interface SelfUpdateStatus {
+  currentVersion: string
+  installKind: 'managed' | 'local-link' | 'unmanaged'
+  canAutoUpdate: boolean
+  reason?: string
+  phase: 'idle' | 'checking' | 'downloading' | 'removing' | 'installing' | 'restoring' | 'done' | 'error'
+  latestVersion?: string
+  hasUpdate?: boolean
+  releaseUrl?: string
+  downloadedBytes?: number
+  totalBytes?: number
+  message?: string
+  needsRestart?: boolean
+  needsRefresh?: boolean
+  error?: string
+}
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+/** Inline version & GitHub Release self-update bar inside the toolbox card. */
+function UpdateBar(props: { store: Props['store'] }) {
+  const [status, setStatus] = useState<SelfUpdateStatus | null>(null)
+  const [reloading, setReloading] = useState(false)
+  const [busyAction, setBusyAction] = useState(false)
+  const mounted = useRef(true)
+  const swapSince = useRef<number | null>(null)
+
+  const readStatus = async (): Promise<SelfUpdateStatus | null> => {
+    const res = await fetch(SELF_UPDATE_ROUTE)
+    const ct = res.headers.get('content-type') ?? ''
+    if (!res.ok || !ct.includes('application/json')) return null
+    return await res.json() as SelfUpdateStatus
+  }
+
+  useEffect(() => {
+    mounted.current = true
+    void readStatus().then((next) => {
+      if (mounted.current && next !== null) setStatus(next)
+    }).catch(() => undefined)
+    return () => { mounted.current = false }
+  }, [])
+
+  const phase = status?.phase ?? 'idle'
+  const polling = ACTIVE_PHASES.has(phase) || reloading
+
+  useEffect(() => {
+    if (!polling) return undefined
+    const timer = setInterval(() => {
+      void readStatus().then((next) => {
+        if (!mounted.current) return
+        if (next === null) {
+          // During HMR remove+install, the route briefly returns 404/HTML while swapping fibers.
+          if (SWAP_PHASES.has(phase) || reloading) {
+            if (swapSince.current === null) swapSince.current = Date.now()
+            if (Date.now() - swapSince.current > 90_000) {
+              setReloading(false)
+              setStatus(prev => prev === null ? null : {
+                ...prev,
+                phase: 'error',
+                error: '等待新版本插件重载超时，请手动刷新页面或重启 DSH 确认版本',
+              })
+            } else {
+              setReloading(true)
+            }
+          }
+          return
+        }
+        swapSince.current = null
+        setReloading(false)
+        setStatus(next)
+        if (next.phase === 'done' || next.currentVersion !== CLIENT_VERSION) {
+          void props.store.load()
+        }
+      }).catch(() => {
+        if (mounted.current && (SWAP_PHASES.has(phase) || reloading)) setReloading(true)
+      })
+    }, 600)
+    return () => { clearInterval(timer) }
+  }, [polling, phase, reloading, props.store])
+
+  const sendAction = async (action: 'check' | 'update' | 'cancel') => {
+    setBusyAction(true)
+    try {
+      const res = await fetch(SELF_UPDATE_ROUTE, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      const ct = res.headers.get('content-type') ?? ''
+      if (ct.includes('application/json')) {
+        const next = await res.json() as SelfUpdateStatus & { error?: string }
+        if (mounted.current && typeof next.phase === 'string') {
+          if (action === 'update') swapSince.current = null
+          setStatus(next)
+        } else if (mounted.current && typeof next.error === 'string') {
+          setStatus(prev => ({
+            currentVersion: prev?.currentVersion ?? CLIENT_VERSION,
+            installKind: prev?.installKind ?? 'unmanaged',
+            canAutoUpdate: prev?.canAutoUpdate ?? false,
+            phase: 'error',
+            error: next.error,
+          }))
+        }
+      } else if (mounted.current) {
+        setStatus(prev => ({
+          currentVersion: prev?.currentVersion ?? CLIENT_VERSION,
+          installKind: prev?.installKind ?? 'unmanaged',
+          canAutoUpdate: prev?.canAutoUpdate ?? false,
+          phase: 'error',
+          error: `更新服务暂不可用（HTTP ${String(res.status)}），请重启 DSH 后重试`,
+        }))
+      }
+    } catch (error) {
+      if (mounted.current) {
+        setStatus(prev => ({
+          currentVersion: prev?.currentVersion ?? CLIENT_VERSION,
+          installKind: prev?.installKind ?? 'unmanaged',
+          canAutoUpdate: prev?.canAutoUpdate ?? false,
+          phase: 'error',
+          error: `请求失败：${error instanceof Error ? error.message : String(error)}`,
+        }))
+      }
+    } finally {
+      if (mounted.current) setBusyAction(false)
+    }
+  }
+
+  const versionText = `v${status?.currentVersion ?? CLIENT_VERSION}`
+  const isDownloading = phase === 'downloading'
+  const isUpdating = isDownloading || SWAP_PHASES.has(phase) || reloading
+  const pct = isDownloading && status?.totalBytes && status.totalBytes > 0 && status.downloadedBytes !== undefined
+    ? Math.min(100, Math.round((status.downloadedBytes / status.totalBytes) * 100))
+    : undefined
+
+  let detailText: string | undefined
+  if (reloading) detailText = '正在重载新版本插件…'
+  else if (isDownloading) {
+    detailText = status?.totalBytes && status.downloadedBytes !== undefined
+      ? `正在下载 ${formatMb(status.downloadedBytes)} / ${formatMb(status.totalBytes)} (${String(pct ?? 0)}%)`
+      : status?.downloadedBytes !== undefined
+        ? `正在下载 ${formatMb(status.downloadedBytes)}…`
+        : '正在连接下载…'
+  } else if (status?.phase === 'error') detailText = status.error
+  else if (status?.message) detailText = status.message
+  else if (status !== null && !status.canAutoUpdate && status.reason) detailText = status.reason
+
+  const hasUpdate = status?.hasUpdate === true && typeof status.latestVersion === 'string'
+
+  return createElement('div', { className: 'yp-upd', 'data-phase': reloading ? 'reloading' : phase },
+    createElement('div', { className: 'yp-upd-row' },
+      createElement('div', { className: 'yp-upd-info' },
+        createElement('span', { className: 'yp-upd-ver' },
+          versionText,
+          hasUpdate ? createElement('span', { className: 'yp-upd-badge' }, `→ v${status.latestVersion}`) : null,
+        ),
+        detailText
+          ? createElement('span', {
+              className: `yp-upd-msg${status?.phase === 'error' ? ' is-err' : status?.phase === 'done' ? ' is-ok' : ''}`,
+              role: status?.phase === 'error' ? 'alert' : 'status',
+            }, detailText)
+          : null,
+      ),
+      createElement('div', { className: 'yp-upd-actions' },
+        isDownloading
+          ? createElement('button', {
+              type: 'button',
+              className: 'yp-upd-btn',
+              disabled: busyAction,
+              onClick: () => { void sendAction('cancel') },
+            }, '取消')
+          : null,
+        status?.phase === 'done' && status.needsRefresh
+          ? createElement('button', {
+              type: 'button',
+              className: 'yp-upd-btn yp-upd-btn-primary',
+              onClick: () => { window.location.reload() },
+            }, '刷新页面')
+          : null,
+        hasUpdate && status?.canAutoUpdate && !isUpdating && status.phase !== 'done'
+          ? createElement('button', {
+              type: 'button',
+              className: 'yp-upd-btn yp-upd-btn-primary',
+              disabled: busyAction,
+              onClick: () => { void sendAction('update') },
+            }, `更新到 v${status.latestVersion}`)
+          : null,
+        !isUpdating
+          ? createElement('button', {
+              type: 'button',
+              className: 'yp-upd-btn',
+              disabled: busyAction || phase === 'checking',
+              onClick: () => { void sendAction('check') },
+            }, phase === 'checking' ? '检查中…' : '检查更新')
+          : !isDownloading
+            ? createElement('span', { className: 'yp-upd-busy' }, '更新中…')
+            : null,
+      ),
+    ),
+    isDownloading
+      ? createElement('div', { className: 'yp-upd-bar', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct ?? 0 },
+          createElement('div', { className: 'yp-upd-fill', style: { width: `${String(pct ?? 8)}%` } }),
+        )
+      : null,
+    status?.phase === 'error' && status.releaseUrl
+      ? createElement('a', {
+          className: 'yp-upd-link',
+          href: status.releaseUrl,
+          target: '_blank',
+          rel: 'noreferrer',
+        }, '打开发布页手动下载 .tgz ↗')
+      : null,
+  )
+}
+
+/** The collapsible toolbox card with its per-feature chips, self-update bar, and restart hint. */
 export function FeatureCard(props: Props) {
   const snapshot = useStore(props.store)
   const [open, setOpen] = useState(false)
@@ -57,7 +279,8 @@ export function FeatureCard(props: Props) {
         createElement(FeatureChip, { label: '主题', checked: themeOn, disabled: busy('themeEnabled'), onChange: (value) => { void toggle('themeEnabled', value) } }),
         createElement(FeatureChip, { label: '宠物', checked: petOn, disabled: busy('petEnabled'), onChange: (value) => { void toggle('petEnabled', value) } }),
       ),
-      snapshot.hint === 'restart' ? createElement('p', { className: 'yp-hint', style: { padding: '0 0 10px' }, role: 'status' }, '插件已更新,重启 DSH 后生效。') : null,
+      createElement(UpdateBar, { store: props.store }),
+      snapshot.hint === 'restart' ? createElement('p', { className: 'yp-hint', style: { padding: '0 0 10px' }, role: 'status' }, '插件已更新，刷新页面或重启 DSH 后生效。') : null,
     ) : null,
   )
 }

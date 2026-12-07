@@ -30,6 +30,26 @@ const CSS = `
 .yp-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:6px;padding:8px 0 10px}
 .yp-chip{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-3);padding:4px 10px;font-size:13px;line-height:1.4}
 .yp-chip-label{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-primary)}
+.yp-upd{border-top:1px solid var(--dsw-alias-border-l2);padding:8px 0 10px;display:flex;flex-direction:column;gap:6px}
+.yp-upd-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.yp-upd-info{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 200px;flex-wrap:wrap}
+.yp-upd-ver{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.yp-upd-badge{padding:1px 6px;border-radius:999px;background:rgba(139,92,246,.14);color:#7c3aed;font-size:11px;font-weight:600}
+body[data-ds-dark-theme] .yp-upd-badge{background:rgba(168,85,247,.2);color:#c084fc}
+.yp-upd-msg{font-size:12px;line-height:1.4;color:var(--dsw-alias-label-tertiary);min-width:0;word-break:break-word}
+.yp-upd-msg.is-err{color:var(--dsw-alias-label-error,#d54941)}
+.yp-upd-msg.is-ok{color:var(--dsw-alias-state-success-primary,#2f855a)}
+.yp-upd-actions{display:flex;align-items:center;gap:6px;flex:none}
+.yp-upd-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:4px 10px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.3;cursor:pointer;transition:background .15s,border-color .15s}
+.yp-upd-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
+.yp-upd-btn:disabled{opacity:.5;cursor:default}
+.yp-upd-btn-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill,#3b6ad4);color:var(--dsw-alias-label-primary-foreground,#fff);font-weight:600}
+.yp-upd-btn-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-button-primary-fill,#3b6ad4));opacity:.92}
+.yp-upd-busy{font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.yp-upd-bar{height:5px;border-radius:999px;background:var(--dsw-alias-border-l2);overflow:hidden}
+.yp-upd-fill{height:100%;border-radius:inherit;background:linear-gradient(90deg,#3b82f6,#8b5cf6);transition:width .16s linear}
+.yp-upd-link{font-size:12px;color:var(--dsw-alias-brand-primary,#3b6ad4);text-decoration:none;align-self:flex-start}
+.yp-upd-link:hover{text-decoration:underline}
 .yp-switch{position:relative;width:36px;height:20px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:2px;background:transparent;cursor:pointer;display:inline-flex;align-items:center;flex-shrink:0;transition:background .16s,border-color .16s}
 .yp-switch[aria-checked='true']{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
 .yp-switch:disabled{opacity:.55;cursor:not-allowed}

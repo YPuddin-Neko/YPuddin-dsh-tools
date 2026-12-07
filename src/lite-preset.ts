@@ -1,10 +1,10 @@
 /**
- * 「轻量模式」：DSH 0.1.7 的精简原生工具预设。
- * 保留文件、检索、Shell、任务收尾、产物交付、技能、目标、网页、计划和子代理；
- * 不加入可持续代理管理、全套交互终端、LSP或需要额外索引后端的历史检索工具。
+ * 「轻量模式」：DSH 0.2.2 的精简原生工具预设。
+ * 保留文件、检索、Shell、任务收尾、产物交付、按需 Office 文档处理、时间与提醒、技能、目标、网页、计划、
+ * 子代理和工作流；不加入全套交互终端、LSP或需要额外索引后端的历史检索工具。
  * 缩短的是默认提示和工具输出预算，不承诺固定的token节省比例。
  *
- * 0.1.7不再扫描旧预设目录。插件保存可编辑YAML，并通过agentPresets注册；
+ * 宿主不扫描旧预设目录。插件保存可编辑YAML，并通过agentPresets注册；
  * 删除文件头的yp-managed标记即交给用户维护，关闭时只清理仍归插件的文件。
  */
 
@@ -22,13 +22,14 @@ import type { ToolsSettings } from './settings.ts'
 export const LITE_PRESET_ID = 'yp-lite'
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v7'
+const MANAGED_MARK = 'yp-managed: v8'
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
-/** Build a complete 0.1.7 composition; platform selection requires no YAML JS tags. */
+/** Build a complete DSH 0.2.2 composition; platform selection requires no YAML JS tags. */
 export const litePresetComposition = (platform: NodeJS.Platform = process.platform): string => `${HEADER}# 轻量模式：保留核心工作能力及完整的后台Shell收尾和产物交付流程。
-# 子代理提供消息与取消工具；不默认增加LSP、历史全文检索或完整终端。
-# 人工修改前删除第一行yp-managed标记；原始参考为web-app/presets/standard.patch.yml。
+# 子代理采用 0.2.2 统一命名(subagent/subagent_fork + send_message/list_agents/wait_agent)；
+# 不默认增加LSP、历史全文检索或完整终端。
+# 人工修改前删除第一行yp-managed标记；原始参考为web-app/presets/standard.patch.yml（DSH 0.2.2）。
 
 - id: persona
   name: '@deepseek-ai/dsh-persona'
@@ -38,12 +39,21 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
       steps: inspect before you edit, prefer targeted edits over rewrites, run the
       relevant check after a change, and report plainly what you did and what you
       could not verify.
+      When a request will take many steps to finish, such as building or fixing a
+      project, call create_goal with the concrete objective before you start, keep
+      working round after round, and mark it complete with update_goal only when it
+      is actually achieved. If you say what you will do next, do it with a tool call
+      in the same response; never end a response on an announcement of the next step.
 
 # 工作区里的 AGENTS.md / CLAUDE.md;上限压到 16KB,小模型吃不下 64KB 的项目说明。
 - id: agent-instructions
   name: '@deepseek-ai/dsh-agent-instructions'
   config:
     maxBytes: 16384
+
+# 当前时间:按会话注入本地日期时间(默认最多每10分钟一次),提醒工具依赖它换算时间。
+- id: time-context
+  name: '@deepseek-ai/dsh-time-context'
 
 - id: tool-${platform === 'win32' ? 'pwsh' : 'bash'}
   name: '@deepseek-ai/dsh-tool-${platform === 'win32' ? 'pwsh' : 'bash'}'
@@ -55,14 +65,25 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 - id: tool-jobs
   name: '@deepseek-ai/dsh-tool-jobs'
 
+# 提醒:schedule_create/list/view/edit,到点后在原会话里作为后续消息送达。
+# 提醒服务与界面在宿主;宿主未提供schedule服务时这四个工具不会注册。
+- id: tool-schedule
+  name: '@deepseek-ai/dsh-tool-schedule'
+
 # 原生交付卡片：仅声明已经存在的文件，不替模型创建文件。
 - id: present
   name: '@deepseek-ai/dsh-tool-present'
   config:
     maxFiles: 4
 
+# Office 文档渲染/转换/重算：按需在加载 Office 技能后才进入工具清单，常态零开销。
+- id: tool-office
+  name: '@deepseek-ai/dsh-tool-office'
+
 - id: tool-fs
   name: '@deepseek-ai/dsh-tool-fs'
+  config:
+    applyPatch: false
 
 - id: tool-fs-search
   name: '@deepseek-ai/dsh-tool-fs-search'
@@ -112,7 +133,7 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
       name: '@deepseek-ai/dsh-plan-mode'
       config:
         section: |
-              You are in plan mode. Stay in plan mode until exit_plan_mode succeeds or the user switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+              You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
 
               Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
 
@@ -124,38 +145,33 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 
               When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
 
-# 子代理:spawn(独立上下文)与 fork(共享上下文)，按宿主协议立即返回ID。
-# send_message用于子代理汇报与后续指令，interrupt_agent用于取消；job_*管理后台Shell。
-# maxDepth 1:限制递归委派，控制小模型的并发与上下文开销。
-# modelSelectionSettings 开着,子代理模型 / 思考档位跟 DSH 设置与本插件的「子代理
-# 模型」走。
-# toolName 故意不叫 subagent:开了 modelSelectionSettings 的 spawn 工具是按 Agent 惰性
-# 注册的,空会话切预设(agentPresets/select)时新旧两个预设的监听器按首次挂载顺序跑,
-# 若新预设先跑,它注册 subagent 时旧预设的同名工具还没摘 → 重名抛错 → 这个会话里
-# spawn 工具消失(官方 cordis→standard 也复现,DSH 上游 bug,源码里
-# TODO(subagent-dup-toolname) 认了)。换个名字两个方向都不碰撞;UI 按 subagent_ 前缀
-# 识别子代理调用,卡片渲染不受影响。
+# 子代理:spawn(独立上下文)与 fork(共享上下文)，按宿主协议立即返回子代理名称，结束后由宿主通知结果。
+# 0.2.2 起 tool-subagent-control 内置 send_message / list_agents / wait_agent，
+# 与 dsh-base 内建的 Agent Team 共享任务板(team_task_*)无工具重名冲突。
+# interrupt 照标准预设关闭，不写 maxDepth 以跟随 DSH「子代理深度」设置(默认1)。
+# modelSelection + modelDiscovery 照标准预设开启，子代理模型/思考档位跟 DSH 设置与本插件「子代理模型」走。
 - id: tool-subagent
   name: '@deepseek-ai/dsh-tool-subagent'
   config:
     provider: spawn
-    toolName: subagent_spawn
-    modelSelectionSettings: true
-    maxDepth: 1
+    toolName: subagent
+    modelSelection: true
+    modelDiscovery: true
 
 - id: tool-subagent-fork
   name: '@deepseek-ai/dsh-tool-subagent'
   config:
     provider: fork
     toolName: subagent_fork
-    maxDepth: 1
 
 - id: tool-subagent-control
   name: '@deepseek-ai/dsh-tool-subagent-control'
+  config:
+    interrupt: false
 
 # 工作流:workflow 工具 + 它的引擎。引擎(workflowEngine)只有 agent 内部读,照标准预设
 # 放进一个 isolate 的组;引擎派子代理走 ctx.subagents 的 spawn 通道,不依赖上面的
-# subagent_spawn 工具。工作流schema较大，
+# subagent 工具。工作流schema较大，
 # 用户需要进一步缩减时可接管文件后移除此组。
 - id: delegation
   name: cordis:group
@@ -199,7 +215,7 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 `
 
 const METADATA = `${HEADER}name: 轻量模式
-description: 面向第三方 / 本地模型：文件、检索、Shell与后台任务收尾、产物交付、技能、目标、网页、计划、子代理和工作流；保留较短提示和更紧的工具输出预算。
+description: 面向第三方 / 本地模型：文件、检索、Shell与后台任务收尾、产物交付、时间与提醒、技能、目标、网页、计划、子代理和工作流；保留较短提示和更紧的工具输出预算。
 order: 2
 `
 
@@ -245,7 +261,7 @@ async function apply(on: boolean, log: (line: string) => void): Promise<void> {
   ]
   if (on) {
     await mkdir(dir, { recursive: true })
-    log('lite-preset: 更新0.1.7轻量组装（后台Shell管理、产物交付、PTC工作流）')
+    log('lite-preset: 更新DSH 0.2.2轻量组装（后台Shell管理、产物交付、按需Office、时间与提醒、子代理、PTC工作流）')
     for (const [path, content] of files) {
       const result = await reconcileFile(path, content)
       if (result === 'written') log(`lite-preset: 写入 ${path}`)

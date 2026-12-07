@@ -39,8 +39,18 @@ export async function writePatch(text: string): Promise<void> {
   await writeFileAtomic(patchPath(), text, { mode: 0o600 })
 }
 
-/** The web profile directory (where the patch file and plugin deps live). */
+let activeProfileDir: string | undefined
+let activePatchPath: string | undefined
+
+/** Bind the active DSH profile directory from `ctx.profileContext` (supports web, desktop, and custom profiles). */
+export function setActiveProfile(profile?: { dir?: string; patchPath?: string }): void {
+  activeProfileDir = typeof profile?.dir === 'string' && profile.dir.length > 0 ? profile.dir : undefined
+  activePatchPath = typeof profile?.patchPath === 'string' && profile.patchPath.length > 0 ? profile.patchPath : undefined
+}
+
+/** The active profile directory (where the patch file and plugin deps live). */
 export function profileDir(): string {
+  if (activeProfileDir !== undefined) return activeProfileDir
   const env = process.env.DSH_HOME
   const home = env !== undefined && env.length > 0 ? env : join(homedir(), '.dsh')
   return join(home, 'profiles', 'web')
@@ -48,7 +58,7 @@ export function profileDir(): string {
 
 /** Absolute path of this profile's user patch layer (the HMR-watched file). */
 export function patchPath(): string {
-  return join(profileDir(), 'cordis.patch.yml')
+  return activePatchPath ?? join(profileDir(), 'cordis.patch.yml')
 }
 
 /** Parse the patch file into a `yaml` Document whose root is a sequence (created empty when absent/blank). */

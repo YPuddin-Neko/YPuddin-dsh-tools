@@ -28,6 +28,7 @@ import { SETTINGS_NAMESPACE } from './constants.ts'
 import type { ToolsSettings, ToolsConfig } from './settings.ts'
 import { Config, validateToolsSettings } from './settings.ts'
 import { plainConfig, createSettingsScope } from './settings-compat.ts'
+import { setActiveProfile } from './manage-shared.ts'
 import { installConfigRoute } from './config-route.ts'
 import { installRemoteAccess } from './remote-access.ts'
 import { installSandboxEscalationFix } from './sandbox-escalation.ts'
@@ -86,6 +87,11 @@ export const inject = ['settings', 'webServer']
  * @param config - composition-layer defaults from cordis.yml (schema-resolved).
  */
 export function apply(ctx: Context, config: ToolsConfig): void {
+  const runtimeProfile = ctx.get('profileContext') as { dir?: string; patchPath?: string } | undefined
+  if (runtimeProfile !== undefined) {
+    setActiveProfile(runtimeProfile)
+    ctx.effect(() => () => { setActiveProfile(undefined) }, 'ypuddin-dsh-tools: profile context')
+  }
   ctx.effect(() => ctx.settings.configure({ auto: false }, ctx.fiber))
   validateToolsSettings(plainConfig(config) as ToolsSettings)
   ctx.on('internal/config', function (this: import('@deepseek-ai/cordis').Fiber, _raw, next) {

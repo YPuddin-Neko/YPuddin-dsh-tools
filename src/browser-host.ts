@@ -31,13 +31,21 @@ const CANDIDATES: { name: string; path: string }[] = process.platform === 'darwi
       { name: 'Arc', path: '/Applications/Arc.app/Contents/MacOS/Arc' },
       { name: 'Vivaldi', path: '/Applications/Vivaldi.app/Contents/MacOS/Vivaldi' },
     ]
-  : [
-      { name: 'Google Chrome', path: '/usr/bin/google-chrome' },
-      { name: 'Chromium', path: '/usr/bin/chromium' },
-      { name: 'Chromium', path: '/usr/bin/chromium-browser' },
-      { name: 'Microsoft Edge', path: '/usr/bin/microsoft-edge' },
-      { name: 'Brave', path: '/usr/bin/brave-browser' },
-    ]
+  : process.platform === 'win32'
+    ? [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA]
+        .filter((root): root is string => typeof root === 'string' && root.length > 0)
+        .flatMap(root => [
+          { name: 'Google Chrome', path: join(root, 'Google', 'Chrome', 'Application', 'chrome.exe') },
+          { name: 'Microsoft Edge', path: join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe') },
+          { name: 'Brave', path: join(root, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe') },
+        ])
+    : [
+        { name: 'Google Chrome', path: '/usr/bin/google-chrome' },
+        { name: 'Chromium', path: '/usr/bin/chromium' },
+        { name: 'Chromium', path: '/usr/bin/chromium-browser' },
+        { name: 'Microsoft Edge', path: '/usr/bin/microsoft-edge' },
+        { name: 'Brave', path: '/usr/bin/brave-browser' },
+      ]
 
 /** One detected install the settings dropdown offers. */
 export interface DetectedBrowser { name: string; path: string }

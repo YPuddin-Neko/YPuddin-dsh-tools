@@ -44,7 +44,7 @@ YPuddin-dsh-tools/
 | 内容 | GitHub源码 | npm包 | 本机保留 |
 | --- | --- | --- | --- |
 | 源码、通用工具、公开文档、锁文件 | 是 | 由 `package.json.files` 决定 | 是 |
-| `lib/index.mjs`、类型声明、`lib/client.js` | 否，构建生成 | 是 | 是 |
+| `lib/index.mjs`、`lib/index.d.mts`、`lib/client.js` | 是（支持 DSH 直接填 GitHub 仓库地址安装；`lib/*.map` 忽略） | 是 | 是 |
 | `local-tests/` 的所有内容 | 否 | 否 | 是 |
 | 真实凭据、浏览器登录态、数据库、会话 | 否 | 否 | 是 |
 | `.env.example`、安装模板 `cordis.patch.yml` | 是，内容必须脱敏 | 按白名单 | 是 |

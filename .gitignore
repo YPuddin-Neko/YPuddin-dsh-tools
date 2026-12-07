@@ -1,6 +1,6 @@
-# Dependencies and generated bundles. Keep pnpm-lock.yaml tracked.
+# Dependencies and generated sourcemaps. Keep pnpm-lock.yaml and prebuilt lib entries tracked for direct GitHub URL install in DSH.
 node_modules
-/lib/
+/lib/*.map
 /dist/
 /.pnpm-store/
 *.tsbuildinfo

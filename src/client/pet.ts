@@ -372,15 +372,21 @@ class PetWidget {
       : card
   }
 
+  private chromeTop(): number {
+    const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dsh-frame-chrome-top'))
+    return Number.isFinite(raw) && raw > 0 ? raw : 0
+  }
+
   /** Fit restored positions to the real artwork bounds and keep the composer usable. */
   private keepClearOfComposer(): void {
     if (this.dragging) return
+    const minTop = this.chromeTop() + 8
     const rect = this.root.getBoundingClientRect()
     const x = Math.max(8, Math.min(this.positioned ? rect.left : window.innerWidth - rect.width - 24, window.innerWidth - rect.width - 8))
-    let y = Math.max(8, Math.min(this.positioned ? rect.top : window.innerHeight - rect.height - 110, window.innerHeight - rect.height - 8))
+    let y = Math.max(minTop, Math.min(this.positioned ? rect.top : window.innerHeight - rect.height - 110, window.innerHeight - rect.height - 8))
     const composer = this.composerBounds()
     if (composer !== undefined && x < composer.right && x + rect.width > composer.left
-      && y < composer.bottom && y + rect.height > composer.top) y = Math.max(8, composer.top - rect.height - 12)
+      && y < composer.bottom && y + rect.height > composer.top) y = Math.max(minTop, composer.top - rect.height - 12)
     this.root.style.left = `${String(x)}px`
     this.root.style.top = `${String(y)}px`
     this.root.style.right = 'auto'
@@ -732,7 +738,7 @@ class PetWidget {
     this.positioned = pos !== undefined && Number.isFinite(pos.x) && Number.isFinite(pos.y)
     if (this.positioned && pos !== undefined) {
       this.root.style.left = `${String(Math.min(Math.max(0, pos.x), window.innerWidth - 80))}px`
-      this.root.style.top = `${String(Math.min(Math.max(0, pos.y), window.innerHeight - 80))}px`
+      this.root.style.top = `${String(Math.min(Math.max(this.chromeTop(), pos.y), window.innerHeight - 80))}px`
     } else {
       this.root.style.right = '24px'
       this.root.style.bottom = '110px'
@@ -753,7 +759,7 @@ class PetWidget {
       if (Math.abs(dx) + Math.abs(dy) > 4) moved = true
       if (!moved) return
       const x = Math.min(Math.max(-20, baseLeft + dx), window.innerWidth - Math.max(60, this.root.offsetWidth * 0.4))
-      const y = Math.min(Math.max(0, baseTop + dy), window.innerHeight - Math.max(60, this.root.offsetHeight * 0.4))
+      const y = Math.min(Math.max(this.chromeTop(), baseTop + dy), window.innerHeight - Math.max(60, this.root.offsetHeight * 0.4))
       this.root.style.left = `${String(x)}px`
       this.root.style.top = `${String(y)}px`
       this.root.style.right = 'auto'

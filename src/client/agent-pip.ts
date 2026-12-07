@@ -80,6 +80,12 @@ const PIP_CSS = `
 .yp-pip-hint[data-show="1"] { display: block; }
 `
 
+/** Read the desktop titlebar top inset (e.g. 40px on Windows Desktop, 0 on Web/fullscreen). */
+function chromeTop(): number {
+  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dsh-frame-chrome-top'))
+  return Number.isFinite(raw) && raw > 0 ? raw : 0
+}
+
 function ensurePipStyles(): () => void {
   let node = document.getElementById(STYLE_ID)
   if (node === null) {
@@ -357,7 +363,7 @@ class PipWidget {
     const left = saved?.left ?? (window.innerWidth - w - 20)
     const top = saved?.top ?? (window.innerHeight - 340)
     this.root.style.left = `${String(Math.max(0, left))}px`
-    this.root.style.top = `${String(Math.max(0, top))}px`
+    this.root.style.top = `${String(Math.max(chromeTop(), top))}px`
   }
 
   private persist(): void {
@@ -396,7 +402,7 @@ class PipWidget {
     this.bar.addEventListener('pointermove', (e) => {
       if (start === undefined) return
       const left = Math.min(window.innerWidth - 60, Math.max(0, start.left + (e.clientX - start.x)))
-      const top = Math.min(window.innerHeight - 30, Math.max(0, start.top + (e.clientY - start.y)))
+      const top = Math.min(window.innerHeight - 30, Math.max(chromeTop(), start.top + (e.clientY - start.y)))
       this.root.style.left = `${String(left)}px`
       this.root.style.top = `${String(top)}px`
     })

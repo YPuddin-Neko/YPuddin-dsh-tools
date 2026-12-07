@@ -90,7 +90,7 @@ const UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 const PANEL_CSS = `
 .yp-wb {
   position: fixed;
-  top: 0;
+  top: var(--dsh-frame-chrome-top, 0px);
   right: 0;
   bottom: 0;
   z-index: 92;
@@ -103,6 +103,17 @@ const PANEL_CSS = `
   /* Slide on the AppFrame sidebar's own collapse curve (ui-theme base.css tokens). */
   transition: transform var(--ds-transition-duration-slow, .3s) var(--ds-ease-in-out, cubic-bezier(.4,0,.2,1));
   will-change: transform;
+}
+.yp-wb-cap { display: none; }
+html[data-windows-titlebar]:not([data-fullscreen]) .yp-wb-cap[data-open="true"] {
+  display: block;
+  position: fixed;
+  top: 0;
+  right: 0;
+  height: var(--dsh-frame-chrome-top, var(--dsh-windows-titlebar-height, 40px));
+  z-index: 91;
+  background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-layer-1, #fff));
+  -webkit-app-region: drag;
 }
 .yp-wb[data-open="false"] { transform: translateX(calc(100% + 2px)); pointer-events: none; }
 .yp-wb[data-open="true"] { transform: translateX(0); }
@@ -182,7 +193,8 @@ body[data-yp-wb-dragging] { transition: none; }
   flex: none;
 }
 .yp-wb-btn:hover { color: var(--dsw-alias-label-primary, #1f2329); background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.08)); }
-.yp-wb-btn:disabled { opacity: .4; cursor: default; background: none; }
+.yp-wb-btn:disabled { opacity: .45; cursor: default; }
+.yp-wb-btn:not(.yp-wb-btn-primary):disabled { background: none; }
 .yp-wb-btn-primary {
   background: var(--dsw-alias-button-primary-fill, #3b6ad4);
   color: var(--dsw-alias-label-primary-foreground, #fff);
@@ -190,7 +202,7 @@ body[data-yp-wb-dragging] { transition: none; }
   padding: 0 14px;
   border-radius: 8px;
 }
-.yp-wb-btn-primary:hover { color: var(--dsw-alias-label-primary-foreground, #fff); background: var(--dsw-alias-button-primary-fill, #3b6ad4); opacity: .88; }
+.yp-wb-btn-primary:hover:not(:disabled) { color: var(--dsw-alias-label-primary-foreground, #fff); background: var(--dsw-alias-button-primary-fill, #3b6ad4); opacity: .88; }
 .yp-wb-icon { width: 26px; height: 26px; padding: 0; justify-content: center; border-radius: 50%; }
 .yp-wb-icon svg { display: block; }
 
@@ -930,6 +942,9 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   }
 
   // ---------- static DOM ----------
+  const cap = document.createElement('div')
+  cap.className = 'yp-wb-cap'
+  cap.dataset.open = 'false'
   const panel = document.createElement('div')
   panel.className = 'yp-wb'
   panel.style.display = 'none'
@@ -948,20 +963,21 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
 
   const nav = document.createElement('div')
   nav.className = 'yp-wb-nav'
-  const mkNav = (label: string, icon: string[]): HTMLButtonElement => {
+  const mkNav = (page: string, label: string, icon: string[]): HTMLButtonElement => {
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = 'yp-wb-navtab'
+    btn.dataset.page = page
     btn.appendChild(svgIcon(icon, 13))
     btn.appendChild(document.createTextNode(label))
     nav.appendChild(btn)
     return btn
   }
-  const navFiles = mkNav('文件', ICONS.files)
-  const navGit = mkNav('Git', ICONS.git)
-  const navWeb = mkNav('浏览器', ICONS.globe)
-  const navTerm = mkNav('终端', ICONS.term)
-  const navDlv = mkNav('产物', ICONS.box)
+  const navFiles = mkNav('files', '文件', ICONS.files)
+  const navGit = mkNav('git', 'Git', ICONS.git)
+  const navWeb = mkNav('web', '浏览器', ICONS.globe)
+  const navTerm = mkNav('term', '终端', ICONS.term)
+  const navDlv = mkNav('dlv', '产物', ICONS.box)
 
   const pages = document.createElement('div')
   pages.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column'
@@ -1115,7 +1131,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   body.append(tree, view)
   filesPage.append(toolbar, newRow, tabsbar, body)
   panel.append(resizer, head, nav, pages, statusBar)
-  document.body.append(panel, uploadInput, uploadDirInput)
+  document.body.append(cap, panel, uploadInput, uploadDirInput)
 
   // ---------- state ----------
   let mounted = false
@@ -2255,7 +2271,10 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   // DSH's column solver reflows and nothing is ever covered — the header row
   // with the 工作台 button included. Closed or feature-off clears the reserve.
   const syncReserve = (): void => {
-    document.body.style.paddingRight = mounted && open ? panel.style.width : ''
+    const active = mounted && open
+    document.body.style.paddingRight = active ? panel.style.width : ''
+    cap.dataset.open = String(active)
+    cap.style.width = active ? panel.style.width : ''
   }
   const applyWidth = (width: number): void => {
     const max = Math.min(980, Math.round(window.innerWidth * 0.9))
@@ -2443,6 +2462,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     termPanel?.dispose()
     jobPanel?.dispose()
     dlvPanel?.dispose()
+    cap.remove()
     panel.remove()
     uploadInput.remove()
     uploadDirInput.remove()

@@ -67,6 +67,17 @@ export { isLoopbackHostname, sampleOwnHostnames, loopbackTargetFor } from './hos
 export { classifyConfigRequest } from './config-route.ts'
 export type { ConfigTier } from './config-route.ts'
 export { viableTargets, projectEscalationParameters, normalizeEscalationArguments } from './sandbox-escalation.ts'
+export {
+  isWindowsAclWorkspaceGrantFailure,
+  extractGrantWritePath,
+  isWithinWindowsRoot,
+  parseAclDiagnosisSummary,
+  resolveWindowsPowerShell,
+  backupDirectoryFor,
+  WindowsSandboxAclRepairer,
+  attachWindowsSandboxConfineRepair,
+} from './windows-sandbox-acl.ts'
+export type { AclDiagnosisSummary, AclRepairOutcome, AclRepairRequest, WindowsAclRepairDeps } from './windows-sandbox-acl.ts'
 export { resolveRelPath, isWithinRoot, WORKBENCH_ROUTE_PATH } from './workbench.ts'
 export { encodeSessionSegment, ARCHIVE_DELETE_ROUTE_PATH } from './archive-delete.ts'
 export { validateMemorySettings, MEMORY_ROUTE_PATH } from './memory.ts'

@@ -5,7 +5,7 @@
 | 功能 | 默认 | 一句话 |
 | --- | --- | --- |
 | 远程访问 | 关 | IP 白名单的局域网访问代理(无 TLS,白名单即信任边界) |
-| 沙盒升级修复 | 开 | 修第三方模型在 full access 下工具调用反复报错(#468/#340) |
+| 沙盒升级修复 | 开 | 修第三方模型 full access 报错(#468/#340) + Windows 工作区沙盒 ACL 权限自动修复 |
 | 原生功能优化 | 关 | 目录选择网页化(远端可用)+ 解锁发送图片大小上限 + 统计条加宽等修饰 |
 | 插件管理 | 关 | 在面板里列出/启停/安装/卸载 DSH 插件 |
 | MCP 管理 | 关 | 在面板里增删 MCP 服务器(stdio / streamable-http) |
@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**：插件 0.107.2 面向 DSH `0.2.2-rc.5`（Web 与桌面版 profile 均自动识别，内置主题与桌宠素材，开箱即用），`engines.dsh` 与 DSH peer 范围均为 `>=0.2.2-rc.5 <0.2.3-0`。仍运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**：插件 0.107.3 面向 DSH `0.2.2-rc.5`（Web 与桌面版 profile 均自动识别，适配 Windows/macOS 桌面端标题栏与活动抽屉避让、恢复模型弹层智能体团队协作开关并内置主题与桌宠素材，开箱即用），`engines.dsh` 与 DSH peer 范围均为 `>=0.2.2-rc.5 <0.2.3-0`。仍运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -44,7 +44,7 @@
   dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools
 
   # 或安装 GitHub Release 中的 .tgz 包
-  dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools/releases/download/v0.107.2/ypuddin-neko-ypuddin-dsh-tools-0.107.2.tgz
+  dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools/releases/download/v0.107.3/ypuddin-neko-ypuddin-dsh-tools-0.107.3.tgz
   ```
 
 安装启用后按提示刷新或重启一次 DSH 即可生效；「轻量模式」预设默认开启，新建会话时在模式菜单里直接选用即可。
@@ -85,6 +85,8 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit`（以�
 - 执行期兜底:不可达的升级参数被剥掉、按现行策略执行,不再报错;合法可达的升级原样透传给 DSH 自己的审批弹窗。
 
 复用 DSH 自己的 `WIDER_MODES` 阶梯,与 harness 保持一致;不修改任何 DSH 核心包。默认开启,关掉即恢复原生行为。
+
+**Windows 沙盒权限自动修复（并入本功能）**：在 Windows 上，非用户盘（如 `D:\`、`G:\`）的工作区目录常仅继承 `Authenticated Users: Modify`（缺少 `WRITE_OWNER`），或携带其他 AppContainer 应用留下的包 SID 允许项（`S-1-15-2-*`），导致每次新会话首次执行受限命令时出现 `windows-acl workspace grant failed: SetNamedSecurityInfoW failed (Win32 5)` 或目录读取被拒。开启本功能后，插件会在捕获这类工作区 ACL 错误时自动调用 DSH 内置的 `diagnose-windows-sandbox-acl.ps1`（严格限定 `-AllowRoot <工作区根>`、不提权、不删拒绝项，备份落盘到 `<DSH_HOME>/ypuddin-acl-backups/`），仅在脚本校验修复通过后原样在沙盒内重试一次；拒绝、失败或非工作区问题原样抛出，绝不绕过沙盒或循环重试。
 
 *思路致谢社区插件 [`dsh-sandbox-escalation-fix`](https://github.com/JUSTMONIKA2022/dsh-sandbox-escalation-fix)(MIT),此处为并入工具箱的精简适配。*
 

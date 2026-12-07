@@ -74,11 +74,11 @@ function FileLine(props: { row: FileRow; onOpenFile?: (rel: string) => void }): 
   const { row } = props
   const [copied, setCopied] = useState(false)
   const shown = row.rel ?? row.path
-  const cut = shown.lastIndexOf('/')
+  const cut = Math.max(shown.lastIndexOf('/'), shown.lastIndexOf('\\'))
   const name = cut >= 0 ? shown.slice(cut + 1) : shown
   const dir = row.rel !== null
     ? (cut >= 0 ? shown.slice(0, cut) : '')
-    : row.path.slice(0, Math.max(0, row.path.length - name.length - 1))
+    : (cut >= 0 ? row.path.slice(0, cut) : '')
   const openable = row.rel !== null && props.onOpenFile !== undefined
   return h('button', {
     type: 'button',

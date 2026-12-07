@@ -36,6 +36,14 @@ import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 // Type-only: activate the Context merges so ctx.get('sandboxPolicy')/('approval') resolve typed.
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type {} from '@deepseek-ai/dsh-user-approval'
+import {
+  attachWindowsSandboxConfineRepair,
+  extractGrantWritePath,
+  isWithinWindowsRoot,
+  isWindowsAclWorkspaceGrantFailure,
+  WindowsSandboxAclRepairer,
+} from './windows-sandbox-acl.ts'
+import type { WindowsAclRepairDeps } from './windows-sandbox-acl.ts'
 
 /** The escalation-bearing tools DSH ships; only these carry `sandbox_permissions`. */
 const TARGET_TOOLS = ['bash', 'pwsh', 'write', 'edit', 'apply_patch'] as const
@@ -126,14 +134,46 @@ export function normalizeEscalationArguments(args: unknown, targets: readonly Sa
   return next
 }
 
+interface DeniedShellResult {
+  mode: 'read-only' | 'workspace-write'
+  cwd?: string
+  stdoutText: string
+}
+
+function hasExplicitEscalation(args: unknown): boolean {
+  const record = asRecord(args)
+  return record !== undefined && typeof record[SANDBOX_PERMISSIONS] === 'string'
+}
+
+/** Detect a confined foreground shell call that exited non-zero with a sandbox denial. */
+function inspectDeniedShellResult(value: unknown): DeniedShellResult | undefined {
+  const record = asRecord(value)
+  if (record === undefined || record.kind !== 'foreground') return undefined
+  if (record.aborted === true || record.timedOut === true) return undefined
+  if (record.exitCode === 0 || record.exitCode === null) return undefined
+  const sandbox = asRecord(record.sandbox)
+  if (sandbox === undefined || sandbox.denied !== true || sandbox.runnerFailed === true) return undefined
+  if (sandbox.mode !== 'read-only' && sandbox.mode !== 'workspace-write') return undefined
+  const stdout = asRecord(record.stdout)
+  const stdoutText = typeof stdout?.text === 'string' ? stdout.text : ''
+  const cwd = typeof record.cwd === 'string' && record.cwd.length > 0 ? record.cwd : undefined
+  return { mode: sandbox.mode, cwd, stdoutText }
+}
+
 /**
  * Build a shadowing wrapper over one tool: same name, live-projected
  * `parameters`, escalation-normalizing `execute`, every other field forwarded
- * to the current delegate. `updateDelegate` lets a reconcile swap the wrapped
- * definition without re-registering.
+ * to the current delegate. On Windows, shell tools (`pwsh`/`bash`) also repair
+ * workspace ACL defects via DSH's bundled diagnosis script and retry once.
  */
-function createWrapper(ctx: Context, agent: Agent, initial: ToolDefinition): { definition: ToolDefinition; updateDelegate: (next: ToolDefinition) => void } {
+function createWrapper(
+  ctx: Context,
+  agent: Agent,
+  initial: ToolDefinition,
+  aclRepairer?: WindowsSandboxAclRepairer,
+): { definition: ToolDefinition; updateDelegate: (next: ToolDefinition) => void } {
   let delegate = initial
+  const isShellTool = initial.name === 'pwsh' || initial.name === 'bash'
   const definition: ToolDefinition = {
     name: initial.name,
     get description(): string { return delegate.description },
@@ -141,9 +181,60 @@ function createWrapper(ctx: Context, agent: Agent, initial: ToolDefinition): { d
       return projectEscalationParameters(delegate.parameters as Record<string, unknown>, viableTargets(ctx, agent))
     },
     get output() { return delegate.output },
-    execute(args: unknown, exec: ToolRunContext): Promise<unknown> {
-      const normalized = normalizeEscalationArguments(args, viableTargets(ctx, exec.agent ?? agent))
-      return delegate.execute(normalized, exec)
+    async execute(args: unknown, exec: ToolRunContext): Promise<unknown> {
+      const callingAgent = exec.agent ?? agent
+      const normalized = normalizeEscalationArguments(args, viableTargets(ctx, callingAgent))
+      const canAutoRepair = isShellTool && aclRepairer?.active === true && !hasExplicitEscalation(normalized)
+      const resolveWorkspace = (): { mode: SandboxMode; workspaceRoot: string } | undefined => {
+        const policy = ctx.get('sandboxPolicy')?.resolve({ session: callingAgent.session })
+        if (policy === undefined || policy.mode === 'danger-full-access') return undefined
+        return { mode: policy.mode, workspaceRoot: policy.workspaceRoot }
+      }
+      let result: unknown
+      try {
+        result = await delegate.execute(normalized, exec)
+      } catch (error) {
+        if (!canAutoRepair || exec.signal?.aborted === true || !isWindowsAclWorkspaceGrantFailure(error)) {
+          throw error
+        }
+        const resolved = resolveWorkspace()
+        if (resolved === undefined || resolved.mode !== 'workspace-write') throw error
+        const failedPath = extractGrantWritePath(error)
+        const targetPath = failedPath !== undefined && isWithinWindowsRoot(failedPath, resolved.workspaceRoot)
+          ? failedPath
+          : resolved.workspaceRoot
+        const outcome = await aclRepairer.repair({
+          workspaceRoot: resolved.workspaceRoot,
+          targetPath,
+          signal: exec.signal,
+        })
+        if (!outcome.repaired) throw error
+        try {
+          return await delegate.execute(normalized, exec)
+        } catch (retryError) {
+          aclRepairer.markRetryFailed(resolved.workspaceRoot, targetPath)
+          throw retryError
+        }
+      }
+      if (!canAutoRepair || exec.signal?.aborted === true) return result
+      const denied = inspectDeniedShellResult(result)
+      if (denied === undefined) return result
+      const resolved = resolveWorkspace()
+      if (resolved === undefined) return result
+      // Passing workspaceRoot as both -Path and -AllowRoot repairs workspace preconditions
+      // and scans the workspace subtree for conflicting AppContainer package ACEs in one run.
+      const outcome = await aclRepairer.repair({
+        workspaceRoot: resolved.workspaceRoot,
+        targetPath: resolved.workspaceRoot,
+        signal: exec.signal,
+      })
+      if (!outcome.repaired) return result
+      if (denied.mode !== 'read-only' && denied.stdoutText.trim().length > 0) return result
+      const retried = await delegate.execute(normalized, exec)
+      if (inspectDeniedShellResult(retried) !== undefined) {
+        aclRepairer.markRetryFailed(resolved.workspaceRoot, resolved.workspaceRoot)
+      }
+      return retried
     },
   }
   // Forward the optional presentation/lifecycle members to the live delegate,
@@ -187,7 +278,7 @@ class SandboxEscalationSupervisor {
   private selfChanges = 0
   private pending = false
 
-  constructor(private readonly ctx: Context) {}
+  constructor(private readonly ctx: Context, private readonly aclRepairer?: WindowsSandboxAclRepairer) {}
 
   start(): () => void {
     this.disposers.push(this.ctx.on('agent/created', ({ agent }) => { this.install(agent) }))
@@ -254,7 +345,7 @@ class SandboxEscalationSupervisor {
     this.detach(target)
     const delegate = this.ctx.get('tools')?.get(name, agent)
     if (delegate === undefined || !this.carriesEscalation(delegate)) return
-    const wrapper = target.wrapper ?? createWrapper(this.ctx, agent, delegate)
+    const wrapper = target.wrapper ?? createWrapper(this.ctx, agent, delegate, this.aclRepairer)
     wrapper.updateDelegate(delegate)
     target.wrapper = wrapper
     // Register in the agent's scope (shadowing that agent's tool) but on this
@@ -313,12 +404,26 @@ export function installSandboxEscalationFix(
   ctx: Context,
   isEnabled: () => boolean,
   onSettingsChange: (callback: () => void) => () => void,
+  windowsAclDeps?: WindowsAclRepairDeps,
 ): () => void {
+  const repairer = new WindowsSandboxAclRepairer(ctx, windowsAclDeps)
+  let confineHook: (() => void) | undefined
+  const syncConfine = (): void => {
+    const want = isEnabled()
+    if (want && confineHook === undefined) confineHook = attachWindowsSandboxConfineRepair(ctx, repairer)
+    else if (!want && confineHook !== undefined) {
+      confineHook()
+      confineHook = undefined
+      repairer.clear()
+    }
+  }
+  const unwatchConfine = onSettingsChange(syncConfine)
+  syncConfine()
   const fiber = ctx.inject(['tools', 'agents', 'sandboxPolicy', 'approval'], (fixCtx) => {
     let supervisor: (() => void) | undefined
     const sync = (): void => {
       const want = isEnabled()
-      if (want && supervisor === undefined) supervisor = new SandboxEscalationSupervisor(fixCtx).start()
+      if (want && supervisor === undefined) supervisor = new SandboxEscalationSupervisor(fixCtx, repairer).start()
       else if (!want && supervisor !== undefined) { supervisor(); supervisor = undefined }
     }
     fixCtx.effect(() => {
@@ -327,5 +432,11 @@ export function installSandboxEscalationFix(
       return () => { unwatch(); supervisor?.(); supervisor = undefined }
     }, 'sandbox-escalation-fix.gate')
   })
-  return () => { void (fiber as { dispose?: () => unknown }).dispose?.() }
+  return () => {
+    unwatchConfine()
+    confineHook?.()
+    confineHook = undefined
+    repairer.clear()
+    void (fiber as { dispose?: () => unknown }).dispose?.()
+  }
 }

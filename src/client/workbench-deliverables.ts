@@ -98,13 +98,13 @@ export function buildDeliverablesPanel(deps: {
       const name = document.createElement('span')
       name.className = 'yp-wb-dlvname'
       const shown = row.rel ?? row.path
-      const cut = shown.lastIndexOf('/')
+      const cut = Math.max(shown.lastIndexOf('/'), shown.lastIndexOf('\\'))
       name.textContent = cut >= 0 ? shown.slice(cut + 1) : shown
       const dir = document.createElement('span')
       dir.className = 'yp-wb-dlvdir'
       dir.textContent = row.rel !== null
         ? (cut >= 0 ? row.rel.slice(0, cut) : '')
-        : row.path
+        : (cut >= 0 ? row.path.slice(0, cut) : row.path)
       const meta = document.createElement('span')
       meta.className = 'yp-wb-dlvmeta'
       const bits: string[] = []

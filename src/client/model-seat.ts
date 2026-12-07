@@ -49,6 +49,13 @@ type SessionModelDirectory = {
 export type ModelDirectoriesService = { directoryFor(sessionId: string): SessionModelDirectory }
 /** `ctx.sessions` 里本组件用到的一角。 */
 export type SessionsForSeat = { subagentAddress?(sessionId: string): unknown }
+/** 0.2.2+ 智能体团队协作开关写回接口(null=成功,string=错误文案)。 */
+export type SelectTeamMode = (sessionId: string, enabled: boolean) => Promise<string | null>
+/** `remote.agentTeams` 可用态的订阅源。 */
+export type TeamModeStore = {
+  getSnapshot(): SelectTeamMode | undefined
+  subscribe(callback: () => void): () => void
+}
 
 /** slot inject 注入的业务面(index.ts 组装)。 */
 export type ModelSeatInjected = {
@@ -56,7 +63,19 @@ export type ModelSeatInjected = {
   sessionId: string
   directories: () => ModelDirectoriesService | undefined
   sessions: () => SessionsForSeat | undefined
+  teamMode?: TeamModeStore
 }
+
+type AgentTeamProjection = { enabled: boolean }
+type ModelSelectionProjection = { lastUsed: unknown }
+type ModelSeatRuntimeProps = {
+  locked?: boolean
+  useProjection?: (key: string) => unknown
+  useSession?: <T>(selector: (snapshot: { subagent?: unknown }) => T) => T
+  useSessions?: <T>(selector: (state: { byId: Record<string, { origin?: string } | undefined> }) => T) => T
+}
+
+const TEAM_MODE_DESC = '通过共享任务板协调多个智能体的分工与进度，复杂任务表现更佳，token 开销也相应更高。'
 
 const EMPTY_STATE: DirectoryState = { current: null, routable: null, groups: [], failures: [], status: 'idle', error: null }
 const EMPTY_STORE = { getSnapshot: (): DirectoryState => EMPTY_STATE, subscribe: (): (() => void) => () => {} }
@@ -543,8 +562,134 @@ function FxCanvas(props: { fx: FxState }): ReactNode {
   return h('canvas', { ref: canvasRef, className: 'yp-seat-fx', 'aria-hidden': true })
 }
 
-/** 顶替原生模型座的组件;`locked` 由 slot 宿主传入,其余由 inject 注入。 */
-export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean }): ReactNode {
+type TeamSlotRender = (parts: { button: ReactNode; footer: ReactNode }) => ReactNode
+
+/** 0.2.2+ 根会话的「智能体团队协作」左置图标按钮与内联停用确认。 */
+function RootTeamModeSlot(props: {
+  sessionId: string
+  locked: boolean
+  selectTeamMode: SelectTeamMode
+  useProjection: (key: string) => unknown
+  render: TeamSlotRender
+}): ReactNode {
+  const mode = props.useProjection('agentTeam') as AgentTeamProjection | undefined
+  const modelSelection = props.useProjection('modelSelection') as ModelSelectionProjection | undefined
+  const [pending, setPending] = useState(false)
+  const [confirmDisable, setConfirmDisable] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    setConfirmDisable(false)
+    setError(null)
+  }, [props.sessionId])
+  useEffect(() => {
+    if (mode?.enabled !== true) setConfirmDisable(false)
+  }, [mode?.enabled])
+  if (mode === undefined) {
+    return props.render({
+      button: h('span', { className: 'yp-seat-head-gap', 'aria-hidden': true }),
+      footer: null,
+    })
+  }
+  const apply = (enabled: boolean): void => {
+    setPending(true)
+    setError(null)
+    void props.selectTeamMode(props.sessionId, enabled).then((failure) => {
+      if (failure === null) setConfirmDisable(false)
+      else setError(`无法确认智能体团队协作设置已保存，请重试：${failure}`)
+    }, (err: unknown) => {
+      setError(`无法确认智能体团队协作设置已保存，请重试：${err instanceof Error ? err.message : String(err)}`)
+    }).finally(() => { setPending(false) })
+  }
+  const toggleDisabled = props.locked || pending || modelSelection === undefined
+  const onToggle = (): void => {
+    if (toggleDisabled) return
+    if (mode.enabled) {
+      if (modelSelection.lastUsed !== null) {
+        setConfirmDisable(value => !value)
+        return
+      }
+      apply(false)
+      return
+    }
+    apply(true)
+  }
+  const stateLabel = mode.enabled ? '已开启（点击停用）' : '未开启（点击启用）'
+  const button = h('button', {
+    type: 'button',
+    className: `yp-seat-team-toggle${mode.enabled ? ' is-on' : ''}${pending ? ' is-busy' : ''}`,
+    'aria-pressed': mode.enabled,
+    'aria-label': '启用智能体团队协作',
+    title: `智能体团队协作：${stateLabel}\n${TEAM_MODE_DESC}`,
+    disabled: toggleDisabled,
+    onClick: onToggle,
+  }, h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': true },
+    h('path', {
+      d: 'M9.2 1.25 3.1 9.05h4.35L6.7 14.75l6.2-7.8H8.55l.65-5.7Z',
+      fill: mode.enabled ? 'currentColor' : 'none',
+      stroke: 'currentColor',
+      strokeWidth: mode.enabled ? 0.9 : 1.5,
+      strokeLinejoin: 'round',
+      strokeLinecap: 'round',
+    })))
+  const footer = (confirmDisable && mode.enabled) || error !== null
+    ? h('div', { className: 'yp-seat-team-panel' },
+        confirmDisable && mode.enabled
+          ? h('div', { className: 'yp-seat-team-confirm', role: 'alertdialog', 'aria-label': '确认停用智能体团队协作？' },
+              h('p', { className: 'yp-seat-team-confirm-title' }, '确认停用智能体团队协作？'),
+              h('p', { className: 'yp-seat-team-confirm-desc' }, '对话过程中停用智能体团队协作，将停止共享任务工具和团队协调指令。停用后可能影响缓存复用、增加后续 token 用量与开销，并影响当前任务的协作效果。'),
+              h('div', { className: 'yp-seat-team-confirm-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'yp-seat-team-btn',
+                  disabled: pending,
+                  onClick: () => { setConfirmDisable(false) },
+                }, '取消'),
+                h('button', {
+                  type: 'button',
+                  className: 'yp-seat-team-btn yp-seat-team-btn-danger',
+                  disabled: pending,
+                  onClick: () => { apply(false) },
+                }, '确认停用')))
+          : null,
+        error !== null ? h('p', { className: 'yp-seat-err', role: 'alert' }, error) : null)
+    : null
+  return props.render({ button, footer })
+}
+
+/** 子代理会话隐藏团队协作按钮,保留头部左占位以维持居中。 */
+function TeamModeSlot(props: {
+  sessionId: string
+  locked: boolean
+  teamMode: TeamModeStore
+  useProjection: (key: string) => unknown
+  useSession: <T>(selector: (snapshot: { subagent?: unknown }) => T) => T
+  useSessions: <T>(selector: (state: { byId: Record<string, { origin?: string } | undefined> }) => T) => T
+  render: TeamSlotRender
+}): ReactNode {
+  const addressedChild = props.useSession(snapshot => snapshot.subagent !== null)
+  const listedChild = props.useSessions(state => state.byId[props.sessionId]?.origin === 'subagent')
+  const selectTeamMode = useSyncExternalStore(
+    props.teamMode.subscribe,
+    props.teamMode.getSnapshot,
+    props.teamMode.getSnapshot,
+  )
+  if (addressedChild || listedChild || selectTeamMode === undefined) {
+    return props.render({
+      button: h('span', { className: 'yp-seat-head-gap', 'aria-hidden': true }),
+      footer: null,
+    })
+  }
+  return h(RootTeamModeSlot, {
+    sessionId: props.sessionId,
+    locked: props.locked,
+    selectTeamMode,
+    useProjection: props.useProjection,
+    render: props.render,
+  })
+}
+
+/** 顶替原生模型座的组件;`locked` 与 session hooks 由 slot 宿主传入,其余由 inject 注入。 */
+export function ModelEffortSeat(props: ModelSeatInjected & ModelSeatRuntimeProps): ReactNode {
   const snapshot = useStore(props.store)
   const enabled = snapshot.value?.uiOptimize === true && snapshot.value?.optThinkEffort !== false
   // 目录服务 0.1.2 后才注册,composer 首帧常常抢在它前面:拿不到就限次补试
@@ -962,11 +1107,11 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         borrowError !== null ? h('p', { className: 'yp-seat-note yp-seat-error' }, `切换档位失败:${borrowError}`) : null)
     : h('p', { className: 'yp-seat-note' }, current === null ? '尚未选择模型。' : '当前模型未提供思考强度档位。')
 
-  // Codex 式排布:头部居中一摞(当前档位 + 模型名,整块可点进模型列表),右端刷新钮,
-  // 滑轨在下。模型行不再是滑轨底下那条分隔行。
-  const rootPane = h('div', { className: 'yp-seat-pane' },
+  // Codex 式排布:左端智能体团队开关钮(星露谷=星之果实,默认主题=小闪电)、
+  // 头部居中一摞(当前档位 + 模型名,整块可点进模型列表)、右端刷新钮,滑轨在下。
+  const renderRootPane = (teamButton: ReactNode, teamFooter: ReactNode): ReactNode => h('div', { className: 'yp-seat-pane' },
     h('div', { className: 'yp-seat-head' },
-      h('span', { className: 'yp-seat-head-gap', 'aria-hidden': true }),
+      teamButton,
       h('button', {
         type: 'button',
         className: 'yp-seat-model',
@@ -996,6 +1141,7 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
         }),
         h('path', { d: 'M8 .9l2.6 2.3L8 5.5z', fill: 'currentColor' })))),
     slider,
+    teamFooter,
     stale && target !== undefined && current !== null
       ? h('p', { className: 'yp-seat-note' }, `会话原模型 ${current.model} 已不在目录,调档时将切到 ${target.id}。`)
       : null,
@@ -1004,6 +1150,18 @@ export function ModelEffortSeat(props: ModelSeatInjected & { locked?: boolean })
       : null,
     refreshError !== null ? h('p', { className: 'yp-seat-err' }, `刷新失败:${refreshError}`) : null,
     state.error !== null ? h('p', { className: 'yp-seat-err' }, state.error) : null)
+
+  const rootPane = props.teamMode !== undefined && props.useProjection !== undefined && props.useSession !== undefined && props.useSessions !== undefined
+    ? h(TeamModeSlot, {
+        sessionId: props.sessionId,
+        locked: props.locked === true || busy,
+        teamMode: props.teamMode,
+        useProjection: props.useProjection,
+        useSession: props.useSession,
+        useSessions: props.useSessions,
+        render: ({ button, footer }) => renderRootPane(button, footer),
+      })
+    : renderRootPane(h('span', { className: 'yp-seat-head-gap', 'aria-hidden': true }), null)
 
   const modelsPane = h('div', { className: 'yp-seat-pane' },
     h('button', { type: 'button', className: 'yp-seat-back', onClick: () => { setPane('root') } },

@@ -36,7 +36,7 @@ import { WorkbenchPage } from './workbench-page.ts'
 import { CornerPair, WorkbenchToggle, type CornerProps } from './workbench-toggle.ts'
 import { ActivityFeed } from './activity.ts'
 import { ModelEffortSeat } from './model-seat.ts'
-import type { ModelDirectoriesService, ModelSeatInjected, SessionsForSeat } from './model-seat.ts'
+import type { ModelDirectoriesService, ModelSeatInjected, SelectTeamMode, SessionsForSeat } from './model-seat.ts'
 import { installPet } from './pet.ts'
 import type { PetSources } from './pet.ts'
 import { installTurnStatusSkin } from './turn-status.ts'
@@ -248,6 +248,37 @@ export function apply(ctx: Context): void {
   // utilities 行里的带字「工作台」钮是 corner 槽出现之前的入口;角钮渲染出来
   // 它就自己让位(见 WorkbenchToggle),两版宿主各留一个入口。
   slots.inject('conversation.session.header.utilities', () => slots.register({ name: 'conversation.session.header.utilities', id: 'ypuddin-workbench-toggle', inject: injectProps }, WorkbenchToggle))
+  // 0.2.2+ 智能体团队协作开关走独立的 optional inject:老宿主或未启用
+  // agent-team 时不影响模型座注册;服务晚注册时通过 store 通知已挂载组件。
+  let selectTeamModeImpl: SelectTeamMode | undefined
+  const teamModeListeners = new Set<() => void>()
+  const notifyTeamMode = (): void => { for (const listener of teamModeListeners) listener() }
+  const teamModeStore = {
+    getSnapshot: (): SelectTeamMode | undefined => selectTeamModeImpl,
+    subscribe: (listener: () => void): (() => void) => {
+      teamModeListeners.add(listener)
+      return () => { teamModeListeners.delete(listener) }
+    },
+  }
+  ctx.inject(['remote', 'remote.agentTeams'], (scope: Context) => {
+    const remote = scope.get('remote') as {
+      agentTeams?: {
+        setEnabled(sessionId: string, enabled: boolean): Promise<{ ok: true } | { ok: false; error: { message: string } }>
+      }
+    } | undefined
+    const api = remote?.agentTeams
+    selectTeamModeImpl = api === undefined
+      ? undefined
+      : async (sessionId: string, enabled: boolean): Promise<string | null> => {
+          const response = await api.setEnabled(sessionId, enabled)
+          return response.ok ? null : response.error.message
+        }
+    notifyTeamMode()
+    return () => {
+      selectTeamModeImpl = undefined
+      notifyTeamMode()
+    }
+  })
   // 模型+思考强度座:以 priority -100 顶替原生 conversation.input.model 单占位
   // (升序、最低者渲染;原生为 0 被遮蔽但仍在,注销即回来)。
   // 必须在声明了 sessions/remote/remote.session 的 scope 里调 directoryFor:cordis
@@ -271,6 +302,7 @@ export function apply(ctx: Context): void {
               sessionId,
               directories: () => scope.get('modelDirectories') as ModelDirectoriesService | undefined,
               sessions: () => scope.get('sessions') as SessionsForSeat | undefined,
+              teamMode: teamModeStore,
             }),
           }, ModelEffortSeat)
         } else if (!on && seat !== undefined) {

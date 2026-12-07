@@ -21,8 +21,9 @@ const POLL_MS = 4000
 
 const STYLE_ID = 'ypuddin-diffpill-style'
 const PILL_CSS = `
-.yp-diffpill{position:fixed;z-index:60;display:none;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:12px;line-height:1.5;white-space:nowrap;cursor:pointer;user-select:none;background:var(--dsw-alias-bg-layer-3,#fff);border:1px solid var(--dsw-alias-border-l2);box-shadow:0 2px 10px rgba(0,0,0,.1);color:var(--dsw-alias-label-secondary)}
+.yp-diffpill{position:fixed;z-index:15;display:none;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:12px;line-height:1.5;white-space:nowrap;cursor:pointer;user-select:none;background:var(--dsw-alias-bg-layer-3,#fff);border:1px solid var(--dsw-alias-border-l2);box-shadow:0 2px 10px rgba(0,0,0,.1);color:var(--dsw-alias-label-secondary);transition:opacity .12s}
 .yp-diffpill:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));color:var(--dsw-alias-label-primary)}
+body:has(.yp-seat-pop) .yp-diffpill{opacity:0;pointer-events:none}
 .yp-diffpill-add{color:#2ea043;font-weight:600;font-variant-numeric:tabular-nums}
 .yp-diffpill-del{color:#e5534b;font-weight:600;font-variant-numeric:tabular-nums}
 `

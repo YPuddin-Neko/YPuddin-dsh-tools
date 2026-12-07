@@ -10,7 +10,7 @@ const PERMISSIONS: Record<string, string> = {
   '仅可查看': 'perm-view', 'read only': 'perm-view',
   '工作区内修改': 'perm-write', 'workspace write': 'perm-write',
   '完全权限': 'perm-full', 'full access': 'perm-full',
-  'auto review': 'perm-auto',
+  '自动审查': 'perm-auto', 'auto review': 'perm-auto',
 }
 const PRESETS: Record<string, string> = {
   '标准模式': 'deco-junimo', 'standard mode': 'deco-junimo',
@@ -22,6 +22,9 @@ const PRESETS: Record<string, string> = {
 const MENU_ACTIONS: Record<string, string> = {
   '设置': 'deco-gear', 'settings': 'deco-gear',
   '意见反馈': 'deco-mail', 'feedback': 'deco-mail',
+  '联系我们': 'deco-mail', 'contact us': 'deco-mail',
+  '登录': 'deco-star', 'sign in': 'deco-star',
+  '退出登录': 'deco-stop', 'sign out': 'deco-stop',
   '安装第三方插件': 'deco-attach', 'install a third-party plugin': 'deco-attach',
   '让 agent 创建插件': 'deco-hammer', 'let the agent create a plugin': 'deco-hammer',
   '复制 session id': 'deco-attach', 'copy session id': 'deco-attach',
@@ -55,6 +58,13 @@ export function installStardewIcons(): () => void {
     }
     for (const glyph of document.querySelectorAll("button:is([aria-label='自动化任务'], [aria-label='Automation tasks']) [class*='_panelGlyph']")) {
       setIcon(glyph, 'deco-coffee')
+    }
+    for (const glyph of document.querySelectorAll("button[class*='_panelRow']:is([aria-label='更多'], [aria-label='More']) [class*='_panelGlyph']")) {
+      setIcon(glyph, 'deco-nav-7')
+    }
+    for (const button of document.querySelectorAll("[data-slot='conversation.session.header.actions'] button:has([data-job-count])")) {
+      const slot = button.querySelector("[class*='_activitySlot']")
+      if (slot !== null) setIcon(slot, 'deco-hammer')
     }
     for (const control of document.querySelectorAll('[data-schedule-reminder-entry], [data-session-schedule-mark]')) {
       setIcon(control, 'deco-coffee')

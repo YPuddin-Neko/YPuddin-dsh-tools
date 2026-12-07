@@ -377,6 +377,103 @@ type ConfigTier = 'local' | 'remote' | 'deny';
  */
 declare function classifyConfigRequest(req: Pick<IncomingMessage, 'headers'>, ownHostnames: ReadonlySet<string>): ConfigTier;
 //#endregion
+//#region src/windows-sandbox-acl.d.ts
+interface AclDiagnosisSummary {
+  exitCode: number;
+  granted: number;
+  fixed: number;
+  refused: number;
+  restored: number;
+  nextAction: string;
+  rollback?: string;
+  report?: string;
+}
+interface AclRepairRequest {
+  workspaceRoot: string;
+  targetPath?: string;
+  signal?: AbortSignal;
+}
+interface AclRepairOutcome {
+  repaired: boolean;
+  reason: 'repaired' | 'non-windows' | 'outside-workspace' | 'cooldown' | 'script-unavailable' | 'not-needed' | 'refused' | 'failed';
+  granted: number;
+  fixed: number;
+  backupDir?: string;
+  reportPath?: string;
+}
+interface PowerShellExecResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+interface WindowsAclRepairDeps {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  dshHome?: string;
+  now?: () => number;
+  cooldownMs?: number;
+  timeoutMs?: number;
+  pathExists?: (path: string) => boolean;
+  resolveScript?: (signal?: AbortSignal) => Promise<string | undefined>;
+  resolvePwsh?: () => string;
+  execScript?: (exe: string, args: readonly string[], options: {
+    timeoutMs: number;
+    signal?: AbortSignal;
+  }) => Promise<PowerShellExecResult>;
+}
+/** True when `target` is equal to or strictly inside `root` under Windows path rules. */
+declare function isWithinWindowsRoot(target: string, root: string): boolean;
+/**
+ * Identify a Windows ACL workspace-grant preparation failure (`SANDBOX_PREPARATION_FAILED`
+ * from `dsh-sandbox-local` when `grantWrite(workspaceRoot)` fails). Explicitly excludes
+ * temp-directory grant failures and `SANDBOX_INVALID_TEMP_ROOT` so we never touch `%TEMP%`.
+ */
+declare function isWindowsAclWorkspaceGrantFailure(error: unknown): boolean;
+/** Extract the failing directory from `grantWrite(<path>)` inside a Win32 preparation error. */
+declare function extractGrantWritePath(error: unknown): string | undefined;
+/** Parse the final `summary` record from `acl-report-*.jsonl` or stdout `REPORT ` lines. */
+declare function parseAclDiagnosisSummary(text: string): AclDiagnosisSummary | undefined;
+/** Mirror DSH's `dsh-pwsh-local` executable probe order so we pick PS 7 first, then PS 5.1. */
+declare function resolveWindowsPowerShell(configured?: string, env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform, exists?: (candidate: string) => boolean): string;
+/** Persistent user-owned recovery directory outside the workspace (never pollutes git repos). */
+declare function backupDirectoryFor(workspaceRoot: string, dshHome?: string): string;
+/**
+ * Deduplicated, bounded runner around DSH's `diagnose-windows-sandbox-acl.ps1`.
+ * Serializes concurrent failures for the same path and enforces cooldowns so
+ * unfixable workspaces or legitimate sandbox denials never loop.
+ */
+declare class WindowsSandboxAclRepairer {
+  private readonly ctx;
+  private readonly platform;
+  private readonly env;
+  private readonly dshHome;
+  private readonly now;
+  private readonly cooldownMs;
+  private readonly timeoutMs;
+  private readonly pathExists;
+  private readonly resolveScript;
+  private readonly resolvePwsh;
+  private readonly execScript;
+  private readonly inFlight;
+  private readonly workspaceTail;
+  private readonly cooldownUntil;
+  constructor(ctx: Context, deps?: WindowsAclRepairDeps);
+  get active(): boolean;
+  private keyOf;
+  /** Block immediate re-attempts after a post-repair retry still failed. */
+  markRetryFailed(workspaceRoot: string, targetPath?: string): void;
+  clear(): void;
+  repair(request: AclRepairRequest): Promise<AclRepairOutcome>;
+  private runRepair;
+}
+/**
+ * Intercept `ctx.sandbox.confine` on Windows so any confined consumer (`pwsh`
+ * foreground/background, `bash`, sidebar terminal, PTC, forge) automatically
+ * recovers once from a workspace-grant `SANDBOX_PREPARATION_FAILED` error.
+ * Restores the exact previous descriptor on teardown or feature toggle-off.
+ */
+declare function attachWindowsSandboxConfineRepair(ctx: Context, repairer: WindowsSandboxAclRepairer): () => void;
+//#endregion
 //#region src/sandbox-escalation.d.ts
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -495,4 +592,4 @@ declare const inject: string[];
  */
 declare function apply(ctx: Context, config: ToolsConfig): void;
 //#endregion
-export { ARCHIVE_DELETE_ROUTE_PATH, type AllowlistRule, CONFIG_ROUTE_PATH, Config, type ConfigTier, MEMORY_ROUTE_PATH, type MemoryItem, type MemorySettingsSlice, PLUGIN_VERSION, type RemoteAccessSettings, SETTINGS_NAMESPACE, THEME_ASSET_ROUTE_PATH, TURN_TIMES_ROUTE_PATH, type ToolsConfig, type ToolsSettings, WORKBENCH_ROUTE_PATH, apply, buildAllowMatcher, classifyConfigRequest, encodeSessionSegment, inject, injectClientShims, isLoopbackHostname, isWithinRoot, loopbackTargetFor, name, normalizeEscalationArguments, normalizeRemoteAddress, parseAllowlistEntry, projectEscalationParameters, resolveRelPath, sampleOwnHostnames, validThemeRel, validateMemorySettings, validateRemoteAccessSettings, validateToolsSettings, viableTargets };
+export { ARCHIVE_DELETE_ROUTE_PATH, type AclDiagnosisSummary, type AclRepairOutcome, type AclRepairRequest, type AllowlistRule, CONFIG_ROUTE_PATH, Config, type ConfigTier, MEMORY_ROUTE_PATH, type MemoryItem, type MemorySettingsSlice, PLUGIN_VERSION, type RemoteAccessSettings, SETTINGS_NAMESPACE, THEME_ASSET_ROUTE_PATH, TURN_TIMES_ROUTE_PATH, type ToolsConfig, type ToolsSettings, WORKBENCH_ROUTE_PATH, type WindowsAclRepairDeps, WindowsSandboxAclRepairer, apply, attachWindowsSandboxConfineRepair, backupDirectoryFor, buildAllowMatcher, classifyConfigRequest, encodeSessionSegment, extractGrantWritePath, inject, injectClientShims, isLoopbackHostname, isWindowsAclWorkspaceGrantFailure, isWithinRoot, isWithinWindowsRoot, loopbackTargetFor, name, normalizeEscalationArguments, normalizeRemoteAddress, parseAclDiagnosisSummary, parseAllowlistEntry, projectEscalationParameters, resolveRelPath, resolveWindowsPowerShell, sampleOwnHostnames, validThemeRel, validateMemorySettings, validateRemoteAccessSettings, validateToolsSettings, viableTargets };

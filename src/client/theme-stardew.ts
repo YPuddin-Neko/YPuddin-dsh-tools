@@ -211,6 +211,10 @@ function companionCss(): string {
 
 function buildCss(): string {
   return `
+/* ---- Windows 桌面版标题栏与内容角:像素主题下取消左上 16px 圆角,保持方角木框一致 ---- */
+html[data-windows-titlebar]:has(body[${ATTR}]) { --dsh-windows-content-radius: 0px; }
+html[data-windows-titlebar] body[${ATTR}] .yp-wb-cap { background: var(--dsw-specific-sidebar-fill); }
+
 /* ---- 像素字体(仅换 UI 字体变量;代码字体保持等宽可读) ---- */
 body[${ATTR}][${FONT_ATTR}] {
   --dsw-font-family: 'Fusion Pixel 12px Proportional SC', -apple-system, BlinkMacSystemFont,
@@ -254,6 +258,7 @@ body[${ATTR}] [data-composer-card] {
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [data-composer-card] {
   background: #FFEFC6;
+  background-clip: padding-box;
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [data-composer-card] [class*='_placeholder'] {
   color: #A97E4F;
@@ -337,14 +342,18 @@ body[${ATTR}] [class*='_sessionRow'][aria-selected='true']::before {
 body[${ATTR}] [class*='_sessionRow'][aria-selected='true']:has([data-state='ongoing'], [data-state='warning'], [data-state='error'])::before { display: none; }
 body[${ATTR}] [class*='_matrix'][data-state='ongoing'] { --dsh-state-ongoing: #E08914; }
 
-/* ---- 新会话按钮:游戏绿加号 ---- */
+/* ---- 新会话按钮:游戏绿加号(展开态贴在居中文字左侧,折叠/标题栏窄钮放按钮居中) ---- */
 body[${ATTR}] button[class*='_newSession'] svg { display: none; }
-body[${ATTR}] button[class*='_newSession']::before {
+body[${ATTR}] button[class*='_newSession']:has([class*='_newSessionLabel']) [class*='_newSessionContent']::before,
+body[${ATTR}] button[class*='_newSession']:not(:has([class*='_newSessionLabel']))::before {
   content: '';
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
-  background: url('${ASSET}/deco-plus.png') center / contain no-repeat;
+  background-image: url('${ASSET}/deco-plus.png');
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
   image-rendering: pixelated;
 }
 
@@ -397,41 +406,48 @@ body[${ATTR}] button[class*='_searchButton']::before {
   image-rendering: pixelated;
 }
 
-/* ---- 侧栏图标补全(要换就整排换):视图选项=三滑杆、添加工作区=绿加号、
-   收起/展开侧栏=面板图标(aria-label 挂点,跟随中文语言包)---- */
-body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='添加工作区'], button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏']) svg { display: none; }
-body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='添加工作区'], button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before {
+/* ---- 侧栏图标补全(要换就整排换):视图选项=三滑杆、添加工作区=宝箱、
+   收起/打开侧边栏=面板图标(0.2.2 中文标签改为「打开侧边栏」,同时兼容英文与
+   Windows/macOS 桌面端;Web 折叠窄轨保留鲸鱼图标,悬停再换面板图标)。
+   注意:不把不同选择器和 shorthand background 混在同一个 :is() 里,避免拉高优先级盖掉图标 ---- */
+body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='View options'], button[aria-label='添加工作区'], button[aria-label='Add workspace'], button[aria-label='搜索会话'], button[aria-label='Search sessions']) svg { display: none; }
+body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='View options'], button[aria-label='添加工作区'], button[aria-label='Add workspace'], button[aria-label='搜索会话'], button[aria-label='Search sessions'])::before {
   content: '';
   width: 16px;
   height: 16px;
-  background: center / contain no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] button[aria-label='视图选项']::before { background-image: url('${ASSET}/deco-sliders.png'); }
-body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-plus.png'); width: 14px; height: 14px; }
-body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'])::before { background-image: url('${ASSET}/deco-panel.png'); }
-/* 0.1.7 collapsed rail: these controls are separate from the old workspace
-   header, and the host now renders fresh primitive SVGs for all three. Keep
-   the semantic labels as the stable hook so a primitive path change cannot
-   bring back duplicate/default glyphs. */
-body[${ATTR}] button[class*='_newSession'][aria-label='新建会话'] svg,
-body[${ATTR}] button[aria-label='搜索会话'] svg,
-body[${ATTR}] button[aria-label='添加工作区'] svg { display: none; }
-body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before,
-body[${ATTR}] button[aria-label='搜索会话']::before,
-body[${ATTR}] button[aria-label='添加工作区']::before {
+body[${ATTR}] :is(button[aria-label='视图选项'], button[aria-label='View options'])::before { background-image: url('${ASSET}/deco-sliders.png'); }
+body[${ATTR}] :is(button[aria-label='添加工作区'], button[aria-label='Add workspace'])::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] :is(button[aria-label='搜索会话'], button[aria-label='Search sessions'])::before { background-image: url('${ASSET}/deco-search.png'); }
+/* SidebarRoot.module.css 在 Windows 折叠态用高优先级给 .panelIcon 设 display:inline,此处强制隐藏原生 SVG 防双图标 */
+body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'], button[aria-label='Collapse sidebar']) svg,
+body[${ATTR}] button[data-sidebar-toggle]:not(:has([class*='_railMark'])) svg { display: none !important; }
+body[${ATTR}] :is(button[aria-label='收起侧边栏'], button[aria-label='展开侧边栏'], button[aria-label='Collapse sidebar'])::before,
+body[${ATTR}] button[data-sidebar-toggle]:not(:has([class*='_railMark']))::before {
   content: '';
   width: 16px;
   height: 16px;
-  background: center / contain no-repeat;
+  background-image: url('${ASSET}/deco-panel.png');
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before { background-image: url('${ASSET}/deco-plus.png'); }
-body[${ATTR}] button[aria-label='搜索会话']::before { background-image: url('${ASSET}/deco-search.png'); }
-body[${ATTR}] button[aria-label='添加工作区']::before { background-image: url('${ASSET}/deco-chest.png'); }
-/* The brand button shares 新建会话's aria label while expanded. Its logo is
-   intentionally retained; only the 36px rail button receives the glyph. */
-body[${ATTR}] button[class*='_newSession'][aria-label='新建会话']::before { width: 16px; height: 16px; }
+body[${ATTR}] button[data-sidebar-toggle]:has([class*='_railMark']):hover svg[class*='_panelIcon'] { display: none !important; }
+body[${ATTR}] button[data-sidebar-toggle]:has([class*='_railMark']):hover::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  background-image: url('${ASSET}/deco-panel.png');
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
 
 /* Native controls are tagged by stardew-icons.ts, not by menu position or
    SVG paths. Unknown menus keep their native icons and check marks. */
@@ -467,9 +483,17 @@ body[${ATTR}] [data-yp-sv-icon='deco-tokens']::before { background-image: url('$
 body[${ATTR}] [data-yp-sv-icon='deco-hammer']::before { background-image: url('${ASSET}/deco-hammer.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-attach']::before { background-image: url('${ASSET}/deco-attach.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-mail']::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-star']::before { background-image: url('${ASSET}/deco-star.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-stop']::before { background-image: url('${ASSET}/deco-stop.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-nav-7']::before { background-image: url('${ASSET}/deco-nav-7.png'); }
+body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon='deco-nav-7']::before { width: 18px; height: 18px; flex-basis: 18px; }
+body[${ATTR}] [data-slot='conversation.session.header.actions'] [class*='_activitySlot'][data-yp-sv-icon] > svg { display: none; }
+body[${ATTR}] [data-slot='conversation.session.header.actions'] [class*='_activitySlot'][data-yp-sv-icon]::before { width: 14px; height: 14px; flex-basis: 14px; }
+body[${ATTR}] [data-slot='conversation.session.header.actions'] [class*='_activitySlot'][data-yp-sv-icon]:has([data-state='ongoing'])::before { display: none; }
 body[${ATTR}] [data-session-schedule-mark][data-yp-sv-icon]::before { width: 14px; height: 14px; flex-basis: 14px; }
-body[${ATTR}] [data-yp-sv-icon='perm-auto']::before { background-image: url('${ASSET}/perm-auto.png'); }
-body[${ATTR}] [data-yp-sv-icon='perm-view']::before { background-image: url('${ASSET}/perm-view.png'); }
+/* 自动审查用蓝鸡(perm-view.png)，仅可查看用棕鸡(perm-auto.png) */
+body[${ATTR}] [data-yp-sv-icon='perm-auto']::before { background-image: url('${ASSET}/perm-view.png'); }
+body[${ATTR}] [data-yp-sv-icon='perm-view']::before { background-image: url('${ASSET}/perm-auto.png'); }
 body[${ATTR}] [data-yp-sv-icon='perm-write']::before { background-image: url('${ASSET}/perm-write.png'); }
 body[${ATTR}] [data-yp-sv-icon='perm-full']::before { background-image: url('${ASSET}/perm-full.png'); }
 
@@ -520,10 +544,12 @@ body[${ATTR}] .yp-act-panel {
   border-radius: 0;
   box-shadow: 8px 8px 0 rgba(60, 30, 20, .28);
   background: none;
+  background-clip: padding-box;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) .yp-act-panel { background: #fdf3d8; }
+body[${ATTR}]:not([data-ds-dark-theme]) .yp-act-panel { background: #fdf3d8; background-clip: padding-box; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-panel {
   background: #2b1e14;
+  background-clip: padding-box;
   border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
 }
 body[${ATTR}] .yp-act-title, body[${ATTR}] .yp-act-section-head { color: #7A4632; font-weight: 600; }
@@ -570,6 +596,7 @@ body[${ATTR}] [data-changed-files], body[${ATTR}] [data-presented-file] {
   border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
   border-radius: 0;
   background: #FFF4D2;
+  background-clip: padding-box;
   color: #5B2B2A;
   box-shadow: 4px 4px 0 rgba(60, 30, 20, .2);
   overflow: hidden;
@@ -624,6 +651,7 @@ body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'][class*='_preview'] {
   border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
   border-radius: 0;
   background: #FFF4D2;
+  background-clip: padding-box;
   box-shadow: 5px 5px 0 rgba(60, 30, 20, .24);
   color: #5B2B2A;
 }
@@ -675,13 +703,11 @@ body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder'] {
   background-image: url('${ASSET}/deco-chest-open.png');
   background-size: auto 15px;
 }
-/* ---- 侧栏左下角设置钮:手绘像素齿轮。⚠️设置弹窗不是 portal——它和
-   触发钮是兄弟节点,整个长在 _settingsArea 里,所以绝不能用裸的
-   button:has(svg)(会把弹窗里所有带 svg 的按钮全染成齿轮,0.51.14
-   实锤翻车)。锁死三重条件:_trigger 类 + aria-haspopup='dialog'
-   (弹窗内的下拉钮都是 haspopup='menu') ---- */
-body[${ATTR}] [class*='_settingsArea'] button[class*='_trigger'][aria-haspopup='dialog'] svg { display: none; }
-body[${ATTR}] [class*='_settingsArea'] button[class*='_trigger'][aria-haspopup='dialog']::before {
+/* ---- 侧栏左下角设置/账号菜单钮:手绘像素齿轮(未登录态替换省略号,已登录保留用户头像)。
+   ⚠️设置弹窗不是 portal——它和触发钮是兄弟节点,整个长在 _settingsArea 里,所以绝不能用裸的
+   button:has(svg)。锁死 _trigger + (dialog 或 data-signed-out='true' 的 menu) ---- */
+body[${ATTR}] [class*='_settingsArea'] button[class*='_trigger']:is([aria-haspopup='dialog'], [data-signed-out='true'][aria-haspopup='menu']) svg { display: none; }
+body[${ATTR}] [class*='_settingsArea'] button[class*='_trigger']:is([aria-haspopup='dialog'], [data-signed-out='true'][aria-haspopup='menu'])::before {
   content: '';
   width: 16px;
   height: 16px;
@@ -744,6 +770,39 @@ body[${ATTR}] .yp-switch[aria-checked='true'] .yp-knob {
   filter: none;
 }
 body[${ATTR}] .yp-switch:focus-visible { outline-offset: 2px; }
+/* 原生 DSH Switch(插件页开关等):统一换成同一套木质滑块;thumb 走普通流布局,兼容 position:static 的扩展命中区 */
+body[${ATTR}] button[role='switch']:not(.yp-switch) {
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 14px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  corner-shape: initial;
+  background: url('${ASSET}/deco-toggle-track.png') center / 44px 12px no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] button[role='switch']:not(.yp-switch) [class*='_thumb'] {
+  display: block;
+  width: 20px;
+  height: 12px;
+  border-radius: 0;
+  corner-shape: initial;
+  background: url('${ASSET}/deco-toggle-knob.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  filter: saturate(0.2) brightness(0.95);
+  transform: translateX(0);
+  transition: transform 0.16s, filter 0.16s;
+}
+body[${ATTR}] button[role='switch']:not(.yp-switch)[aria-checked='false'] [class*='_thumb'] {
+  background: url('${ASSET}/deco-toggle-knob.png') center / contain no-repeat;
+}
+body[${ATTR}] button[role='switch']:not(.yp-switch)[aria-checked='true'] [class*='_thumb'] {
+  background: url('${ASSET}/deco-toggle-knob.png') center / contain no-repeat;
+  transform: translateX(24px);
+  filter: none;
+}
 
 /* ---- 自家设置卡片:迷你木框 ---- */
 body[${ATTR}] .yp-card {
@@ -773,12 +832,14 @@ body[${ATTR}] .yp-wb {
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
   border-radius: 0;
   box-shadow: -8px 8px 0 rgba(60, 30, 20, .28);
-  background: none;
+  background: #FCEBC5;
+  background-clip: padding-box;
   color: #5A3A24;
 }
 body[${ATTR}][data-ds-dark-theme] .yp-wb {
   border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
   background: #2B1E14;
+  background-clip: padding-box;
   color: #E8D9B8;
 }
 body[${ATTR}] .yp-wb-head { border-bottom: 1px solid rgba(122, 74, 43, .32); }
@@ -788,10 +849,42 @@ body[${ATTR}] .yp-wb-nav {
   background: rgba(122, 74, 43, .10);
 }
 body[${ATTR}] .yp-wb-navtab,
-body[${ATTR}] .yp-wb-btn { border-radius: 0; color: #7A4632; }
+body[${ATTR}] .yp-wb-btn:not(.yp-wb-btn-primary) { border-radius: 0; color: #7A4632; }
 body[${ATTR}] .yp-wb-navtab { border-right-color: rgba(122, 74, 43, .25); }
+body[${ATTR}] .yp-wb-navtab[data-page] svg { display: none; }
+body[${ATTR}] .yp-wb-navtab[data-page]::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] .yp-wb-navtab[data-page='files']::before { background-image: url('${ASSET}/deco-attach.png'); }
+body[${ATTR}] .yp-wb-navtab[data-page='git']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] .yp-wb-navtab[data-page='web']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] .yp-wb-navtab[data-page='term']::before { background-image: url('${ASSET}/deco-command.png'); }
+body[${ATTR}] .yp-wb-navtab[data-page='dlv']::before { background-image: url('${ASSET}/deco-chest.png'); }
 body[${ATTR}] .yp-wb-navtab:hover,
-body[${ATTR}] .yp-wb-btn:hover { color: #44121C; background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-wb-btn:not(.yp-wb-btn-primary):hover { color: #44121C; background: rgba(224, 137, 20, .16); }
+body[${ATTR}] .yp-wb-btn-primary {
+  border: 1px solid #3D1A1C;
+  border-radius: 0;
+  background: #5B2B2A;
+  color: #FFEBC4;
+  font-weight: 600;
+}
+body[${ATTR}] .yp-wb-btn-primary:hover:not(:disabled) {
+  background: #74423A;
+  color: #FFF7E2;
+  opacity: 1;
+}
+body[${ATTR}] .yp-wb-btn-primary:disabled {
+  background: #D9BA84;
+  color: #7A4632;
+  border-color: rgba(91, 43, 42, .35);
+  opacity: .78;
+}
 body[${ATTR}] .yp-wb-navtab[data-active='true'] {
   color: #44121C;
   background: #F0D290;
@@ -852,9 +945,25 @@ body[${ATTR}][data-ds-dark-theme] .yp-wb-nav {
   border-bottom-color: rgba(232, 179, 106, .22);
   background: rgba(232, 179, 106, .06);
 }
-body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab, .yp-wb-btn, .yp-wb-seg button, .yp-wb-path) { color: #DFC298; }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab, .yp-wb-btn:not(.yp-wb-btn-primary), .yp-wb-seg button, .yp-wb-path) { color: #DFC298; }
 body[${ATTR}][data-ds-dark-theme] .yp-wb-navtab { border-right-color: rgba(232, 179, 106, .18); }
-body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab, .yp-wb-btn):hover { color: #FFE9C0; background: rgba(232, 179, 106, .14); }
+body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab, .yp-wb-btn:not(.yp-wb-btn-primary)):hover { color: #FFE9C0; background: rgba(232, 179, 106, .14); }
+body[${ATTR}][data-ds-dark-theme] .yp-wb-btn-primary {
+  border-color: #B57520;
+  background: #E8A33D;
+  color: #2B1E14;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-wb-btn-primary:hover:not(:disabled) {
+  background: #FFC96E;
+  color: #1F140C;
+  opacity: 1;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-wb-btn-primary:disabled {
+  background: #4A3826;
+  color: #BE9C6E;
+  border-color: rgba(232, 179, 106, .28);
+  opacity: .78;
+}
 body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-row, .yp-wb-tab, .yp-wb-menuitem) { color: #E8D9B8; }
 body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-row, .yp-wb-tab, .yp-wb-menuitem):hover { background: rgba(232, 179, 106, .14); }
 body[${ATTR}][data-ds-dark-theme] :is(.yp-wb-navtab[data-active='true'], .yp-wb-seg button[data-active='true'], .yp-wb-row[data-selected='true'], .yp-wb-tab[data-active='true']) {
@@ -916,10 +1025,11 @@ body[${ATTR}] .yp-seat-pop {
   border-radius: 0;
   box-shadow: none;
 }
-/* 深色:只套木框,内芯留给随主题走的 layer-3 底色;浅色才用框图自带的奶油芯 */
+/* 深色:只套木框,内芯留给随主题走的 layer-3 底色;浅色才用框图自带的奶油芯(带不透明兜底防图片未就绪透底) */
 body[${ATTR}]:not([data-ds-dark-theme]) .yp-seat-pop {
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
-  background: none;
+  background: #FCEBC5;
+  background-clip: padding-box;
 }
 body[${ATTR}] .yp-seat-pane { padding: 20px 10px 6px; }
 body[${ATTR}] .yp-seat-pane:has(.yp-seat-back) { padding-top: 14px; }
@@ -962,8 +1072,64 @@ body[${ATTR}] .yp-seat-refresh {
   width: 28px;
   height: 28px;
   color: #7A4632;
+  background: none;
 }
 body[${ATTR}] .yp-seat-refresh:hover:not(:disabled) { background: rgba(224, 137, 20, .16); color: #44121C; }
+body[${ATTR}][data-ds-dark-theme] .yp-seat-refresh { color: #DFC298; }
+body[${ATTR}][data-ds-dark-theme] .yp-seat-refresh:hover:not(:disabled) { background: rgba(232, 179, 106, .16); color: #FFE9C0; }
+body[${ATTR}] .yp-seat-team-toggle {
+  border: none;
+  border-image: none;
+  border-radius: 0;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  filter: none;
+}
+body[${ATTR}] .yp-seat-team-toggle:hover:not(:disabled) { background: rgba(224, 137, 20, .14); filter: none; }
+body[${ATTR}][data-ds-dark-theme] .yp-seat-team-toggle:hover:not(:disabled) { background: rgba(232, 179, 106, .14); filter: none; }
+body[${ATTR}] .yp-seat-team-toggle svg { display: none; }
+body[${ATTR}] .yp-seat-team-toggle::before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  background: url('${ASSET}/deco-nav-1.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  filter: grayscale(1) opacity(0.45);
+  transition: filter .16s, transform .16s;
+}
+body[${ATTR}] .yp-seat-team-toggle:not([aria-pressed='true']):hover:not(:disabled)::before { filter: grayscale(0.75) opacity(0.72); }
+body[${ATTR}] .yp-seat-team-toggle[aria-pressed='true'],
+body[${ATTR}][data-ds-dark-theme] .yp-seat-team-toggle[aria-pressed='true'] { background: transparent; filter: none; }
+body[${ATTR}] .yp-seat-team-toggle[aria-pressed='true']::before {
+  filter: drop-shadow(0 0 4px rgba(176, 92, 240, .72));
+}
+body[${ATTR}] .yp-seat-team-toggle[aria-pressed='true']:hover:not(:disabled)::before {
+  filter: brightness(1.06) drop-shadow(0 0 5px rgba(176, 92, 240, .86));
+}
+body[${ATTR}] .yp-seat-team-confirm {
+  border-radius: 0;
+  border-color: rgba(122, 74, 43, .45);
+  background: rgba(122, 74, 43, .08);
+}
+body[${ATTR}][data-ds-dark-theme] .yp-seat-team-confirm {
+  border-color: rgba(232, 179, 106, .3);
+  background: rgba(232, 179, 106, .08);
+}
+body[${ATTR}] .yp-seat-team-btn { border-radius: 0; }
+body[${ATTR}] .yp-seat-team-btn-danger {
+  border-color: #3D1A1C;
+  background: #5B2B2A;
+  color: #FFEBC4;
+}
+body[${ATTR}] .yp-seat-team-btn-danger:hover:not(:disabled) { background: #74423A; color: #FFF7E2; opacity: 1; }
+body[${ATTR}][data-ds-dark-theme] .yp-seat-team-btn-danger {
+  border-color: #B57520;
+  background: #E8A33D;
+  color: #2B1E14;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-seat-team-btn-danger:hover:not(:disabled) { background: #FFC96E; color: #1F140C; opacity: 1; }
 body[${ATTR}] .yp-seat-fx { display: block; mix-blend-mode: normal; }
 body[${ATTR}] .yp-seat-dot { width: 4px !important; height: 4px !important; background: #5a1e26; filter: none; }
 body[${ATTR}] .yp-seat-dot circle { display: none; }
@@ -1038,7 +1204,8 @@ body[${ATTR}] .yp-seat::after {
   height: 1px;
   opacity: 0;
   pointer-events: none;
-  background-image: url('${ASSET}/star-copper.png'), url('${ASSET}/star-silver.png'), url('${ASSET}/star-gold.png'),
+  background-image: url('${ASSET}/deco-nav-1.png'), url('${ASSET}/perm-auto.png'), url('${ASSET}/perm-view.png'),
+    url('${ASSET}/perm-write.png'), url('${ASSET}/perm-full.png'), url('${ASSET}/star-copper.png'), url('${ASSET}/star-silver.png'), url('${ASSET}/star-gold.png'),
     url('${ASSET}/star-emerald.png'), url('${ASSET}/star-aquamarine.png'), url('${ASSET}/star-sapphire.png'),
     url('${ASSET}/star-amethyst.png'), url('${ASSET}/star-ruby.png'), url('${ASSET}/star-iridium.png'),
     url('${ASSET}/star-radioactive.png'), url('${ASSET}/star-prismatic-strip.png');
@@ -1288,6 +1455,7 @@ body[${ATTR}] [data-yp-turn-status] > * { display: none; }
 body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status] {
   border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
   background: #2B211C;
+  background-clip: padding-box;
   color: #F3E2B6;
   -webkit-text-fill-color: #F3E2B6;
 }
@@ -1369,7 +1537,7 @@ body[${ATTR}] [data-question-key] section[class*='_card'] {
   border-radius: 0;
   box-shadow: none;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) [data-question-key] section[class*='_card'] { background: #FFEFC6; }
+body[${ATTR}]:not([data-ds-dark-theme]) [data-question-key] section[class*='_card'] { background: #FFEFC6; background-clip: padding-box; }
 body[${ATTR}] [data-question-key] :is([class*='_option'], [class*='_customRow'], button) { border-radius: 0; }
 body[${ATTR}] [data-question-key] [class*='_badge'] { border-radius: 0; background: #F7C061; color: #5B2B2A; }
 body[${ATTR}][data-ds-dark-theme] [data-question-key] [class*='_badge'] { background: #5A462E; color: #FFE9C0; }

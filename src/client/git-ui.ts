@@ -125,10 +125,10 @@ const GIT_CSS = `
   white-space: normal; overflow-wrap: anywhere; word-break: break-word;
   max-height: 110px; overflow: auto;
 }
-.yp-gitmask { position: fixed; inset: 0; z-index: 2147483000; background: rgba(15,18,25,.5); backdrop-filter: blur(2px); }
+.yp-gitmask { position: fixed; inset: var(--dsh-frame-chrome-top, 0px) 0 0 0; z-index: 2147483000; background: rgba(15,18,25,.5); backdrop-filter: blur(2px); }
 .yp-gitpanel {
-  position: fixed; z-index: 2147483001; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(1080px, 93vw); height: 85vh; display: flex; flex-direction: column; overflow: hidden;
+  position: fixed; z-index: 2147483001; left: 50%; top: calc(50% + var(--dsh-frame-chrome-top, 0px) / 2); transform: translate(-50%, -50%);
+  width: min(1080px, 93vw); height: min(85vh, calc(100vh - var(--dsh-frame-chrome-top, 0px) - 32px)); display: flex; flex-direction: column; overflow: hidden;
   background: var(--dsw-alias-bg-base, #fff); color: var(--dsw-alias-label-primary, #1f2329);
   border-radius: 18px; border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.16));
   box-shadow: 0 32px 90px rgba(0,0,0,.32);

@@ -268,7 +268,8 @@ body[${ATTR}] :is([role='menu'], [role='listbox']) {
 }
 body[${ATTR}]:not([data-ds-dark-theme]) :is([role='menu'], [role='listbox']) {
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 8px stretch;
-  background: none;
+  background: #FCEBC5;
+  background-clip: padding-box;
 }
 body[${ATTR}] [role='dialog'] {
   border: 12px solid transparent;
@@ -278,7 +279,8 @@ body[${ATTR}] [role='dialog'] {
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [role='dialog'] {
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
-  background: none;
+  background: #FCEBC5;
+  background-clip: padding-box;
 }
 
 /* ---- 背景:羊皮纸纹理垫底(亮色;multiply 让 token 底色透出纹路)。

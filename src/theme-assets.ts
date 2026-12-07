@@ -23,7 +23,7 @@ import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
-import { profileDir, denied, respondJson } from './manage-shared.ts'
+import { PLUGIN_ROOT, profileDir, denied, respondJson } from './manage-shared.ts'
 
 /** Web route prefix the theme stylesheet loads assets through. */
 export const THEME_ASSET_ROUTE_PATH = '/ypuddin/theme-asset'
@@ -60,15 +60,26 @@ async function handleThemeAsset(
     respondJson(res, 400, { error: 'bad asset name' })
     return
   }
-  try {
-    const data = await readFile(join(profileDir(), 'theme-assets', ...rel.split('/')))
-    // Font chunks are immutable-ish; an hour of cache keeps reloads cheap and
-    // a hard reload still bypasses it while iterating on art.
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'max-age=3600' })
-    res.end(data)
-  } catch {
-    respondJson(res, 404, { error: 'not found' })
+  const relParts = rel.split('/')
+  const candidates = [
+    join(profileDir(), 'theme-assets', ...relParts),
+    join(PLUGIN_ROOT, 'theme-assets', ...relParts),
+  ]
+  let data: Buffer | undefined
+  for (const file of candidates) {
+    try {
+      data = await readFile(file)
+      break
+    } catch { /* try bundled fallback */ }
   }
+  if (data === undefined) {
+    respondJson(res, 404, { error: 'not found' })
+    return
+  }
+  // Font chunks are immutable-ish; an hour of cache keeps reloads cheap and
+  // a hard reload still bypasses it while iterating on art.
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'max-age=3600' })
+  res.end(data)
 }
 
 /**

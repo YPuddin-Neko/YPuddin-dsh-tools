@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**：插件 0.107.1 面向 DSH `0.2.2-rc.5`（Web 与桌面版 profile 均自动识别），`engines.dsh` 与 DSH peer 范围均为 `>=0.2.2-rc.5 <0.2.3-0`。仍运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**：插件 0.107.2 面向 DSH `0.2.2-rc.5`（Web 与桌面版 profile 均自动识别，内置主题与桌宠素材，开箱即用），`engines.dsh` 与 DSH peer 范围均为 `>=0.2.2-rc.5 <0.2.3-0`。仍运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -32,7 +32,7 @@
 
 ## 安装
 
-仓库已包含构建产物 `lib/index.mjs` 与 `lib/client.js`，可直接在 DSH 面板内一键安装：
+仓库已包含构建产物 `lib/index.mjs`、`lib/client.js` 以及完整的星露谷主题与桌宠素材，可直接在 DSH 面板内一键安装、开箱即用（若个人 profile 下放了自定义 `theme-assets/` 或 `pet-assets/` 仍优先覆盖）：
 
 - **在 DSH 面板（桌面版 / Web 版通用，推荐）**：打开左侧 **插件 → + 添加插件**，直接粘贴本仓库地址：
   ```text
@@ -44,7 +44,7 @@
   dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools
 
   # 或安装 GitHub Release 中的 .tgz 包
-  dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools/releases/download/v0.107.1/ypuddin-neko-ypuddin-dsh-tools-0.107.1.tgz
+  dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools/releases/download/v0.107.2/ypuddin-neko-ypuddin-dsh-tools-0.107.2.tgz
   ```
 
 安装启用后按提示刷新或重启一次 DSH 即可生效；「轻量模式」预设默认开启，新建会话时在模式菜单里直接选用即可。

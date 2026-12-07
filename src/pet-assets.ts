@@ -25,7 +25,7 @@ import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { ToolsSettings } from './settings.ts'
-import { profileDir, denied, respondJson } from './manage-shared.ts'
+import { PLUGIN_ROOT, profileDir, denied, respondJson } from './manage-shared.ts'
 
 /** Web route the pet widget fetches art through. */
 export const PET_ASSET_ROUTE_PATH = '/ypuddin/pet-asset'
@@ -44,9 +44,9 @@ const TYPES: Record<string, string> = {
 /** Frame extensions listed by the manifest scan. */
 const FRAME_EXT = new Set(['.png', '.apng', '.gif', '.webp'])
 
-/** The asset root (`<profile>/pet-assets`). */
-function assetRoot(): string {
-  return join(profileDir(), 'pet-assets')
+/** Asset roots in priority order: user profile override first, then bundled plugin assets. */
+function assetRoots(): string[] {
+  return [join(profileDir(), 'pet-assets'), join(PLUGIN_ROOT, 'pet-assets')]
 }
 
 /** Whether a relative asset path is safe: 1–3 whitelisted segments, no `..`. */
@@ -81,8 +81,7 @@ interface StatePhases { start: string[]; loop: string[]; end: string[] }
  * subfolders honored, bare files in the state folder counted as `loop`.
  * `anim.json` at the root may carry `{ "fps": N }`.
  */
-async function buildManifest(): Promise<{ fps: number; states: Record<string, StatePhases> }> {
-  const root = assetRoot()
+async function scanManifest(root: string): Promise<{ fps: number; states: Record<string, StatePhases> }> {
   let fps = 8
   try {
     const conf = JSON.parse(await readFile(join(root, 'anim.json'), 'utf8')) as { fps?: unknown }
@@ -109,7 +108,15 @@ async function buildManifest(): Promise<{ fps: number; states: Record<string, St
   return { fps, states }
 }
 
-/** Serve the manifest or one asset from `<profile>/pet-assets/` (404 on anything else). */
+async function buildManifest(): Promise<{ fps: number; states: Record<string, StatePhases> }> {
+  for (const root of assetRoots()) {
+    const manifest = await scanManifest(root)
+    if (Object.keys(manifest.states).length > 0) return manifest
+  }
+  return { fps: 8, states: {} }
+}
+
+/** Serve the manifest or one asset from `<profile>/pet-assets/` or bundled `pet-assets/` (404 on anything else). */
 async function handlePetAsset(
   req: IncomingMessage,
   res: ServerResponse,
@@ -128,13 +135,20 @@ async function handlePetAsset(
     respondJson(res, 400, { error: 'bad asset name' })
     return
   }
-  try {
-    const data = await readFile(join(assetRoot(), ...name.split('/')))
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' })
-    res.end(data)
-  } catch {
-    respondJson(res, 404, { error: 'not found' })
+  const relParts = name.split('/')
+  let data: Buffer | undefined
+  for (const root of assetRoots()) {
+    try {
+      data = await readFile(join(root, ...relParts))
+      break
+    } catch { /* try bundled fallback */ }
   }
+  if (data === undefined) {
+    respondJson(res, 404, { error: 'not found' })
+    return
+  }
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' })
+  res.end(data)
 }
 
 /**

@@ -23,12 +23,10 @@ node_modules
 /tmp/
 /temp/
 
-# DSH runtime state, account sessions and locally generated art.
+# DSH runtime state and account sessions. Shipped theme-assets/ and pet-assets/ stay tracked.
 .dsh/
 .agents/
 ypuddin-browser/
-theme-assets/
-pet-assets/
 /profiles/
 /sessions/
 /storages/

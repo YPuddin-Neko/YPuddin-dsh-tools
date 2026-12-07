@@ -11,6 +11,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isMap, isSeq, parseDocument } from 'yaml'
@@ -38,6 +39,9 @@ export function withPatchLock<T>(operation: () => Promise<T>): Promise<T> {
 export async function writePatch(text: string): Promise<void> {
   await writeFileAtomic(patchPath(), text, { mode: 0o600 })
 }
+
+/** Plugin package root directory (one level above `lib/index.mjs` or `src/manage-shared.ts`). */
+export const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
 let activeProfileDir: string | undefined
 let activePatchPath: string | undefined

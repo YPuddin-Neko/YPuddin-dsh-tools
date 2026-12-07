@@ -9,7 +9,7 @@ const root = at < 0 ? resolve(dirname(fileURLToPath(import.meta.url)), '..') : r
 const violations = []
 const add = (path, reason) => { if (!violations.some(v => v.path === path && v.reason === reason)) violations.push({ path, reason }) }
 function run(command, argv, input, allowed = [0]) {
-  const result = spawnSync(command, argv, { cwd: root, input, maxBuffer: 64 * 1024 * 1024 })
+  const result = spawnSync(command, argv, { cwd: root, input, maxBuffer: 128 * 1024 * 1024 })
   if (result.error || !allowed.includes(result.status)) throw new Error(`${command} failed: ${result.error?.message ?? result.stderr.toString().trim()}`)
   return result.stdout
 }
@@ -75,12 +75,15 @@ let packageFiles
 if (args.includes('--package')) {
   if (violations.length) throw new Error('Repository check failed; inspect violations before packaging: ' + JSON.stringify(violations))
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-  const allowed = new Set(['LICENSE', 'README.md', 'package.json', ...pkg.files])
+  const allowedEntries = ['LICENSE', 'README.md', 'package.json', ...pkg.files]
+  const allowedDirs = allowedEntries.filter(entry => entry.endsWith('/'))
+  const allowedFiles = new Set(allowedEntries.filter(entry => !entry.endsWith('/')))
+  const isAllowed = path => allowedFiles.has(path) || allowedDirs.some(dir => path.startsWith(dir))
   const [packed] = JSON.parse(run('npm', ['pack', '--dry-run', '--ignore-scripts', '--json']).toString())
   packageFiles = packed.files.map(file => file.path)
   for (const path of packageFiles) {
     if (forbiddenPackagePath(path)) add(path, 'private/runtime content forbidden in npm package')
-    if (!allowed.has(path)) add(path, 'unexpected npm package entry')
+    if (!isAllowed(path)) add(path, 'unexpected npm package entry')
     const disk = join(root, path)
     if (lstatSync(disk).isSymbolicLink()) add(path, 'package symlink')
     else inspect(path, readFileSync(disk), 'npm package')
@@ -90,7 +93,8 @@ if (args.includes('--package')) {
     return []
   })
   for (const path of packageFiles) if (packedRoots.some(prefix => path.startsWith(prefix))) add(path, 'DSH runtime content in npm package')
-  for (const path of allowed) if (!packageFiles.includes(path)) add(path, 'required npm package entry missing')
+  for (const path of allowedFiles) if (!packageFiles.includes(path)) add(path, 'required npm package entry missing')
+  for (const dir of allowedDirs) if (!packageFiles.some(path => path.startsWith(dir))) add(dir, 'required npm package directory missing')
 }
 console.log(JSON.stringify({ ok: violations.length === 0, indexed: staged.length, candidates: candidates.length, violations, ...(packageFiles ? { packageFiles } : {}) }, null, 2))
 process.exitCode = violations.length ? 1 : 0

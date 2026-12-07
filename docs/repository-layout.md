@@ -48,7 +48,8 @@ YPuddin-dsh-tools/
 | `local-tests/` 的所有内容 | 否 | 否 | 是 |
 | 真实凭据、浏览器登录态、数据库、会话 | 否 | 否 | 是 |
 | `.env.example`、安装模板 `cordis.patch.yml` | 是，内容必须脱敏 | 按白名单 | 是 |
-| 游戏贴图、宠物素材、旧 `assets/`/`pet-src/`、备份压缩包 | 否 | 否 | 是 |
+| 主题与宠物素材（`theme-assets/`、`pet-assets/`） | 是（开箱即用；用户目录存在同名目录时优先覆盖） | 是 | 是 |
+| 旧 `assets/`/`pet-src/`、备份压缩包 | 否 | 否 | 是 |
 
 忽略不等于删除。已跟踪的本机文件只用指定路径的 `git rm --cached` 移出索引，不运行 `git clean`。旧Git提交中的文件不会被忽略规则清除，移出当前版本不等于改写历史。
 

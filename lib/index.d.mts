@@ -613,6 +613,51 @@ declare function isPluginDisabledInProfile(dir?: string, userPatchPath?: string)
  */
 declare function resetDefaultPresetIfLite(service: PresetSettingsServiceLike | undefined, log?: (line: string) => void, hmrCtx?: Context, initialDelayMs?: number): Promise<boolean>;
 //#endregion
+//#region src/fetch-timeout.d.ts
+/**
+ * Node 自带 fetch(undici)的响应头 / 正文超时覆盖——「模型超时」设置的第三层。
+ *
+ * 为什么需要它:模型请求从上到下有三道超时,任何一道先到都会以 TIMEOUT 结束请求并触发
+ * DSH 重试:
+ *   1. DSH 适配器的流空闲看门狗 `streamIdleTimeoutMs`(默认 300s,报错 "pi-ai stream idle
+ *      timeout after Nms");
+ *   2. OpenAI SDK 的请求超时(pi-ai `timeoutMs` → openai-node `timeout`,默认 600s,只盖
+ *      "发出请求到收到响应头"这一段);
+ *   3. undici 的 `headersTimeout` / `bodyTimeout`(默认各 300s):服务端 300s 不回响应头就
+ *      抛 HeadersTimeoutError,openai-node 按文案正则 /timed? ?out/ 把它归成
+ *      APIConnectionTimeoutError —— 会话日志里那句 "Request timed out." 就是它。
+ * 本地大模型服务(llm-deck 这类 MLX / llama 后端)通常把整段 prompt 预填完才 flush 响应头,
+ * 32k 上下文的 27B 预填轻松超过 300s;于是不管前两层放多宽,第三层都在 300s 掐断,重试
+ * 再预填再被掐,五次下来 GPU 白烧 25 分钟。0.52.0 的覆盖只调了第一层,这里补齐第三层
+ * (第二层走 settings,见 native-optimize.ts)。
+ *
+ * 怎么做:Node 22/24/26 内置 fetch 及第三方 undici 分别使用
+ * `Symbol.for('undici.globalDispatcher.2')` 与 `Symbol.for('undici.globalDispatcher.1')`
+ * 两个全局槽位(都是 writable):
+ *   - undici v8(Node 26 / dsh-http-proxy)把 v2 Agent 放 `.2`,把 `Dispatcher1Wrapper` 放 `.1`;
+ *   - undici v7.29.1(Electron 44 / Node 24.21)把同一个 v1 Agent 同时放到 `.2` 和 `.1`;
+ *   - 更老的 undici v6/v7 只写 `.1`。
+ * **绝不整个替换或猜测 `.1` 的构造函数**(对 v7 的 Agent 执行 `new legacy.constructor(wrapped)`
+ * 会把 `wrapped.connect` 误当成自定义 socket connector,导致后续所有 `fetch` 立刻抛
+ * `UND_ERR_INVALID_ARG`),也**不覆盖 DSH 自带 http-proxy 的路由 Agent**——而是直接对每个
+ * 已存在的槽位用 Proxy 包一层 `dispatch`,往请求参数补上 `headersTimeout` / `bodyTimeout`
+ * (若 `.2` 和 `.1` 指向同一个底层对象则复用同一个 Proxy;调用方已显式传入的超时原样尊重)。
+ * 撤销时按槽位直接还原原始对象,零新对象创建。
+ *
+ * 全局 dispatcher 是 fetch 第一次被**调用**时才建的(仅引用 `globalThis.fetch` 不会),
+ * 插件启动时可能还没有;仅在需要启用超时覆盖且两个槽位都为空时用 `fetch('data:,')` 触发初始化,不碰网络。
+ *
+ * @module @ypuddin-neko/ypuddin-dsh-tools/fetch-timeout
+ */
+/** setTimeout 的上限;超过会被 Node 当 1ms 处理,超时反而立刻触发。 */
+declare const MAX_TIMER_DELAY_MS = 2147483647;
+/**
+ * 让 Node fetch 的响应头 / 正文超时跟「模型超时」走。
+ * @param timeoutMs - 毫秒;`undefined` 表示撤销覆盖、恢复被包住的原 dispatcher。
+ * @returns 本次实际做了什么,给日志用。
+ */
+declare function applyFetchTimeout(timeoutMs: number | undefined): Promise<'installed' | 'updated' | 'restored' | 'unchanged' | 'unavailable'>;
+//#endregion
 //#region src/self-update.d.ts
 /** HTTP route for checking and triggering plugin self-updates. */
 declare const SELF_UPDATE_ROUTE_PATH = "/ypuddin/self-update";
@@ -745,4 +790,4 @@ declare const inject: string[];
  */
 declare function apply(ctx: Context, config: ToolsConfig): void;
 //#endregion
-export { ARCHIVE_DELETE_ROUTE_PATH, type AclDiagnosisSummary, type AclRepairOutcome, type AclRepairRequest, type AllowlistRule, CONFIG_ROUTE_PATH, Config, type ConfigTier, type InstallKind, type InstallSourceInfo, LITE_PRESET_ID, MEMORY_ROUTE_PATH, type MemoryItem, type MemorySettingsSlice, PLUGIN_VERSION, type PluginManagerLike, type ReleaseInfo, type RemoteAccessSettings, SELF_UPDATE_ROUTE_PATH, SETTINGS_NAMESPACE, type SelfUpdateDeps, type SelfUpdateStatus, SelfUpdater, THEME_ASSET_ROUTE_PATH, TURN_TIMES_ROUTE_PATH, type ToolsConfig, type ToolsSettings, WORKBENCH_ROUTE_PATH, type WindowsAclRepairDeps, WindowsSandboxAclRepairer, apply, attachWindowsSandboxConfineRepair, backupDirectoryFor, buildAllowMatcher, classifyConfigRequest, compareSemver, encodeSessionSegment, extractGrantWritePath, inject, injectClientShims, inspectInstallSource, installSelfUpdate, isAllowedReleaseAssetUrl, isLoopbackHostname, isPluginDisabledInProfile, isWindowsAclWorkspaceGrantFailure, isWithinRoot, isWithinWindowsRoot, loopbackTargetFor, name, normalizeEscalationArguments, normalizeRemoteAddress, parseAclDiagnosisSummary, parseAllowlistEntry, parseLatestRelease, parseSemver, projectEscalationParameters, resetDefaultPresetIfLite, resolveRelPath, resolveWindowsPowerShell, sampleOwnHostnames, validThemeRel, validateMemorySettings, validateRemoteAccessSettings, validateToolsSettings, viableTargets };
+export { ARCHIVE_DELETE_ROUTE_PATH, type AclDiagnosisSummary, type AclRepairOutcome, type AclRepairRequest, type AllowlistRule, CONFIG_ROUTE_PATH, Config, type ConfigTier, type InstallKind, type InstallSourceInfo, LITE_PRESET_ID, MAX_TIMER_DELAY_MS, MEMORY_ROUTE_PATH, type MemoryItem, type MemorySettingsSlice, PLUGIN_VERSION, type PluginManagerLike, type ReleaseInfo, type RemoteAccessSettings, SELF_UPDATE_ROUTE_PATH, SETTINGS_NAMESPACE, type SelfUpdateDeps, type SelfUpdateStatus, SelfUpdater, THEME_ASSET_ROUTE_PATH, TURN_TIMES_ROUTE_PATH, type ToolsConfig, type ToolsSettings, WORKBENCH_ROUTE_PATH, type WindowsAclRepairDeps, WindowsSandboxAclRepairer, apply, applyFetchTimeout, attachWindowsSandboxConfineRepair, backupDirectoryFor, buildAllowMatcher, classifyConfigRequest, compareSemver, encodeSessionSegment, extractGrantWritePath, inject, injectClientShims, inspectInstallSource, installSelfUpdate, isAllowedReleaseAssetUrl, isLoopbackHostname, isPluginDisabledInProfile, isWindowsAclWorkspaceGrantFailure, isWithinRoot, isWithinWindowsRoot, loopbackTargetFor, name, normalizeEscalationArguments, normalizeRemoteAddress, parseAclDiagnosisSummary, parseAllowlistEntry, parseLatestRelease, parseSemver, projectEscalationParameters, resetDefaultPresetIfLite, resolveRelPath, resolveWindowsPowerShell, sampleOwnHostnames, validThemeRel, validateMemorySettings, validateRemoteAccessSettings, validateToolsSettings, viableTargets };

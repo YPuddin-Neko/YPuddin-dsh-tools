@@ -85,6 +85,7 @@ export { validateMemorySettings, MEMORY_ROUTE_PATH } from './memory.ts'
 export { validThemeRel, THEME_ASSET_ROUTE_PATH } from './theme-assets.ts'
 export { TURN_TIMES_ROUTE_PATH } from './turn-times.ts'
 export { LITE_PRESET_ID, isPluginDisabledInProfile, resetDefaultPresetIfLite } from './lite-preset.ts'
+export { applyFetchTimeout, MAX_TIMER_DELAY_MS } from './fetch-timeout.ts'
 export type { MemorySettingsSlice, MemoryItem } from './memory.ts'
 export {
   SELF_UPDATE_ROUTE_PATH,

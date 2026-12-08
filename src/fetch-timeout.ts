@@ -15,15 +15,21 @@
  * 再预填再被掐,五次下来 GPU 白烧 25 分钟。0.52.0 的覆盖只调了第一层,这里补齐第三层
  * (第二层走 settings,见 native-optimize.ts)。
  *
- * 怎么做:undici 8(Node 22+ 内置)把全局 dispatcher 放在
- * `Symbol.for('undici.globalDispatcher.2')`,`.1` 是给老 Dispatcher API 的兼容包装,两处
- * 都是 writable。**不整个换掉**——DSH 自带的 http-proxy 在有代理环境时会装自己带路由
- * factory 的 Agent,换掉就把代理路由盖了——而是用 Proxy 包一层:只改 `dispatch`,往每个
- * 请求塞 `headersTimeout` / `bodyTimeout`(client-h1 里按请求的值优先于 Client 默认),
- * 其余成员原样落到里面那个对象上。调用方自己带了这两个字段的请求尊重调用方。
+ * 怎么做:Node 22/24/26 内置 fetch 及第三方 undici 分别使用
+ * `Symbol.for('undici.globalDispatcher.2')` 与 `Symbol.for('undici.globalDispatcher.1')`
+ * 两个全局槽位(都是 writable):
+ *   - undici v8(Node 26 / dsh-http-proxy)把 v2 Agent 放 `.2`,把 `Dispatcher1Wrapper` 放 `.1`;
+ *   - undici v7.29.1(Electron 44 / Node 24.21)把同一个 v1 Agent 同时放到 `.2` 和 `.1`;
+ *   - 更老的 undici v6/v7 只写 `.1`。
+ * **绝不整个替换或猜测 `.1` 的构造函数**(对 v7 的 Agent 执行 `new legacy.constructor(wrapped)`
+ * 会把 `wrapped.connect` 误当成自定义 socket connector,导致后续所有 `fetch` 立刻抛
+ * `UND_ERR_INVALID_ARG`),也**不覆盖 DSH 自带 http-proxy 的路由 Agent**——而是直接对每个
+ * 已存在的槽位用 Proxy 包一层 `dispatch`,往请求参数补上 `headersTimeout` / `bodyTimeout`
+ * (若 `.2` 和 `.1` 指向同一个底层对象则复用同一个 Proxy;调用方已显式传入的超时原样尊重)。
+ * 撤销时按槽位直接还原原始对象,零新对象创建。
  *
  * 全局 dispatcher 是 fetch 第一次被**调用**时才建的(仅引用 `globalThis.fetch` 不会),
- * 插件启动时可能还没有;用 `fetch('data:,')` 触发初始化,不碰网络。
+ * 插件启动时可能还没有;仅在需要启用超时覆盖且两个槽位都为空时用 `fetch('data:,')` 触发初始化,不碰网络。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/fetch-timeout
  */
@@ -33,6 +39,7 @@ export const MAX_TIMER_DELAY_MS = 2_147_483_647
 
 const GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.2')
 const LEGACY_GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.1')
+const DISPATCHER_SLOTS = [GLOBAL_DISPATCHER, LEGACY_GLOBAL_DISPATCHER] as const
 /** 标在包装对象上,识别"当前全局是不是我们包的",以及包的是多少毫秒。 */
 const WRAPPED_MS = Symbol.for('ypuddin.fetchTimeout.ms')
 const WRAPPED_INNER = Symbol.for('ypuddin.fetchTimeout.inner')
@@ -52,18 +59,25 @@ function isWrapped(value: unknown): value is Wrapped {
 }
 
 function wrap(inner: DispatcherLike, timeoutMs: number): Wrapped {
-  const dispatch = (options: DispatchOptions, handler: unknown): boolean => inner.dispatch({
-    ...options,
-    headersTimeout: options.headersTimeout ?? timeoutMs,
-    bodyTimeout: options.bodyTimeout ?? timeoutMs,
-  }, handler)
+  const dispatch = (options: DispatchOptions, handler: unknown): boolean => {
+    const next = options !== null && typeof options === 'object'
+      ? {
+          ...options,
+          headersTimeout: options.headersTimeout ?? timeoutMs,
+          bodyTimeout: options.bodyTimeout ?? timeoutMs,
+        }
+      : options
+    return inner.dispatch(next, handler)
+  }
   return new Proxy(inner, {
     get(target, property, _receiver) {
       if (property === 'dispatch') return dispatch
       if (property === WRAPPED_MS) return timeoutMs
       if (property === WRAPPED_INNER) return inner
-      // 其余成员(close / destroy / on / compose / 内部 Symbol 状态)绑回真对象,
-      // EventEmitter 之类的 this 状态不会在包装上分叉。
+      // 保留原始 constructor 引用,绝不把构造函数 bind 成 bound Function。
+      if (property === 'constructor') return target.constructor
+      // 其余成员(close / destroy / on / compose / 私有字段方法 / 内部 Symbol 状态)绑回真对象,
+      // EventEmitter 和带 #private 字段的 Dispatcher1Wrapper / ProxyAgent 都不会在包装上分叉。
       const value = Reflect.get(target, property, target) as unknown
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value
     },
@@ -73,28 +87,24 @@ function wrap(inner: DispatcherLike, timeoutMs: number): Wrapped {
   }) as Wrapped
 }
 
-/** 把 `.1` 上的兼容包装同步成包住 `dispatcher` 的新实例;拿不到包装类就跳过。 */
-function syncLegacy(dispatcher: DispatcherLike): void {
-  const legacy = globals[LEGACY_GLOBAL_DISPATCHER]
-  const LegacyWrapper = (legacy as { constructor?: unknown } | undefined)?.constructor
-  if (typeof LegacyWrapper !== 'function' || LegacyWrapper === Object) return
-  try {
-    globals[LEGACY_GLOBAL_DISPATCHER] = new (LegacyWrapper as new (inner: DispatcherLike) => unknown)(dispatcher)
-  } catch {
-    // 老包装类形状变了就不管 .1:只有直接用 undici v1 API 的库读它,LLM 请求走 Node fetch 读 .2。
+function activeSlots(): Array<[symbol, DispatcherLike]> {
+  const found: Array<[symbol, DispatcherLike]> = []
+  for (const slot of DISPATCHER_SLOTS) {
+    const value = globals[slot]
+    if (isDispatcher(value)) found.push([slot, value])
   }
+  return found
 }
 
-async function ensureGlobalDispatcher(): Promise<DispatcherLike | undefined> {
-  const present = globals[GLOBAL_DISPATCHER]
-  if (isDispatcher(present)) return present
+async function ensureGlobalDispatchers(): Promise<Array<[symbol, DispatcherLike]>> {
+  const present = activeSlots()
+  if (present.length > 0) return present
   try {
     await fetch('data:,')
   } catch {
-    // data: URL 不该失败;失败也只是拿不到 dispatcher,下面按 undefined 处理。
+    // data: URL 不该失败;失败也只是拿不到 dispatcher,下面按空处理。
   }
-  const created = globals[GLOBAL_DISPATCHER]
-  return isDispatcher(created) ? created : undefined
+  return activeSlots()
 }
 
 /**
@@ -103,25 +113,45 @@ async function ensureGlobalDispatcher(): Promise<DispatcherLike | undefined> {
  * @returns 本次实际做了什么,给日志用。
  */
 export async function applyFetchTimeout(timeoutMs: number | undefined): Promise<'installed' | 'updated' | 'restored' | 'unchanged' | 'unavailable'> {
-  const current = await ensureGlobalDispatcher()
-  if (current === undefined) return 'unavailable'
   if (timeoutMs === undefined) {
-    if (!isWrapped(current)) return 'unchanged'
-    const inner = current[WRAPPED_INNER]
-    globals[GLOBAL_DISPATCHER] = inner
-    syncLegacy(inner)
-    return 'restored'
+    let restored = false
+    for (const slot of DISPATCHER_SLOTS) {
+      const current = globals[slot]
+      if (!isWrapped(current)) continue
+      try {
+        globals[slot] = current[WRAPPED_INNER]
+        restored = true
+      } catch {
+        // 不可写的全局槽位直接跳过,避免抛异常中断卸载。
+      }
+    }
+    return restored ? 'restored' : 'unchanged'
   }
+  const slots = await ensureGlobalDispatchers()
+  if (slots.length === 0) return 'unavailable'
   const ms = Math.min(Math.max(1, Math.floor(timeoutMs)), MAX_TIMER_DELAY_MS)
-  if (isWrapped(current)) {
-    if (current[WRAPPED_MS] === ms) return 'unchanged'
-    const rewrapped = wrap(current[WRAPPED_INNER], ms)
-    globals[GLOBAL_DISPATCHER] = rewrapped
-    syncLegacy(rewrapped)
-    return 'updated'
+  if (slots.every(([, current]) => isWrapped(current) && current[WRAPPED_MS] === ms)) {
+    return 'unchanged'
   }
-  const wrapped = wrap(current, ms)
-  globals[GLOBAL_DISPATCHER] = wrapped
-  syncLegacy(wrapped)
-  return 'installed'
+  const reused = new Map<DispatcherLike, Wrapped>()
+  let hadWrapped = false
+  let wrote = false
+  for (const [slot, current] of slots) {
+    const wrappedBefore = isWrapped(current)
+    if (wrappedBefore) hadWrapped = true
+    const inner = wrappedBefore ? current[WRAPPED_INNER] : current
+    let next = reused.get(inner)
+    if (next === undefined) {
+      next = wrap(inner, ms)
+      reused.set(inner, next)
+    }
+    try {
+      globals[slot] = next
+      wrote = true
+    } catch {
+      // 不可写的全局槽位跳过。
+    }
+  }
+  if (!wrote) return 'unavailable'
+  return hadWrapped ? 'updated' : 'installed'
 }

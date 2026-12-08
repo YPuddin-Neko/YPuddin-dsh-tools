@@ -325,7 +325,7 @@ export function planTimeoutOverrides(
   return { ledger, operations }
 }
 
-async function applyLlmIdleTimeout(ctx: Context, scope: SettingsScope<ToolsSettings>, seconds: number): Promise<void> {
+async function applyLlmIdleTimeout(ctx: Context, scope: SettingsScope<ToolsSettings>, seconds: number, isDisposed: () => boolean): Promise<void> {
   const ms = timeoutMsOf(seconds)
   const namespaces = Object.fromEntries([NS_DEEPSEEK, NS_PIAI].flatMap(ns => {
     const value = readSettingsNamespace(ctx, ns)
@@ -338,6 +338,7 @@ async function applyLlmIdleTimeout(ctx: Context, scope: SettingsScope<ToolsSetti
   if (ms !== undefined && changed) await scope.update({ llmTimeoutManaged: ledger })
   for (const [ns, ops] of Object.entries(operations)) await mutateSettingsNamespace(ctx, ns, ops)
   if (ms === undefined && changed) await scope.update({ llmTimeoutManaged: ledger })
+  if (isDisposed()) return
   const fetchLayer = await applyFetchTimeout(ms)
   if (fetchLayer === 'unavailable') {
     console.warn('[ypuddin-dsh-tools] 模型超时:拿不到 Node fetch 的全局 dispatcher,响应头 / 正文超时仍是 undici 默认 300s')
@@ -387,7 +388,7 @@ export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSe
     const timeoutSec = picker && typeof value.llmIdleTimeoutSec === 'number' ? value.llmIdleTimeoutSec : 0
     if (timeoutSec !== lastTimeoutSec) {
       lastTimeoutSec = timeoutSec
-      enqueue(() => applyLlmIdleTimeout(ctx, scope, timeoutSec), '模型超时覆盖')
+      enqueue(() => applyLlmIdleTimeout(ctx, scope, timeoutSec, () => disposed), '模型超时覆盖')
     }
   }
   const unwatch = scope.watch(() => { sync() })
@@ -396,8 +397,14 @@ export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSe
   const unlisten = ctx.on('settings/document-updated', (ns) => {
     if (ns !== NS_PIAI || lastTimeoutSec === undefined || !piAiNeedsStamp(ctx, lastTimeoutSec)) return
     const sec = lastTimeoutSec
-    enqueue(() => applyLlmIdleTimeout(ctx, scope, sec), '新 provider 超时补章')
+    enqueue(() => applyLlmIdleTimeout(ctx, scope, sec, () => disposed), '新 provider 超时补章')
   })
   sync()
-  return () => { disposed = true; unwatch(); unlisten() }
+  return () => {
+    disposed = true
+    unwatch()
+    unlisten()
+    // 禁用/卸载插件时必须恢复全局 fetch dispatcher,否则残留包装会继续留在 DSH 后台进程里。
+    void chain.finally(() => applyFetchTimeout(undefined)).catch(() => undefined)
+  }
 }

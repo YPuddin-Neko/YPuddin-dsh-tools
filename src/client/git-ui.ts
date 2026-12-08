@@ -214,13 +214,20 @@ function branchIcon(): SVGSVGElement {
   return svg
 }
 
+/** Whether an element lives inside DSH's right-sidebar embedded chat pane. */
+function inRightSidebar(el: Element): boolean {
+  return el.closest('[data-sidebar-right-session], [data-sidebar-chat]') !== null
+}
+
 /** Find the composer textbox: textarea first, contenteditable/role=textbox fallback. */
 function findComposer(): HTMLElement | undefined {
   for (const box of document.querySelectorAll<HTMLTextAreaElement>('textarea')) {
+    if (inRightSidebar(box)) continue
     const hint = `${box.placeholder} ${box.getAttribute('aria-label') ?? ''}`
     if (/发消息|message/i.test(hint)) return box
   }
   for (const box of document.querySelectorAll<HTMLElement>('[contenteditable="true"], [role="textbox"]')) {
+    if (inRightSidebar(box)) continue
     const hint = `${box.getAttribute('aria-label') ?? ''} ${box.getAttribute('data-placeholder') ?? ''} ${box.getAttribute('placeholder') ?? ''}`
     if (/发消息|message/i.test(hint)) return box
   }
@@ -240,7 +247,7 @@ export function findComposerCard(): HTMLElement | undefined {
   // misses whenever the composer prompt is reworded (「随心输入」「描述你想要…」
   // all failed it and silently starved the bar + pill).
   for (const el of document.querySelectorAll<HTMLElement>('[data-composer-card]')) {
-    if (el.offsetParent !== null) return el
+    if (el.offsetParent !== null && !inRightSidebar(el)) return el
   }
   const composer = findComposer()
   if (composer === undefined) return undefined
@@ -369,7 +376,10 @@ class GitBar {
   private overlay: GraphOverlay | undefined
   private info: GitInfo = { repo: false }
   private readonly observer: MutationObserver
+  private readonly resizeObserver: ResizeObserver | undefined
+  private observedHost: HTMLElement | undefined
   private readonly onDocDown: (e: MouseEvent) => void
+  private readonly onKeyDown: (e: KeyboardEvent) => void
   private readonly onWin: () => void
   private readonly poll: number
   private ensureQueued = false
@@ -393,13 +403,25 @@ class GitBar {
     // per mutation burst.
     this.observer = new MutationObserver(() => { this.queueEnsure() })
     this.observer.observe(document.body, { childList: true, subtree: true })
+    this.resizeObserver = typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(() => { this.queueEnsure() })
     this.onDocDown = (e: MouseEvent): void => {
       const target = e.target as Node
       if (!this.menu.contains(target) && !this.root.contains(target)) this.closeMenu()
       if (!this.pop.contains(target) && !this.root.contains(target)) this.closePop()
     }
     document.addEventListener('mousedown', this.onDocDown)
-    this.onWin = (): void => { this.closeMenu(); this.closePop() }
+    this.onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      const open = this.menu.style.display === 'block' || this.pop.style.display === 'block'
+      if (!open) return
+      e.stopPropagation()
+      this.closeMenu()
+      this.closePop()
+    }
+    document.addEventListener('keydown', this.onKeyDown, true)
+    this.onWin = (): void => { this.closeMenu(); this.closePop(); this.queueEnsure() }
     window.addEventListener('resize', this.onWin)
     // Keep the change count live while the agent edits files.
     this.poll = window.setInterval(() => { void this.refresh() }, 15_000)
@@ -428,6 +450,11 @@ class GitBar {
       return
     }
     this.root.style.display = 'flex'
+    if (this.observedHost !== host) {
+      if (this.observedHost !== undefined) this.resizeObserver?.unobserve(this.observedHost)
+      this.observedHost = host
+      this.resizeObserver?.observe(host)
+    }
     if (this.root.nextElementSibling !== host || !this.root.isConnected) {
       host.parentElement.insertBefore(this.root, host)
     }
@@ -442,8 +469,11 @@ class GitBar {
     this.rebuildMenu()
     void this.refresh()
     const rect = this.root.getBoundingClientRect()
+    const width = Math.min(320, Math.max(200, window.innerWidth - 16))
+    this.menu.style.width = `${String(width)}px`
     this.menu.style.display = 'block'
-    this.menu.style.left = `${String(Math.round(rect.left))}px`
+    const left = Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - width - 8))
+    this.menu.style.left = `${String(left)}px`
     this.menu.style.bottom = `${String(Math.round(window.innerHeight - rect.top + 8))}px`
     this.menu.style.maxHeight = `${String(Math.max(180, Math.round(rect.top - 24)))}px`
   }
@@ -536,8 +566,11 @@ class GitBar {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit() })
     this.pop.append(input, el('div', 'yp-gitpop-row', err, confirm))
     const rect = this.root.getBoundingClientRect()
+    const width = Math.min(340, Math.max(220, window.innerWidth - 16))
+    this.pop.style.width = `${String(width)}px`
     this.pop.style.display = 'block'
-    this.pop.style.left = `${String(Math.round(Math.max(8, rect.right - 340)))}px`
+    const left = Math.max(8, Math.min(Math.round(rect.right - width), window.innerWidth - width - 8))
+    this.pop.style.left = `${String(left)}px`
     this.pop.style.bottom = `${String(Math.round(window.innerHeight - rect.top + 8))}px`
     input.focus()
   }
@@ -563,8 +596,11 @@ class GitBar {
       this.pop.textContent = ''
       this.pop.append(el('div', 'yp-gitpop-err', err instanceof Error ? err.message : String(err)))
       const rect = this.root.getBoundingClientRect()
+      const width = Math.min(340, Math.max(220, window.innerWidth - 16))
+      this.pop.style.width = `${String(width)}px`
       this.pop.style.display = 'block'
-      this.pop.style.left = `${String(Math.round(Math.max(8, rect.right - 340)))}px`
+      const left = Math.max(8, Math.min(Math.round(rect.right - width), window.innerWidth - width - 8))
+      this.pop.style.left = `${String(left)}px`
       this.pop.style.bottom = `${String(Math.round(window.innerHeight - rect.top + 8))}px`
     } finally {
       this.busy = false
@@ -658,7 +694,9 @@ class GitBar {
     this.disposed = true
     window.clearInterval(this.poll)
     this.observer.disconnect()
+    this.resizeObserver?.disconnect()
     document.removeEventListener('mousedown', this.onDocDown)
+    document.removeEventListener('keydown', this.onKeyDown, true)
     window.removeEventListener('resize', this.onWin)
     this.overlay?.dispose()
     this.menu.remove()

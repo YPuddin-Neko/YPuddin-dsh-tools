@@ -12,7 +12,7 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/activity-panel
  */
 
-import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { isShellJobId } from '../job-identity.ts'
 import type { ReactNode } from 'react'
 import { useStore } from './store.ts'
@@ -21,8 +21,16 @@ import type { ActivityFeed, ActivityState } from './activity.ts'
 import type { Obs } from './activity.ts'
 import { WB_OPEN_PAGE_EVENT } from './workbench.ts'
 
-/** 面板要吃的注入:插件设置 store + 会话活动源(和宠物同一份推导)。 */
-export interface ActivityCornerProps extends Props { feed?: ActivityFeed }
+/** 面板要吃的注入:插件设置 store + 会话活动源(和宠物同一份推导) + 原生右侧栏控制器。 */
+export interface ActivityNativeSidebar {
+  isExpanded(): boolean
+  toggleExpanded(): void
+  openResource?(address: string): void
+}
+export interface ActivityCornerProps extends Props {
+  feed?: ActivityFeed
+  nativeSidebar?: () => ActivityNativeSidebar | undefined
+}
 
 interface JobRow { id: string; callId?: string; label: string; status: string; detail: string | null; startedAt: number; finishedAt: number | null }
 interface FileRow { path: string; rel: string | null; count?: number; lastTime?: number | null; exists?: boolean }
@@ -68,9 +76,79 @@ function statusPill(status: string): ReactNode {
   return h('span', { className: `yp-act-pill yp-act-pill-${status}` }, STATUS_LABEL[status] ?? status)
 }
 
-/** 文件行:名字 + 目录 + 时间。工作区内的文件点击拉到工作台打开;
+function encodeSegment(segment: string): string {
+  return encodeURIComponent(segment).replace(/%3A/gi, ':')
+}
+
+function sessionFileAddress(sessionId: string, rel: string): string {
+  const normalized = rel.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+  return `dsh-resource://file/session/${encodeSegment(sessionId)}/${normalized.split('/').map(encodeSegment).join('/')}`
+}
+
+function readChromeTop(): number {
+  const raw = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dsh-frame-chrome-top'))
+  return Number.isFinite(raw) && raw > 0 ? raw : 0
+}
+
+interface PanelGeom {
+  top: number
+  left: number
+  width: number
+  maxHeight: number
+  suppressed: boolean
+}
+
+function visibleOpenRightbars(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-sidebar-right-panel][data-sidebar-right-open]'))
+    .filter(el => el.closest('[hidden]') === null)
+}
+
+function hasFullscreenRightbar(): boolean {
+  if (document.querySelector('[data-rightbar-fullscreen]') !== null) return true
+  return visibleOpenRightbars().some(el => el.getAttribute('data-sidebar-right-panel') === 'fullscreen')
+}
+
+function computePanelGeom(btn: HTMLElement | null): PanelGeom {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const chromeTop = readChromeTop()
+  const fallback: PanelGeom = {
+    top: Math.round(chromeTop + 56),
+    left: Math.max(8, vw - 352),
+    width: Math.min(340, Math.max(220, vw - 16)),
+    maxHeight: Math.max(160, Math.round(vh - chromeTop - 90)),
+    suppressed: false,
+  }
+  if (btn === null || !btn.isConnected) return { ...fallback, suppressed: true }
+  const fullscreenRightbar = hasFullscreenRightbar()
+  const rect = btn.getBoundingClientRect()
+  if (fullscreenRightbar || rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.left >= vw) {
+    return { ...fallback, suppressed: true }
+  }
+  const corner = btn.closest<HTMLElement>('[class*="_headerCorner"]') ?? btn.parentElement
+  const cornerRight = corner !== null ? corner.getBoundingClientRect().right : rect.right
+  let maxRight = vw - 12
+  for (const rightbar of visibleOpenRightbars()) {
+    const rb = rightbar.getBoundingClientRect()
+    if (rb.width > 0 && rb.left > rect.left) maxRight = Math.min(maxRight, Math.floor(rb.left) - 12)
+  }
+  const wb = document.querySelector<HTMLElement>('.yp-wb[data-open="true"]')
+  if (wb !== null) {
+    const wbRect = wb.getBoundingClientRect()
+    if (wbRect.width > 0 && wbRect.left > rect.left) maxRight = Math.min(maxRight, Math.floor(wbRect.left) - 12)
+  }
+  const anchorRight = Math.min(maxRight, Math.max(Math.round(rect.right), Math.round(cornerRight)))
+  const maxWidth = maxRight >= 240 ? Math.min(340, maxRight - 8, vw - 16) : Math.min(340, vw - 16)
+  const width = Math.max(220, maxWidth)
+  const left = Math.max(8, Math.min(anchorRight - width, maxRight >= width + 8 ? maxRight - width : vw - width - 8, vw - width - 8))
+  const top = Math.max(Math.round(chromeTop + 8), Math.round(rect.bottom + 8))
+  const maxHeight = Math.max(160, Math.round(vh - top - 16))
+  return { top, left, width, maxHeight, suppressed: false }
+}
+
+/** 文件行:名字 + 目录 + 时间。工作区内的文件点击拉到工作台或右侧栏打开;
  * 区外的(粘贴附件等)点击复制绝对路径并在行内短暂反馈。 */
-function FileLine(props: { row: FileRow; onOpenFile?: (rel: string) => void }): ReactNode {
+function FileLine(props: { row: FileRow; openTarget?: 'workbench' | 'sidebar'; onOpenFile?: (rel: string) => boolean }): ReactNode {
   const { row } = props
   const [copied, setCopied] = useState(false)
   const shown = row.rel ?? row.path
@@ -80,12 +158,13 @@ function FileLine(props: { row: FileRow; onOpenFile?: (rel: string) => void }): 
     ? (cut >= 0 ? shown.slice(0, cut) : '')
     : (cut >= 0 ? row.path.slice(0, cut) : '')
   const openable = row.rel !== null && props.onOpenFile !== undefined
+  const openHint = props.openTarget === 'sidebar' ? '点击在右侧栏打开' : '点击在工作台打开'
   return h('button', {
     type: 'button',
     className: 'yp-act-filerow',
-    title: openable ? `${row.path}\n点击在工作台打开` : `${row.path}\n不在工作区内,点击复制绝对路径`,
+    title: openable ? `${row.path}\n${openHint}` : `${row.path}\n${row.rel === null ? '不在工作区内,' : ''}点击复制绝对路径`,
     onClick: () => {
-      if (openable) { props.onOpenFile?.(row.rel as string); return }
+      if (openable && props.onOpenFile?.(row.rel as string) === true) return
       void navigator.clipboard?.writeText(row.path).then(() => {
         setCopied(true)
         window.setTimeout(() => { setCopied(false) }, 1200)
@@ -173,19 +252,68 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   useEffect(() => () => { window.clearTimeout(closeTimer.current); window.clearTimeout(pulseTimer.current) }, [])
   // 分区折叠状态(localStorage 持久)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed)
-  // 工作台开着时 body 的 padding-right 等于工作台宽度——活动面板右缘借这个值左移避让,
-  // 不然工作台(z-index 92)会盖住它(70)。按计算样式轮询,跟得上工作台的开合动画。
-  const [rightOffset, setRightOffset] = useState(12)
-  useEffect(() => {
-    const read = (): void => {
-      const px = Number.parseInt(getComputedStyle(document.body).paddingRight, 10)
-      const next = Number.isFinite(px) && px > 0 ? px + 12 : 12
-      setRightOffset(prev => prev === next ? prev : next)
+  const btnRef = useRef<HTMLButtonElement | null>(null)
+  // 按触发按钮的实际视口坐标锚定抽屉,同时避让原生右侧栏、工作台与全屏右侧栏;
+  // 展开或关闭侧栏/拖拽分栏手柄时由 ResizeObserver + 短时 rAF 紧贴按钮移动。
+  const [geom, setGeom] = useState<PanelGeom>(() => computePanelGeom(null))
+  useLayoutEffect(() => {
+    if (view === 'closed') return
+    let rafId = 0
+    let followUntil = 0
+    const apply = (): void => {
+      const next = computePanelGeom(btnRef.current)
+      setGeom(prev => (
+        prev.top === next.top
+        && prev.left === next.left
+        && prev.width === next.width
+        && prev.maxHeight === next.maxHeight
+        && prev.suppressed === next.suppressed
+      ) ? prev : next)
     }
-    read()
-    const timer = window.setInterval(read, 100)
-    return () => { window.clearInterval(timer) }
-  }, [])
+    const tick = (): void => {
+      rafId = 0
+      apply()
+      if (performance.now() < followUntil) rafId = requestAnimationFrame(tick)
+    }
+    const follow = (ms: number): void => {
+      followUntil = Math.max(followUntil, performance.now() + ms)
+      if (rafId === 0) rafId = requestAnimationFrame(tick)
+    }
+    apply()
+    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => { apply() })
+    if (resize !== undefined) {
+      resize.observe(document.documentElement)
+      if (btnRef.current !== null) {
+        resize.observe(btnRef.current)
+        const header = btnRef.current.closest('header')
+        if (header !== null) resize.observe(header)
+      }
+      const rightCol = document.querySelector('[data-rightbar-col]')
+      if (rightCol !== null) resize.observe(rightCol)
+      const wb = document.querySelector('.yp-wb')
+      if (wb !== null) resize.observe(wb)
+    }
+    const mutations = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(() => {
+      apply()
+      follow(420)
+    })
+    mutations?.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'data-open', 'data-sidebar-right-open', 'data-sidebar-right-panel', 'data-rightbar-fullscreen', 'data-animating', 'data-dragging', 'data-yp-wb-dragging'],
+    })
+    const onResize = (): void => { apply() }
+    window.addEventListener('resize', onResize)
+    window.addEventListener('transitionend', onResize, true)
+    return () => {
+      if (rafId !== 0) cancelAnimationFrame(rafId)
+      resize?.disconnect()
+      mutations?.disconnect()
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('transitionend', onResize, true)
+    }
+  }, [view])
   const dismissedRef = useRef('')
   const burstArmedRef = useRef(true)
   const prevActivityRef = useRef('')
@@ -313,23 +441,41 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   }
   const isCollapsed = (id: string): boolean => collapsed[id] === true
 
-  // 行点击 → 拉起侧边工作台并直达目标(文件页签 / 终端页)。跳转即"已读",
-  // 抽屉按手动关闭处理(这波活动的自动弹出不再骚扰)。
+  // 行点击 → 拉起侧边工作台并直达目标(文件页签 / 终端页);未开启工作台时尝试走原生
+  // 右侧栏打开文件,不可用时退回行内复制路径。跳转即"已读",抽屉按手动关闭处理。
+  const workbenchEnabled = snapshot.value?.workbenchEnabled === true
+  const canOpenNativeFile = !workbenchEnabled && sessionId.length > 0 && typeof props.nativeSidebar?.()?.openResource === 'function'
   const jumpTo = (page: 'files' | 'term', rel?: string): void => {
     window.dispatchEvent(new CustomEvent(WB_OPEN_PAGE_EVENT, { detail: rel === undefined ? { page } : { page, rel } }))
     close(true)
   }
-  const openFile = (rel: string): void => { jumpTo('files', rel) }
-  const openTerm = (row: JobRow): void => {
-    window.dispatchEvent(new CustomEvent(WB_OPEN_PAGE_EVENT, { detail: { page: 'term', jobId: row.id, callId: row.callId, sessionId } }))
-    close(true)
-  }
+  const openFile = workbenchEnabled
+    ? (rel: string): boolean => { jumpTo('files', rel); return true }
+    : canOpenNativeFile
+      ? (rel: string): boolean => {
+          try {
+            props.nativeSidebar?.()?.openResource?.(sessionFileAddress(sessionId, rel))
+            close(true)
+            return true
+          } catch {
+            return false
+          }
+        }
+      : undefined
+  const openTarget: 'workbench' | 'sidebar' | undefined = workbenchEnabled ? 'workbench' : canOpenNativeFile ? 'sidebar' : undefined
+  const openTerm = workbenchEnabled
+    ? (row: JobRow): void => {
+        window.dispatchEvent(new CustomEvent(WB_OPEN_PAGE_EVENT, { detail: { page: 'term', jobId: row.id, callId: row.callId, sessionId } }))
+        close(true)
+      }
+    : undefined
 
   if (!enabled) return null
   const open = view === 'open'
   const dataOpen = (open && dataReady) ? 'true' : 'false'
   return h('span', { className: 'yp-act' },
     h('button', {
+      ref: btnRef,
       type: 'button',
       className: `yp-act-btn${open ? ' is-open' : ''}${pulse ? ' is-pulse' : ''}`,
       'aria-label': open ? '收起活动面板' : '活动面板',
@@ -343,9 +489,16 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
     view === 'closed' ? null : h('div', {
       className: 'yp-act-panel',
       'data-open': dataOpen,
+      'data-suppressed': geom.suppressed ? 'true' : undefined,
       role: 'group',
       'aria-label': '会话活动',
-      style: { right: `${String(rightOffset)}px` },
+      style: {
+        top: `${String(geom.top)}px`,
+        left: `${String(geom.left)}px`,
+        right: 'auto',
+        width: `${String(geom.width)}px`,
+        maxHeight: `${String(geom.maxHeight)}px`,
+      },
     },
       h('div', { className: 'yp-act-head' },
         h('span', { className: 'yp-act-title' }, '活动'),
@@ -356,8 +509,8 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
         : h('div', { className: 'yp-act-body' },
             h(Section, { id: 'agents', title: '智能体', count: feed.agents.length, collapsed: isCollapsed('agents'), onToggle: () => { toggleSection('agents') } }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
             h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.callId ?? row.id, row, onOpenTerm: openTerm }))),
-            h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row, onOpenFile: openFile }))),
-            h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row, onOpenFile: openFile }))),
+            h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row, openTarget, onOpenFile: openFile }))),
+            h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row, openTarget, onOpenFile: openFile }))),
           ),
     ),
   )

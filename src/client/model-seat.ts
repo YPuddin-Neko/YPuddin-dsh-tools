@@ -764,8 +764,15 @@ export function ModelEffortSeat(props: ModelSeatInjected & ModelSeatRuntimeProps
       popover.style.setProperty('--yp-seat-shift', `${String(shift)}px`)
     }
     align()
+    const card = rootRef.current?.closest('[data-composer-card]')
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(align)
+    if (card !== null && card !== undefined) observer?.observe(card)
+    if (rootRef.current !== null) observer?.observe(rootRef.current)
     window.addEventListener('resize', align)
-    return () => { window.removeEventListener('resize', align) }
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', align)
+    }
   }, [open, pane, narrow])
   useEffect(() => {
     const card = rootRef.current?.closest('[data-composer-card]')

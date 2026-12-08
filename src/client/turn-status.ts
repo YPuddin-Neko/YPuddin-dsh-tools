@@ -72,7 +72,8 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
   let observer: MutationObserver | undefined
   let active = false
 
-  const elements = (): Element[] => Array.from(document.querySelectorAll(SELECTOR))
+  const isSidebarChat = (el: Element): boolean => el.closest('[data-sidebar-right-session], [data-sidebar-chat]') !== null
+  const elements = (): Element[] => Array.from(document.querySelectorAll(SELECTOR)).filter(el => !isSidebarChat(el))
   const allElements = (): Element[] => Array.from(document.querySelectorAll(ALL_ROWS_SELECTOR))
   const repaint = (): void => {
     const state = feed.getSnapshot()
@@ -83,9 +84,9 @@ export function installTurnStatusSkin(store: RemoteAccessStore, sources: Activit
       else clear(el)
     }
   }
-  // 只有条子在场时才订阅推导(轮次结束条子卸载,推导也跟着停)。
+  // 只有主对话流里的条子在场时才订阅推导(排除右侧栏子智能体对话流;轮次结束条子卸载,推导也跟着停)。
   const syncFeed = (): void => {
-    const present = document.querySelector(SELECTOR) !== null
+    const present = elements().length > 0
     if (present && feedUnsub === undefined) {
       feedUnsub = feed.subscribe(repaint)
       repaint()

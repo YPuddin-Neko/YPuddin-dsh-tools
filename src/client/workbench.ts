@@ -2286,6 +2286,35 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
   const onPanelResize = (): void => { if (open) applyWidth(panel.offsetWidth) }
   window.addEventListener('resize', onPanelResize)
 
+  const isNativeRightOpen = (): boolean => {
+    const rightbar = sessions.sidebarRight?.()
+    if (rightbar !== undefined) return rightbar.isExpanded()
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-sidebar-right-panel][data-sidebar-right-open]'))
+      .some(el => el.closest('[hidden]') === null)
+  }
+  const collapseNativeRight = (): void => {
+    try {
+      const rightbar = sessions.sidebarRight?.()
+      if (rightbar?.isExpanded() === true) rightbar.toggleExpanded()
+    } catch { /* session not mounted yet */ }
+  }
+  let lastNativeRightOpen = isNativeRightOpen()
+  const nativeRightObserver = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(() => {
+    const nowOpen = isNativeRightOpen()
+    if (mounted && open && !lastNativeRightOpen && nowOpen) {
+      // 用户在工作台展开状态下打开了原生右侧栏(例如点击子智能体或文件链接):
+      // 自动收起工作台,避免双右栏把主对话区挤成竖条。
+      setOpen(false)
+    }
+    lastNativeRightOpen = nowOpen
+  })
+  nativeRightObserver?.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['hidden', 'data-sidebar-right-open', 'data-sidebar-right-session'],
+  })
+
   const setOpen = (next: boolean): void => {
     if (next === open) return
     if (!next && !confirmLeaveAll()) return
@@ -2299,8 +2328,8 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
       // 0.1.5 起有原生右侧栏:工作台顶替的是它的位置,同时开着就成了两层右栏——
       // 打开工作台时走它自己的控制器把它收起。点它的收起钮不可靠(时序上那颗钮
       // 可能还没渲染),控制器是公开 API 且同步。
-      const rightbar = sessions.sidebarRight?.()
-      if (rightbar?.isExpanded() === true) rightbar.toggleExpanded()
+      collapseNativeRight()
+      lastNativeRightOpen = isNativeRightOpen()
       showPage('files')
       backToTree()
       void loadRoot()
@@ -2397,6 +2426,12 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     sessionId = next
     directory = nextDirectory
     resetForSession()
+    if (open) {
+      collapseNativeRight()
+      lastNativeRightOpen = isNativeRightOpen()
+    } else {
+      lastNativeRightOpen = isNativeRightOpen()
+    }
     const draft = next === undefined ? undefined : sessionDrafts.get(JSON.stringify([next, directory]))
     if (draft !== undefined) {
       tabs.push(...draft.tabs)
@@ -2447,6 +2482,7 @@ export function installWorkbench(store: RemoteAccessStore, sessions: WorkbenchSe
     sessionId = undefined
     unsubscribeStore()
     unsubscribeSessions()
+    nativeRightObserver?.disconnect()
     document.body.style.paddingRight = ''
     delete document.body.dataset.ypWbDragging
     window.removeEventListener(WB_WIDTH_RESET_EVENT, onWidthReset)

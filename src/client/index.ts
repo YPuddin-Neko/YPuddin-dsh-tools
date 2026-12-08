@@ -158,11 +158,11 @@ export function apply(ctx: Context): void {
   ctx.effect(() => installUiOptimize(store, runningSource), 'ypuddin-dsh-tools: ui-optimize')
   ctx.effect(() => installArchiveDelete(store, () => sessionsOf() as ArchiveSessionsFace | undefined, () => ctx.get('workspaces') as ArchiveWorkspacesFace | undefined), 'ypuddin-dsh-tools: archive-delete')
   ctx.effect(() => installPasteToFile(store), 'ypuddin-dsh-tools: paste-file')
-  const sessionSource: GitSessionSource & { sidebarRight: () => { isExpanded(): boolean; toggleExpanded(): void } | undefined } = {
+  const sessionSource: GitSessionSource & { sidebarRight: () => { isExpanded(): boolean; toggleExpanded(): void; openResource?(address: string): void } | undefined } = {
     get: currentSessionId,
     directory: currentDirectory,
     subscribe: currentSubscribe,
-    sidebarRight: () => ctx.get('sidebarRight') as { isExpanded(): boolean; toggleExpanded(): void } | undefined,
+    sidebarRight: () => ctx.get('sidebarRight') as { isExpanded(): boolean; toggleExpanded(): void; openResource?(address: string): void } | undefined,
   }
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
   // 改动提示牌:与分支条同一个 gitEnabled 闸门和会话句柄。

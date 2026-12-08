@@ -190,12 +190,21 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
     return undefined
   }
 
+  const findMainRailNav = (): HTMLElement | undefined => {
+    for (const marks of document.querySelectorAll("[class*='_marks']")) {
+      if (marks.closest('[data-sidebar-right-session], [data-sidebar-chat]') !== null) continue
+      const nav = marks.closest('nav')
+      if (nav instanceof HTMLElement) return nav
+    }
+    return undefined
+  }
+
   /** Link the live preview to its native mark; no geometry or private positions. */
   const updateRailTip = (): void => {
     if (railTimeStyle === undefined) return
-    const nav = document.querySelector("[class*='_marks']")?.closest('nav')
+    const nav = findMainRailNav()
     const tooltip = nav?.querySelector<HTMLElement>(":scope > [role='tooltip']")
-    if (nav === undefined || nav === null || tooltip === undefined || tooltip === null) return
+    if (nav === undefined || tooltip === undefined || tooltip === null) return
     const button = Array.from(nav.querySelectorAll<HTMLButtonElement>("button[aria-describedby]"))
       .find(mark => mark.getAttribute('aria-describedby') === tooltip.id)
     const match = /\d+/.exec(button?.getAttribute('aria-label') ?? '')
@@ -227,11 +236,11 @@ export function installUiOptimize(store: RemoteAccessStore, running?: RunningSou
    */
   const bindRailTip = (): void => {
     if (railTimeStyle === undefined || typeof MutationObserver === 'undefined') return
-    const nav = document.querySelector("[class*='_marks']")?.closest('nav') ?? undefined
+    const nav = findMainRailNav()
     if (nav === railNav && (nav === undefined || nav.isConnected)) return
     railTimeObserver?.disconnect()
     railTimeObserver = undefined
-    railNav = nav instanceof HTMLElement ? nav : undefined
+    railNav = nav
     if (railNav === undefined) return
     railTimeObserver = new MutationObserver(() => { updateRailTip() })
     railTimeObserver.observe(railNav, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'aria-describedby', 'class'] })

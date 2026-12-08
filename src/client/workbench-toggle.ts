@@ -21,14 +21,14 @@ import type { ReactNode } from 'react'
 import { useStore } from './store.ts'
 import type { Props } from './store.ts'
 import { WB_TOGGLE_EVENT } from './workbench.ts'
-import { ActivityCorner } from './activity-panel.ts'
+import { ActivityCorner, type ActivityNativeSidebar } from './activity-panel.ts'
 import type { ActivityFeed } from './activity.ts'
 
 /** corner 槽是 single:一个注册只渲染一个组件,所以活动钮和工作台钮由同一组件
  *  并排渲染——活动钮在左(用户指定),工作台钮在右。各自读自己的开关,关了的渲 null。 */
 export interface CornerProps extends Props {
   feed?: ActivityFeed
-  nativeSidebar?: () => { isExpanded(): boolean; toggleExpanded(): void } | undefined
+  nativeSidebar?: () => ActivityNativeSidebar | undefined
 }
 export function CornerPair(props: CornerProps): ReactNode {
   const snapshot = useStore(props.store)
@@ -36,21 +36,38 @@ export function CornerPair(props: CornerProps): ReactNode {
     ? h(WorkbenchCorner, props) : h(NativeSidebarCorner, props))
 }
 
-/** An activity-only corner must retain access to the native right sidebar. */
+/** An activity-only corner retains access to the native right sidebar while collapsed,
+ *  and hides while expanded on desktop — matching DSH's own ExpandButton. */
 function NativeSidebarCorner(props: CornerProps): ReactNode {
-  const read = (): boolean => props.nativeSidebar?.()?.isExpanded() ?? false
+  const read = (): boolean => {
+    const api = props.nativeSidebar?.()
+    if (api !== undefined) return api.isExpanded()
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-sidebar-right-panel][data-sidebar-right-open]'))
+      .some(el => el.closest('[hidden]') === null)
+  }
   const [open, setOpen] = useState(read)
   useEffect(() => {
-    const observer = new MutationObserver(() => { setOpen(read()) })
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ['data-sidebar-right-open'] })
-    return () => { observer.disconnect() }
-  }, [props.nativeSidebar])
+    const sync = (): void => { setOpen(read()) }
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'data-sidebar-right-open', 'data-sidebar-right-session'],
+    })
+    const offFeed = props.feed?.subscribe(sync)
+    return () => { observer.disconnect(); offFeed?.() }
+  }, [props.nativeSidebar, props.feed])
+  if (open) return null
   return h('button', {
     type: 'button', className: 'yp-wbcorner',
-    'aria-label': open ? '收起右侧边栏' : '打开右侧边栏',
-    'aria-pressed': open,
-    onClick: () => { props.nativeSidebar?.()?.toggleExpanded(); setOpen(read()) },
+    'aria-label': '打开右侧边栏',
+    'aria-pressed': false,
+    onClick: () => {
+      try { props.nativeSidebar?.()?.toggleExpanded() } catch { /* session not mounted yet */ }
+      setOpen(read())
+    },
   }, panelIcon(16))
 }
 

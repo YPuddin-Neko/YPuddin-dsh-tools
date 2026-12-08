@@ -250,7 +250,7 @@ class PetWidget {
       if (this.layoutRaf !== 0 || this.disposed) return
       this.layoutRaf = requestAnimationFrame(() => {
         this.layoutRaf = 0
-        const next = document.querySelector<HTMLElement>('[data-composer-card]')
+        const next = this.mainComposerCard()
         if (next !== composer) {
           if (composer !== null) resize.unobserve(composer)
           composer = next
@@ -262,8 +262,14 @@ class PetWidget {
     let composer: HTMLElement | null = null
     const resize = new ResizeObserver(scheduleLayout)
     resize.observe(this.root)
+    resize.observe(document.documentElement)
     const mutations = new MutationObserver(scheduleLayout)
-    mutations.observe(document.body, { childList: true, subtree: true })
+    mutations.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'data-open', 'data-sidebar-right-open', 'data-sidebar-right-panel'],
+    })
     window.addEventListener('resize', scheduleLayout)
     this.unsubs.push(() => { resize.disconnect(); mutations.disconnect(); window.removeEventListener('resize', scheduleLayout) })
     const list = sources.sessions?.list
@@ -363,13 +369,35 @@ class PetWidget {
     this.keepClearOfComposer()
   }
 
+  private mainComposerCard(): HTMLElement | null {
+    for (const el of document.querySelectorAll<HTMLElement>('[data-composer-card]')) {
+      if (el.offsetParent !== null && el.closest('[data-sidebar-right-session], [data-sidebar-chat]') === null) return el
+    }
+    return null
+  }
+
   private composerBounds(): { top: number; bottom: number; left: number; right: number } | undefined {
-    const card = document.querySelector<HTMLElement>('[data-composer-card]')?.getBoundingClientRect()
+    const card = this.mainComposerCard()?.getBoundingClientRect()
     if (card === undefined) return undefined
     const bar = document.querySelector<HTMLElement>('.yp-gitcard')?.getBoundingClientRect()
     return bar !== undefined && bar.height > 0 && bar.left < card.right && bar.right > card.left
       ? { top: Math.min(card.top, bar.top), bottom: card.bottom, left: Math.min(card.left, bar.left), right: Math.max(card.right, bar.right) }
       : card
+  }
+
+  private defaultRightLimit(): number {
+    let limit = window.innerWidth
+    for (const rightbar of document.querySelectorAll<HTMLElement>('[data-sidebar-right-panel][data-sidebar-right-open]')) {
+      if (rightbar.closest('[hidden]') !== null || rightbar.getAttribute('data-sidebar-right-panel') === 'fullscreen') continue
+      const r = rightbar.getBoundingClientRect()
+      if (r.width > 0 && r.left > 0) limit = Math.min(limit, Math.floor(r.left))
+    }
+    const wb = document.querySelector<HTMLElement>('.yp-wb[data-open="true"]')
+    if (wb !== null) {
+      const r = wb.getBoundingClientRect()
+      if (r.width > 0 && r.left > 0) limit = Math.min(limit, Math.floor(r.left))
+    }
+    return limit
   }
 
   private chromeTop(): number {
@@ -382,7 +410,8 @@ class PetWidget {
     if (this.dragging) return
     const minTop = this.chromeTop() + 8
     const rect = this.root.getBoundingClientRect()
-    const x = Math.max(8, Math.min(this.positioned ? rect.left : window.innerWidth - rect.width - 24, window.innerWidth - rect.width - 8))
+    const rightLimit = this.positioned ? window.innerWidth : Math.max(rect.width + 32, this.defaultRightLimit())
+    const x = Math.max(8, Math.min(this.positioned ? rect.left : rightLimit - rect.width - 24, window.innerWidth - rect.width - 8))
     let y = Math.max(minTop, Math.min(this.positioned ? rect.top : window.innerHeight - rect.height - 110, window.innerHeight - rect.height - 8))
     const composer = this.composerBounds()
     if (composer !== undefined && x < composer.right && x + rect.width > composer.left

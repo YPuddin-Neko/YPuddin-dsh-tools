@@ -47,10 +47,14 @@ class DiffPill {
   private readonly add: HTMLElement
   private readonly del: HTMLElement
   private readonly observer: MutationObserver
+  private readonly resizeObserver: ResizeObserver | undefined
+  private observedHost: HTMLElement | undefined
   private readonly poll: number
   private stat: Numstat = { repo: false }
   private disposed = false
   private ensureQueued = false
+  private followRaf = 0
+  private followUntil = 0
   /** Skip DOM churn when nothing visible changed. */
   private lastShown = ''
 
@@ -69,9 +73,20 @@ class DiffPill {
     })
     document.body.append(this.root)
     // React re-renders never own this node, but the composer card itself can
-    // disappear (view switch) — re-dock whenever the tree mutates, debounced.
-    this.observer = new MutationObserver(() => { this.queueDock() })
-    this.observer.observe(document.body, { childList: true, subtree: true })
+    // disappear or shift (view switch, sidebar slide, split drag, resize).
+    this.observer = new MutationObserver(() => { this.queueDock(); this.follow(420) })
+    this.observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'data-open', 'data-sidebar-right-open', 'data-sidebar-right-panel', 'data-rightbar-fullscreen', 'data-animating', 'data-dragging', 'data-yp-wb-dragging'],
+    })
+    this.resizeObserver = typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(() => { this.queueDock() })
+    this.resizeObserver?.observe(document.documentElement)
+    window.addEventListener('resize', this.onResize)
+    window.addEventListener('transitionend', this.onResize, true)
     this.poll = window.setInterval(() => {
       if (!document.hidden) void this.refresh()
     }, POLL_MS)
@@ -79,8 +94,23 @@ class DiffPill {
     void this.refresh()
   }
 
+  private readonly onResize = (): void => { this.queueDock() }
+
   private readonly onVisible = (): void => {
     if (!document.hidden) void this.refresh()
+  }
+
+  private follow(ms: number): void {
+    if (this.disposed) return
+    this.followUntil = Math.max(this.followUntil, performance.now() + ms)
+    if (this.followRaf !== 0) return
+    const step = (): void => {
+      this.followRaf = 0
+      if (this.disposed) return
+      this.dock()
+      if (performance.now() < this.followUntil) this.followRaf = requestAnimationFrame(step)
+    }
+    this.followRaf = requestAnimationFrame(step)
   }
 
   private queueDock(): void {
@@ -92,21 +122,38 @@ class DiffPill {
     })
   }
 
-  /** Keep the chip centered just above the composer card. */
+  /** Keep the chip centered just above the composer card (and above .yp-gitcard if present). */
   private dock(): void {
     const files = this.stat.repo === true ? (this.stat.files ?? 0) : 0
-    const host = files > 0 ? findComposerCard() : undefined
+    const fullscreenRightbar = document.querySelector('[data-rightbar-fullscreen]') !== null
+      || Array.from(document.querySelectorAll<HTMLElement>('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]')).some(el => el.closest('[hidden]') === null)
+    const host = files > 0 && !fullscreenRightbar ? findComposerCard() : undefined
     if (host === undefined) {
       this.root.style.display = 'none'
       return
     }
+    if (this.observedHost !== host) {
+      if (this.observedHost !== undefined) this.resizeObserver?.unobserve(this.observedHost)
+      this.observedHost = host
+      this.resizeObserver?.observe(host)
+    }
     const rect = host.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) {
+      this.root.style.display = 'none'
+      return
+    }
+    const gitCard = document.querySelector<HTMLElement>('.yp-gitcard')
+    const gitRect = gitCard !== null && gitCard.offsetParent !== null ? gitCard.getBoundingClientRect() : undefined
+    const anchorTop = gitRect !== undefined && gitRect.height > 0 && gitRect.left < rect.right && gitRect.right > rect.left
+      ? Math.min(rect.top, gitRect.top)
+      : rect.top
     // The pill measures itself; keep display on so offsetWidth is real.
     this.root.style.display = 'flex'
     const width = this.root.offsetWidth
     const height = this.root.offsetHeight
-    this.root.style.left = `${String(Math.round(rect.left + rect.width / 2 - width / 2))}px`
-    this.root.style.top = `${String(Math.round(rect.top - height - 8))}px`
+    const left = Math.max(8, Math.min(Math.round(rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8))
+    this.root.style.left = `${String(left)}px`
+    this.root.style.top = `${String(Math.max(8, Math.round(anchorTop - height - 8)))}px`
   }
 
   /** Re-read the working-tree totals and repaints only on actual change. */
@@ -139,8 +186,12 @@ class DiffPill {
     if (this.disposed) return
     this.disposed = true
     clearInterval(this.poll)
+    if (this.followRaf !== 0) cancelAnimationFrame(this.followRaf)
     document.removeEventListener('visibilitychange', this.onVisible)
+    window.removeEventListener('resize', this.onResize)
+    window.removeEventListener('transitionend', this.onResize, true)
     this.observer.disconnect()
+    this.resizeObserver?.disconnect()
     this.root.remove()
   }
 }

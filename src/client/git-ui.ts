@@ -174,17 +174,14 @@ const GIT_CSS = `
 }
 `
 
-/** Inject the git stylesheet once; returns the remover (last consumer removes it). */
+/** Inject or replace the git stylesheet so HMR reloads pick up CSS changes. */
 function ensureGitStyles(): () => void {
-  let node = document.getElementById(STYLE_ID)
-  if (node === null) {
-    node = document.createElement('style')
-    node.id = STYLE_ID
-    node.textContent = GIT_CSS
-    document.head.append(node)
-  }
-  const owned = node
-  return () => { owned.remove() }
+  document.getElementById(STYLE_ID)?.remove()
+  const node = document.createElement('style')
+  node.id = STYLE_ID
+  node.textContent = GIT_CSS
+  document.head.append(node)
+  return () => { if (node.isConnected) node.remove() }
 }
 
 /** Create one element with a class, attributes, and children. */

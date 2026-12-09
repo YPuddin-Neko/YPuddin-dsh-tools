@@ -29,13 +29,12 @@ body:has(.yp-seat-pop) .yp-diffpill{opacity:0;pointer-events:none}
 `
 
 function ensureStyles(): () => void {
-  if (document.getElementById(STYLE_ID) === null) {
-    const style = document.createElement('style')
-    style.id = STYLE_ID
-    style.textContent = PILL_CSS
-    document.head.append(style)
-  }
-  return () => { document.getElementById(STYLE_ID)?.remove() }
+  document.getElementById(STYLE_ID)?.remove()
+  const style = document.createElement('style')
+  style.id = STYLE_ID
+  style.textContent = PILL_CSS
+  document.head.append(style)
+  return () => { if (style.isConnected) style.remove() }
 }
 
 interface Numstat { repo: boolean; files?: number; additions?: number; deletions?: number }

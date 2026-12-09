@@ -2,6 +2,7 @@ import { defineConfig } from 'tsdown'
 
 const clientExternals = [
   'react',
+  'react-dom',
   '@deepseek-ai/cordis',
   '@deepseek-ai/dsh-client-runtime/client',
 ]

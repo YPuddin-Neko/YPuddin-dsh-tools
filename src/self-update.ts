@@ -90,6 +90,8 @@ export interface SelfUpdateStatus {
   currentVersion: string
   installKind: InstallKind
   canAutoUpdate: boolean
+  desktop?: boolean
+  active?: boolean
   reason?: string
   phase: UpdatePhase
   latestVersion?: string
@@ -127,6 +129,7 @@ export interface SelfUpdateDeps {
   currentVersion?: string
   profileDir?: () => string
   updatesDir?: () => string
+  isDesktop?: boolean
   releaseApiUrl?: string
   allowLoopbackDownloads?: boolean
   fetch?: typeof fetch
@@ -280,8 +283,12 @@ export function unwrapPluginManager(ctx: Context): PluginManagerLike | undefined
   return candidate as PluginManagerLike
 }
 
+const TRANSIENT_UPDATE_PHASES = new Set<UpdatePhase>(['downloading', 'removing', 'installing', 'restoring'])
+const ACTIVE_STATUS_PHASES = new Set<UpdatePhase>(['checking', 'downloading', 'removing', 'installing', 'restoring'])
+
 interface StoredProfileState {
   status: SelfUpdateStatus
+  mountedVersion?: string
   latest?: ReleaseInfo
   controller?: AbortController
   activeRun?: Promise<void>
@@ -298,7 +305,7 @@ function stateMap(): Map<string, StoredProfileState> {
 /** Whether a self-update swap is currently active for `dir` (so disposal must not clear user preferences). */
 export function isSelfUpdateInProgress(dir: string = profileDir()): boolean {
   const entry = stateMap().get(dir)
-  if (entry === undefined) return false
+  if (entry === undefined || entry.activeRun === undefined) return false
   return entry.status.phase === 'removing' || entry.status.phase === 'installing' || entry.status.phase === 'restoring'
 }
 
@@ -350,6 +357,7 @@ export class SelfUpdater {
   private readonly currentVersion: string
   private readonly getProfileDir: () => string
   private readonly getUpdatesDir: () => string
+  private readonly isDesktop: boolean
   private readonly releaseApiUrl: string
   private readonly allowLoopback: boolean
   private readonly fetchImpl: typeof fetch
@@ -361,12 +369,76 @@ export class SelfUpdater {
     this.currentVersion = deps.currentVersion ?? PLUGIN_VERSION
     this.getProfileDir = deps.profileDir ?? profileDir
     this.getUpdatesDir = deps.updatesDir ?? defaultUpdatesDir
+    this.isDesktop = deps.isDesktop === true
     this.releaseApiUrl = deps.releaseApiUrl ?? GITHUB_LATEST_RELEASE_URL
     this.allowLoopback = deps.allowLoopbackDownloads === true
     this.fetchImpl = deps.fetch ?? globalThis.fetch
     this.getPluginManager = deps.getPluginManager ?? (() => undefined)
     this.hasHmr = deps.hasHmr ?? (() => true)
     this.logger = deps.logger ?? { info: () => undefined, warn: () => undefined }
+    this.syncMountedVersion()
+  }
+
+  private doneMessage(version: string, needsRestart: boolean): string {
+    if (needsRestart) {
+      return this.isDesktop
+        ? `已更新到 v${version}，请从系统托盘或菜单完全退出并重启 DSH 后生效`
+        : `已更新到 v${version}，重启 DSH 后生效`
+    }
+    return this.isDesktop
+      ? `已更新到 v${version}（若页面版本未自动切换，请从系统托盘完全退出并重启 DSH）`
+      : `已更新到 v${version}，刷新页面即可生效`
+  }
+
+  private syncMountedVersion(): void {
+    const existing = stateMap().get(this.getProfileDir())
+    if (existing === undefined) return
+    existing.mountedVersion = this.currentVersion
+    existing.status.currentVersion = this.currentVersion
+    existing.status.desktop = this.isDesktop
+    if (existing.status.latestVersion !== undefined) {
+      existing.status.hasUpdate = compareSemver(existing.status.latestVersion, this.currentVersion) > 0
+    }
+  }
+
+  private snapshotStatus(entry: StoredProfileState): SelfUpdateStatus {
+    return {
+      ...entry.status,
+      desktop: entry.status.desktop ?? this.isDesktop,
+      active: entry.activeRun !== undefined && ACTIVE_STATUS_PHASES.has(entry.status.phase),
+    }
+  }
+
+  private reconcileStaleEntry(entry: StoredProfileState): void {
+    if (entry.activeRun !== undefined || !TRANSIENT_UPDATE_PHASES.has(entry.status.phase)) return
+    const targetVersion = entry.status.latestVersion
+    if (targetVersion !== undefined && compareSemver(this.currentVersion, targetVersion) >= 0) {
+      // Recover cleanly when an older plugin's self-update finished mounting this version
+      // after losing its profile binding during fiber disposal.
+      entry.status = {
+        ...entry.status,
+        currentVersion: this.currentVersion,
+        desktop: this.isDesktop,
+        phase: 'done',
+        hasUpdate: false,
+        needsRestart: false,
+        needsRefresh: true,
+        downloadedBytes: undefined,
+        error: undefined,
+        message: this.doneMessage(this.currentVersion, false),
+        updatedAt: Date.now(),
+      }
+      return
+    }
+    entry.status = {
+      ...entry.status,
+      currentVersion: this.currentVersion,
+      desktop: this.isDesktop,
+      phase: 'idle',
+      downloadedBytes: undefined,
+      message: undefined,
+      updatedAt: Date.now(),
+    }
   }
 
   private slot(): StoredProfileState {
@@ -375,10 +447,12 @@ export class SelfUpdater {
     let entry = map.get(key)
     if (entry === undefined) {
       entry = {
+        mountedVersion: this.currentVersion,
         status: {
           currentVersion: this.currentVersion,
           installKind: 'unmanaged',
           canAutoUpdate: false,
+          desktop: this.isDesktop,
           phase: 'idle',
           updatedAt: Date.now(),
         },
@@ -386,23 +460,42 @@ export class SelfUpdater {
       map.set(key, entry)
     } else {
       // After HMR mounts a newly installed version, reconcile currentVersion against stored state.
+      entry.mountedVersion = this.currentVersion
       entry.status.currentVersion = this.currentVersion
+      entry.status.desktop = this.isDesktop
       if (entry.status.latestVersion !== undefined) {
         entry.status.hasUpdate = compareSemver(entry.status.latestVersion, this.currentVersion) > 0
       }
+      this.reconcileStaleEntry(entry)
     }
     return entry
   }
 
-  private updateStatus(patch: Partial<SelfUpdateStatus>): SelfUpdateStatus {
-    const entry = this.slot()
-    entry.status = {
+  private patchEntry(
+    entry: StoredProfileState,
+    patch: Partial<SelfUpdateStatus>,
+    options: { preserveVersion?: boolean } = {},
+  ): SelfUpdateStatus {
+    const currentVersion = options.preserveVersion === true
+      ? (entry.mountedVersion ?? entry.status.currentVersion)
+      : this.currentVersion
+    if (options.preserveVersion !== true) entry.mountedVersion = this.currentVersion
+    const nextStatus: SelfUpdateStatus = {
       ...entry.status,
       ...patch,
-      currentVersion: this.currentVersion,
+      currentVersion,
+      desktop: patch.desktop ?? entry.status.desktop ?? this.isDesktop,
       updatedAt: Date.now(),
     }
-    return { ...entry.status }
+    if (nextStatus.latestVersion !== undefined && patch.hasUpdate === undefined) {
+      nextStatus.hasUpdate = compareSemver(nextStatus.latestVersion, currentVersion) > 0
+    }
+    entry.status = nextStatus
+    return this.snapshotStatus(entry)
+  }
+
+  private updateStatus(patch: Partial<SelfUpdateStatus>): SelfUpdateStatus {
+    return this.patchEntry(this.slot(), patch)
   }
 
   async getStatus(): Promise<SelfUpdateStatus> {
@@ -415,7 +508,7 @@ export class SelfUpdater {
       : !pmAvailable
         ? '当前宿主未提供插件管理服务，请使用手动安装更新'
         : undefined
-    return this.updateStatus({
+    return this.patchEntry(entry, {
       installKind: source.kind,
       canAutoUpdate,
       reason,
@@ -480,9 +573,9 @@ export class SelfUpdater {
     const entry = this.slot()
     if (entry.status.phase === 'downloading' && entry.controller !== undefined) {
       entry.controller.abort()
-      return this.updateStatus({ phase: 'idle', message: '已取消下载', downloadedBytes: undefined, error: undefined })
+      return this.patchEntry(entry, { phase: 'idle', message: '已取消下载', downloadedBytes: undefined, error: undefined })
     }
-    return { ...entry.status }
+    return this.snapshotStatus(entry)
   }
 
   async startUpdate(): Promise<SelfUpdateStatus> {
@@ -529,7 +622,7 @@ export class SelfUpdater {
     const release = latest
     const updatesDir = this.getUpdatesDir()
 
-    this.updateStatus({
+    this.patchEntry(entry, {
       phase: 'downloading',
       downloadedBytes: 0,
       totalBytes: release.assetSize,
@@ -538,13 +631,13 @@ export class SelfUpdater {
       needsRefresh: undefined,
       message: `正在下载 v${release.version}…`,
     })
-    const run = this.executeUpdate({ entry, release, previousSpec, pm, hmrEnabled, dir, updatesDir })
-    entry.activeRun = run
-    void run.finally(() => {
+    let run!: Promise<void>
+    run = this.executeUpdate({ entry, release, previousSpec, pm, hmrEnabled, dir, updatesDir }).finally(() => {
       if (entry.activeRun === run) entry.activeRun = undefined
       entry.controller = undefined
     })
-    return { ...entry.status }
+    entry.activeRun = run
+    return this.snapshotStatus(entry)
   }
 
   private async executeUpdate(params: {
@@ -565,7 +658,7 @@ export class SelfUpdater {
 
     try {
       await mkdir(updatesDir, { recursive: true })
-      this.updateStatus({
+      this.patchEntry(entry, {
         phase: 'downloading',
         downloadedBytes: 0,
         totalBytes: release.assetSize,
@@ -573,7 +666,7 @@ export class SelfUpdater {
         needsRestart: undefined,
         needsRefresh: undefined,
         message: `正在下载 v${release.version}…`,
-      })
+      }, { preserveVersion: true })
 
       if (!isAllowedReleaseAssetUrl(release.assetUrl, this.allowLoopback)) {
         throw new Error('安装包地址不在允许的 GitHub Release 域名范围内')
@@ -595,7 +688,7 @@ export class SelfUpdater {
       if (totalBytes !== undefined && totalBytes > MAX_TARBALL_BYTES) {
         throw new Error('安装包体积超过安全上限')
       }
-      this.updateStatus({ totalBytes })
+      this.patchEntry(entry, { totalBytes }, { preserveVersion: true })
 
       const hash = createHash('sha256')
       let downloaded = 0
@@ -612,12 +705,12 @@ export class SelfUpdater {
         const now = Date.now()
         if (now - lastReport >= 120) {
           lastReport = now
-          this.updateStatus({ downloadedBytes: downloaded, totalBytes })
+          this.patchEntry(entry, { downloadedBytes: downloaded, totalBytes }, { preserveVersion: true })
         }
       })
 
       await pipeline(sourceStream, createWriteStream(partPath))
-      this.updateStatus({ downloadedBytes: downloaded, totalBytes: totalBytes ?? downloaded })
+      this.patchEntry(entry, { downloadedBytes: downloaded, totalBytes: totalBytes ?? downloaded }, { preserveVersion: true })
 
       if (downloaded === 0 || !(await verifyGzipFile(partPath))) {
         throw new Error('下载文件损坏（非有效的 .tgz 压缩包）')
@@ -635,7 +728,7 @@ export class SelfUpdater {
       const msg = controller.signal.aborted
         ? '下载超时或已取消，请检查网络后重试'
         : `下载安装包失败：${error instanceof Error ? error.message : String(error)}`
-      this.updateStatus({ phase: 'error', error: msg, message: undefined })
+      this.patchEntry(entry, { phase: 'error', error: msg, message: undefined }, { preserveVersion: true })
       return
     } finally {
       clearTimeout(downloadTimer)
@@ -643,17 +736,18 @@ export class SelfUpdater {
     }
 
     // Phase 2: Hand off local tarball to DSH's unwrapped PluginManager.
-    // This block continues running even after HMR disposes the old plugin fiber.
+    // This block continues running even after HMR disposes the old plugin fiber
+    // and clears `activeProfileDir`, so every status write MUST target `entry` directly.
     try {
       if (hmrEnabled) {
-        this.updateStatus({ phase: 'removing', message: '正在卸载旧版本…' })
+        this.patchEntry(entry, { phase: 'removing', message: '正在卸载旧版本…' }, { preserveVersion: true })
         const removed = await pm.removeBundle(PACKAGE_NAME)
         if (removed.application === 'failed' || removed.application === 'cancelled') {
           throw new Error(`卸载旧版本失败：${describeFailure(removed, '未知错误')}`)
         }
       }
 
-      this.updateStatus({ phase: 'installing', message: `正在安装 v${release.version}…` })
+      this.patchEntry(entry, { phase: 'installing', message: `正在安装 v${release.version}…` }, { preserveVersion: true })
       const installed = await pm.installBundle(targetPath, {
         enabled: true,
         expected: { name: PACKAGE_NAME, version: release.version },
@@ -662,7 +756,7 @@ export class SelfUpdater {
       if (installed.application === 'failed' || installed.application === 'cancelled') {
         const failReason = describeFailure(installed, '安装失败')
         if (hmrEnabled) {
-          this.updateStatus({ phase: 'restoring', message: '新版本安装失败，正在恢复旧版本…' })
+          this.patchEntry(entry, { phase: 'restoring', message: '新版本安装失败，正在恢复旧版本…' }, { preserveVersion: true })
           if (installed.stage === 'enable') {
             await pm.removeBundle(PACKAGE_NAME).catch(() => undefined)
           }
@@ -673,41 +767,45 @@ export class SelfUpdater {
           const restoreNote = restored.application === 'failed' || restored.application === 'cancelled'
             ? '；旧版本自动恢复失败，请在「插件」页重新安装'
             : '（已自动恢复旧版本）'
-          this.updateStatus({ phase: 'error', error: `安装 v${release.version} 失败：${failReason}${restoreNote}`, message: undefined })
+          this.patchEntry(entry, { phase: 'error', error: `安装 v${release.version} 失败：${failReason}${restoreNote}`, message: undefined }, { preserveVersion: true })
           return
         }
-        this.updateStatus({ phase: 'error', error: `安装 v${release.version} 失败：${failReason}`, message: undefined })
+        this.patchEntry(entry, { phase: 'error', error: `安装 v${release.version} 失败：${failReason}`, message: undefined }, { preserveVersion: true })
         return
       }
 
       await cleanupUnreferencedTarballs(updatesDir, dir, targetPath)
       const needsRestart = installed.application === 'restart-required'
       this.logger.info(`self-update completed: ${this.currentVersion} -> ${release.version} (${installed.application ?? 'applied'})`)
-      this.updateStatus({
+      this.patchEntry(entry, {
         phase: 'done',
         hasUpdate: false,
         latestVersion: release.version,
         needsRestart,
         needsRefresh: !needsRestart,
         error: undefined,
-        message: needsRestart
-          ? `已更新到 v${release.version}，重启 DSH 后生效`
-          : `已更新到 v${release.version}，刷新页面即可生效`,
-      })
+        message: this.doneMessage(release.version, needsRestart),
+      }, { preserveVersion: true })
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
       this.logger.warn(`self-update failed: ${msg}`)
-      this.updateStatus({ phase: 'error', error: msg, message: undefined })
+      this.patchEntry(entry, { phase: 'error', error: msg, message: undefined }, { preserveVersion: true })
     }
   }
 }
 
 /** Register `/ypuddin/self-update` on DSH's webServer. */
 export function installSelfUpdate(ctx: Context, deps: Partial<SelfUpdateDeps> = {}): () => void {
+  const runtimeProfile = ctx.get('profileContext') as { dir?: string; name?: string } | undefined
+  const boundDir = typeof runtimeProfile?.dir === 'string' && runtimeProfile.dir.length > 0
+    ? runtimeProfile.dir
+    : undefined
+  const isDesktop = deps.isDesktop ?? (runtimeProfile?.name === 'desktop')
   const updater = new SelfUpdater({
     currentVersion: deps.currentVersion ?? PLUGIN_VERSION,
-    profileDir: deps.profileDir ?? profileDir,
+    profileDir: deps.profileDir ?? (boundDir !== undefined ? () => boundDir : profileDir),
     updatesDir: deps.updatesDir ?? defaultUpdatesDir,
+    isDesktop,
     releaseApiUrl: deps.releaseApiUrl,
     allowLoopbackDownloads: deps.allowLoopbackDownloads,
     fetch: deps.fetch,

@@ -87,15 +87,12 @@ function chromeTop(): number {
 }
 
 function ensurePipStyles(): () => void {
-  let node = document.getElementById(STYLE_ID)
-  if (node === null) {
-    node = document.createElement('style')
-    node.id = STYLE_ID
-    node.textContent = PIP_CSS
-    document.head.append(node)
-  }
-  const owned = node
-  return () => { owned.remove() }
+  document.getElementById(STYLE_ID)?.remove()
+  const node = document.createElement('style')
+  node.id = STYLE_ID
+  node.textContent = PIP_CSS
+  document.head.append(node)
+  return () => { if (node.isConnected) node.remove() }
 }
 
 /** The floating watch window. One instance while the feature gate is on. */

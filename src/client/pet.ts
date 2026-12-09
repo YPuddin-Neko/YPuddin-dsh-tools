@@ -173,15 +173,12 @@ const PET_CSS = `
 
 /** Inject the pet stylesheet once; returns the remover. */
 function ensurePetStyles(): () => void {
-  let node = document.getElementById(STYLE_ID)
-  if (node === null) {
-    node = document.createElement('style')
-    node.id = STYLE_ID
-    node.textContent = PET_CSS
-    document.head.append(node)
-  }
-  const owned = node
-  return () => { owned.remove() }
+  document.getElementById(STYLE_ID)?.remove()
+  const node = document.createElement('style')
+  node.id = STYLE_ID
+  node.textContent = PET_CSS
+  document.head.append(node)
+  return () => { if (node.isConnected) node.remove() }
 }
 
 /** The pet widget: a draggable full-body sprite driven by the state machine (art tells the state — no badge, no bubble). */

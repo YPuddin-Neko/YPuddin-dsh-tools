@@ -40,8 +40,7 @@ export function CornerPair(props: CornerProps): ReactNode {
  *  and hides while expanded on desktop — matching DSH's own ExpandButton. */
 function NativeSidebarCorner(props: CornerProps): ReactNode {
   const read = (): boolean => {
-    const api = props.nativeSidebar?.()
-    if (api !== undefined) return api.isExpanded()
+    if (props.nativeSidebar?.()?.isExpanded() === true) return true
     return Array.from(document.querySelectorAll<HTMLElement>('[data-sidebar-right-panel][data-sidebar-right-open]'))
       .some(el => el.closest('[hidden]') === null)
   }
@@ -54,7 +53,7 @@ function NativeSidebarCorner(props: CornerProps): ReactNode {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['hidden', 'data-sidebar-right-open', 'data-sidebar-right-session'],
+      attributeFilter: ['hidden', 'data-sidebar-right-open', 'data-sidebar-right-session', 'data-rightbar-fullscreen'],
     })
     const offFeed = props.feed?.subscribe(sync)
     return () => { observer.disconnect(); offFeed?.() }

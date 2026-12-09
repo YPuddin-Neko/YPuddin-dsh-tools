@@ -400,6 +400,8 @@ export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettin
   // unset `agent-preset-registry.selectedDefault` after this plugin fiber tears down.
   const readCtx = (c: Context, key: string): unknown =>
     typeof (c as { get?: (k: string) => unknown }).get === 'function' ? (c as { get: (k: string) => unknown }).get(key) : undefined
+  const boundDir = profileDir()
+  const boundPatch = patchPath()
   const rawSettings = unwrapService(readCtx(ctx, 'settings') as PresetSettingsServiceLike | undefined)
   const rawHmr = unwrapService(readCtx(ctx, 'hmr'))
   const hmrCarrier = rawHmr === undefined ? undefined : ({ get: (key: string) => key === 'hmr' ? rawHmr : undefined } as unknown as Context)
@@ -438,8 +440,7 @@ export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettin
         unwatch()
         await chain
         await unregister?.()
-        const currentDir = profileDir()
-        if (!isSelfUpdateInProgress(currentDir) && await isPluginDisabledInProfile(currentDir, patchPath())) {
+        if (!isSelfUpdateInProgress(boundDir) && await isPluginDisabledInProfile(boundDir, boundPatch)) {
           // Run outside the HMR disposal transaction without relying on disposed `child`.
           // Give PluginManager ~50ms to release `package.json.lock` before mutating settings.
           void resetDefaultPresetIfLite(activeSettings, log, hmrCarrier, 50)

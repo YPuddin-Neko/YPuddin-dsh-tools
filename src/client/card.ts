@@ -22,6 +22,8 @@ interface SelfUpdateStatus {
   currentVersion: string
   installKind: 'managed' | 'local-link' | 'unmanaged'
   canAutoUpdate: boolean
+  desktop?: boolean
+  active?: boolean
   reason?: string
   phase: 'idle' | 'checking' | 'downloading' | 'removing' | 'installing' | 'restoring' | 'done' | 'error'
   latestVersion?: string
@@ -63,7 +65,8 @@ function UpdateBar(props: { store: Props['store'] }) {
   }, [])
 
   const phase = status?.phase ?? 'idle'
-  const polling = ACTIVE_PHASES.has(phase) || reloading
+  const isDesktopApp = status?.desktop === true || window.location.protocol === 'dsh-app:'
+  const polling = (ACTIVE_PHASES.has(phase) && status?.active !== false) || reloading
 
   useEffect(() => {
     if (!polling) return undefined
@@ -79,7 +82,9 @@ function UpdateBar(props: { store: Props['store'] }) {
               setStatus(prev => prev === null ? null : {
                 ...prev,
                 phase: 'error',
-                error: '等待新版本插件重载超时，请手动刷新页面或重启 DSH 确认版本',
+                error: isDesktopApp
+                  ? '等待新版本插件重载超时，请从系统托盘或菜单完全退出并重启 DSH 确认版本'
+                  : '等待新版本插件重载超时，请手动刷新页面或重启 DSH 确认版本',
               })
             } else {
               setReloading(true)
@@ -98,7 +103,7 @@ function UpdateBar(props: { store: Props['store'] }) {
       })
     }, 600)
     return () => { clearInterval(timer) }
-  }, [polling, phase, reloading, props.store])
+  }, [polling, phase, reloading, isDesktopApp, props.store])
 
   const sendAction = async (action: 'check' | 'update' | 'cancel') => {
     setBusyAction(true)
@@ -147,14 +152,20 @@ function UpdateBar(props: { store: Props['store'] }) {
     }
   }
 
-  const versionText = `v${status?.currentVersion ?? CLIENT_VERSION}`
+  const hostVersion = status?.currentVersion
+  const versionMismatch = hostVersion !== undefined && hostVersion !== CLIENT_VERSION
   const isDownloading = phase === 'downloading'
   const isUpdating = isDownloading || SWAP_PHASES.has(phase) || reloading
+  const hmrApplied = status?.phase === 'done'
+    && status.needsRestart !== true
+    && !versionMismatch
+    && status.latestVersion === CLIENT_VERSION
   const pct = isDownloading && status?.totalBytes && status.totalBytes > 0 && status.downloadedBytes !== undefined
     ? Math.min(100, Math.round((status.downloadedBytes / status.totalBytes) * 100))
     : undefined
 
   let detailText: string | undefined
+  let msgKind: 'err' | 'warn' | 'ok' | undefined
   if (reloading) detailText = '正在重载新版本插件…'
   else if (isDownloading) {
     detailText = status?.totalBytes && status.downloadedBytes !== undefined
@@ -162,23 +173,56 @@ function UpdateBar(props: { store: Props['store'] }) {
       : status?.downloadedBytes !== undefined
         ? `正在下载 ${formatMb(status.downloadedBytes)}…`
         : '正在连接下载…'
-  } else if (status?.phase === 'error') detailText = status.error
-  else if (status?.message) detailText = status.message
-  else if (status !== null && !status.canAutoUpdate && status.reason) detailText = status.reason
+  } else if (SWAP_PHASES.has(phase)) {
+    detailText = status?.message ?? '正在更新插件…'
+  } else if (status?.phase === 'error') {
+    detailText = status.error
+    msgKind = 'err'
+  } else if (versionMismatch) {
+    detailText = isDesktopApp
+      ? `后台已加载 v${hostVersion}，当前桌面窗口仍运行旧版 v${CLIENT_VERSION}，请从系统托盘或菜单完全退出并重启 DSH`
+      : `后台已更新到 v${hostVersion}，当前页面仍运行 v${CLIENT_VERSION}，刷新页面即可生效`
+    msgKind = 'warn'
+  } else if (hmrApplied) {
+    detailText = `已更新到 v${CLIENT_VERSION} 并生效`
+    msgKind = 'ok'
+  } else if (status?.phase === 'done') {
+    detailText = status.message ?? (isDesktopApp
+      ? '已更新，请从系统托盘或菜单完全退出并重启 DSH 后生效'
+      : '已更新，刷新页面即可生效')
+    msgKind = 'ok'
+  } else if (status?.message) {
+    detailText = status.message
+  } else if (status !== null && !status.canAutoUpdate && status.reason) {
+    detailText = status.reason
+  }
 
   const hasUpdate = status?.hasUpdate === true && typeof status.latestVersion === 'string'
+  const showWebRefresh = !isDesktopApp
+    && !isUpdating
+    && (versionMismatch || (status?.phase === 'done' && status.needsRefresh === true && status.needsRestart !== true && !hmrApplied))
 
-  return createElement('div', { className: 'yp-upd', 'data-phase': reloading ? 'reloading' : phase },
+  return createElement('div', {
+    className: 'yp-upd',
+    'data-phase': reloading ? 'reloading' : phase,
+    'data-client-version': CLIENT_VERSION,
+    'data-host-version': hostVersion,
+    'data-version-mismatch': versionMismatch ? 'true' : undefined,
+  },
     createElement('div', { className: 'yp-upd-row' },
       createElement('div', { className: 'yp-upd-info' },
         createElement('span', { className: 'yp-upd-ver' },
-          versionText,
-          hasUpdate ? createElement('span', { className: 'yp-upd-badge' }, `→ v${status.latestVersion}`) : null,
+          versionMismatch ? `页面 v${CLIENT_VERSION}` : `v${CLIENT_VERSION}`,
+          versionMismatch
+            ? createElement('span', { className: 'yp-upd-badge is-warn' }, `后台 v${hostVersion}`)
+            : hasUpdate
+              ? createElement('span', { className: 'yp-upd-badge' }, `→ v${status.latestVersion}`)
+              : null,
         ),
         detailText
           ? createElement('span', {
-              className: `yp-upd-msg${status?.phase === 'error' ? ' is-err' : status?.phase === 'done' ? ' is-ok' : ''}`,
-              role: status?.phase === 'error' ? 'alert' : 'status',
+              className: `yp-upd-msg${msgKind === 'err' ? ' is-err' : msgKind === 'warn' ? ' is-warn' : msgKind === 'ok' ? ' is-ok' : ''}`,
+              role: msgKind === 'err' || (msgKind === 'warn' && isDesktopApp) ? 'alert' : 'status',
             }, detailText)
           : null,
       ),
@@ -191,14 +235,14 @@ function UpdateBar(props: { store: Props['store'] }) {
               onClick: () => { void sendAction('cancel') },
             }, '取消')
           : null,
-        status?.phase === 'done' && status.needsRefresh
+        showWebRefresh
           ? createElement('button', {
               type: 'button',
               className: 'yp-upd-btn yp-upd-btn-primary',
               onClick: () => { window.location.reload() },
             }, '刷新页面')
           : null,
-        hasUpdate && status?.canAutoUpdate && !isUpdating && status.phase !== 'done'
+        hasUpdate && status?.canAutoUpdate && !isUpdating && !versionMismatch && status.phase !== 'done'
           ? createElement('button', {
               type: 'button',
               className: 'yp-upd-btn yp-upd-btn-primary',

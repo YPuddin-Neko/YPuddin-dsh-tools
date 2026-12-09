@@ -13,6 +13,7 @@
  */
 
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { isShellJobId } from '../job-identity.ts'
 import type { ReactNode } from 'react'
 import { useStore } from './store.ts'
@@ -126,8 +127,24 @@ function computePanelGeom(btn: HTMLElement | null): PanelGeom {
     return { ...fallback, suppressed: true }
   }
   const corner = btn.closest<HTMLElement>('[class*="_headerCorner"]') ?? btn.parentElement
-  const cornerRight = corner !== null ? corner.getBoundingClientRect().right : rect.right
+  const rawCornerRight = corner !== null ? corner.getBoundingClientRect().right : rect.right
+  // Keep the anchor close to the trigger button even if an outer corner container widens.
+  const cornerRight = Math.min(rawCornerRight, rect.right + 48)
   let maxRight = vw - 12
+  const centerCol = btn.closest<HTMLElement>('[class*="_centerCol"]')
+  if (centerCol !== null) {
+    const centerRect = centerCol.getBoundingClientRect()
+    if (centerRect.width > 0 && centerRect.right > rect.left) {
+      maxRight = Math.min(maxRight, Math.floor(centerRect.right) - 12)
+    }
+  }
+  const rightCol = document.querySelector<HTMLElement>('[data-rightbar-col]')
+  if (rightCol !== null && rightCol.closest('[hidden]') === null) {
+    const colRect = rightCol.getBoundingClientRect()
+    if (colRect.width > 1 && colRect.left > rect.left) {
+      maxRight = Math.min(maxRight, Math.floor(colRect.left) - 12)
+    }
+  }
   for (const rightbar of visibleOpenRightbars()) {
     const rb = rightbar.getBoundingClientRect()
     if (rb.width > 0 && rb.left > rect.left) maxRight = Math.min(maxRight, Math.floor(rb.left) - 12)
@@ -253,11 +270,12 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   // 分区折叠状态(localStorage 持久)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed)
   const btnRef = useRef<HTMLButtonElement | null>(null)
+  const enabled = snapshot.value?.activityEnabled !== false
   // 按触发按钮的实际视口坐标锚定抽屉,同时避让原生右侧栏、工作台与全屏右侧栏;
   // 展开或关闭侧栏/拖拽分栏手柄时由 ResizeObserver + 短时 rAF 紧贴按钮移动。
   const [geom, setGeom] = useState<PanelGeom>(() => computePanelGeom(null))
   useLayoutEffect(() => {
-    if (view === 'closed') return
+    if (!enabled || view === 'closed') return
     let rafId = 0
     let followUntil = 0
     const apply = (): void => {
@@ -279,41 +297,74 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
       followUntil = Math.max(followUntil, performance.now() + ms)
       if (rafId === 0) rafId = requestAnimationFrame(tick)
     }
-    apply()
+    const observed = new Set<Element>()
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => { apply() })
-    if (resize !== undefined) {
-      resize.observe(document.documentElement)
-      if (btnRef.current !== null) {
-        resize.observe(btnRef.current)
+    const syncObservers = (): void => {
+      if (resize === undefined) return
+      const targets = new Set<Element>([document.documentElement])
+      if (btnRef.current !== null && btnRef.current.isConnected) {
+        targets.add(btnRef.current)
         const header = btnRef.current.closest('header')
-        if (header !== null) resize.observe(header)
+        if (header !== null) targets.add(header)
+        const centerCol = btnRef.current.closest('[class*="_centerCol"]')
+        if (centerCol !== null) targets.add(centerCol)
       }
       const rightCol = document.querySelector('[data-rightbar-col]')
-      if (rightCol !== null) resize.observe(rightCol)
+      if (rightCol !== null) targets.add(rightCol)
+      for (const rightbar of visibleOpenRightbars()) targets.add(rightbar)
       const wb = document.querySelector('.yp-wb')
-      if (wb !== null) resize.observe(wb)
+      if (wb !== null) targets.add(wb)
+      for (const el of observed) {
+        if (!targets.has(el) || !el.isConnected) {
+          resize.unobserve(el)
+          observed.delete(el)
+        }
+      }
+      for (const el of targets) {
+        if (!observed.has(el)) {
+          resize.observe(el)
+          observed.add(el)
+        }
+      }
     }
+    apply()
+    syncObservers()
     const mutations = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(() => {
+      syncObservers()
       apply()
-      follow(420)
+      follow(650)
     })
-    mutations?.observe(document.body, {
+    mutations?.observe(document.documentElement, {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['hidden', 'data-open', 'data-sidebar-right-open', 'data-sidebar-right-panel', 'data-rightbar-fullscreen', 'data-animating', 'data-dragging', 'data-yp-wb-dragging'],
+      attributeFilter: [
+        'hidden',
+        'data-open',
+        'data-sidebar-right-open',
+        'data-sidebar-right-panel',
+        'data-rightbar-fullscreen',
+        'data-rightbar-collapsed',
+        'data-sidebar-collapsed',
+        'data-fullscreen',
+        'data-windows-titlebar',
+        'data-animating',
+        'data-dragging',
+        'data-yp-wb-dragging',
+      ],
     })
-    const onResize = (): void => { apply() }
+    const onResize = (): void => { syncObservers(); apply() }
     window.addEventListener('resize', onResize)
     window.addEventListener('transitionend', onResize, true)
     return () => {
       if (rafId !== 0) cancelAnimationFrame(rafId)
       resize?.disconnect()
+      observed.clear()
       mutations?.disconnect()
       window.removeEventListener('resize', onResize)
       window.removeEventListener('transitionend', onResize, true)
     }
-  }, [view])
+  }, [view, enabled, sessionId])
   const dismissedRef = useRef('')
   const burstArmedRef = useRef(true)
   const prevActivityRef = useRef('')
@@ -321,7 +372,6 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   const previousJobsRef = useRef(0)
   const viewRef = useRef(view)
   viewRef.current = view
-  const enabled = snapshot.value?.activityEnabled !== false
 
   // 拉取:会话存在才拉。节奏:开着 3s;关着但"会话在跑或有后台任务在跑"4s
   // (后台任务比轮次活得久,轮次结束后它们仍是角钮徽标和自动弹出的依据);全静不轮询。
@@ -473,6 +523,36 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   if (!enabled) return null
   const open = view === 'open'
   const dataOpen = (open && dataReady) ? 'true' : 'false'
+  const panel = view === 'closed' ? null : h('div', {
+    className: 'yp-act-panel',
+    'data-open': dataOpen,
+    'data-suppressed': geom.suppressed ? 'true' : undefined,
+    role: 'group',
+    'aria-label': '会话活动',
+    style: {
+      top: `${String(geom.top)}px`,
+      left: `${String(geom.left)}px`,
+      right: 'auto',
+      width: `${String(geom.width)}px`,
+      maxHeight: `${String(geom.maxHeight)}px`,
+      boxSizing: 'border-box',
+      visibility: geom.suppressed ? 'hidden' : undefined,
+      pointerEvents: geom.suppressed ? 'none' : undefined,
+    },
+  },
+    h('div', { className: 'yp-act-head' },
+      h('span', { className: 'yp-act-title' }, '活动'),
+      h('button', { type: 'button', className: 'yp-act-close', 'aria-label': '关闭活动面板', onClick: () => { close(true) } }, '×'),
+    ),
+    feed === undefined
+      ? h('div', { className: 'yp-act-none' }, sessionId.length === 0 ? '开始对话后,这里的智能体、产物、进程、来源会实时出现。' : '加载中…')
+      : h('div', { className: 'yp-act-body' },
+          h(Section, { id: 'agents', title: '智能体', count: feed.agents.length, collapsed: isCollapsed('agents'), onToggle: () => { toggleSection('agents') } }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
+          h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.callId ?? row.id, row, onOpenTerm: openTerm }))),
+          h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row, openTarget, onOpenFile: openFile }))),
+          h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row, openTarget, onOpenFile: openFile }))),
+        ),
+  )
   return h('span', { className: 'yp-act' },
     h('button', {
       ref: btnRef,
@@ -486,33 +566,9 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
       pulseIcon(),
       runningCount > 0 ? h('span', { className: 'yp-act-badge' }, String(runningCount)) : null,
     ),
-    view === 'closed' ? null : h('div', {
-      className: 'yp-act-panel',
-      'data-open': dataOpen,
-      'data-suppressed': geom.suppressed ? 'true' : undefined,
-      role: 'group',
-      'aria-label': '会话活动',
-      style: {
-        top: `${String(geom.top)}px`,
-        left: `${String(geom.left)}px`,
-        right: 'auto',
-        width: `${String(geom.width)}px`,
-        maxHeight: `${String(geom.maxHeight)}px`,
-      },
-    },
-      h('div', { className: 'yp-act-head' },
-        h('span', { className: 'yp-act-title' }, '活动'),
-        h('button', { type: 'button', className: 'yp-act-close', 'aria-label': '关闭活动面板', onClick: () => { close(true) } }, '×'),
-      ),
-      feed === undefined
-        ? h('div', { className: 'yp-act-none' }, sessionId.length === 0 ? '开始对话后,这里的智能体、产物、进程、来源会实时出现。' : '加载中…')
-        : h('div', { className: 'yp-act-body' },
-            h(Section, { id: 'agents', title: '智能体', count: feed.agents.length, collapsed: isCollapsed('agents'), onToggle: () => { toggleSection('agents') } }, feed.agents.map(row => h(JobLine, { key: row.id, row }))),
-            h(Section, { id: 'jobs', title: '进程', count: feed.jobs.length, collapsed: isCollapsed('jobs'), onToggle: () => { toggleSection('jobs') } }, feed.jobs.map(row => h(JobLine, { key: row.callId ?? row.id, row, onOpenTerm: openTerm }))),
-            h(Section, { id: 'deliverables', title: '产物', count: feed.deliverables.length, collapsed: isCollapsed('deliverables'), onToggle: () => { toggleSection('deliverables') } }, feed.deliverables.map(row => h(FileLine, { key: row.path, row, openTarget, onOpenFile: openFile }))),
-            h(Section, { id: 'sources', title: '来源', count: feed.sources.length, collapsed: isCollapsed('sources'), onToggle: () => { toggleSection('sources') } }, feed.sources.map(row => h(FileLine, { key: row.path, row, openTarget, onOpenFile: openFile }))),
-          ),
-    ),
+    panel !== null && typeof document !== 'undefined' && document.body !== null
+      ? createPortal(panel, document.body)
+      : panel,
   )
 }
 

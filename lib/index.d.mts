@@ -684,6 +684,8 @@ interface SelfUpdateStatus {
   currentVersion: string;
   installKind: InstallKind;
   canAutoUpdate: boolean;
+  desktop?: boolean;
+  active?: boolean;
   reason?: string;
   phase: UpdatePhase;
   latestVersion?: string;
@@ -728,6 +730,7 @@ interface SelfUpdateDeps {
   currentVersion?: string;
   profileDir?: () => string;
   updatesDir?: () => string;
+  isDesktop?: boolean;
   releaseApiUrl?: string;
   allowLoopbackDownloads?: boolean;
   fetch?: typeof fetch;
@@ -759,6 +762,7 @@ declare class SelfUpdater {
   private readonly currentVersion;
   private readonly getProfileDir;
   private readonly getUpdatesDir;
+  private readonly isDesktop;
   private readonly releaseApiUrl;
   private readonly allowLoopback;
   private readonly fetchImpl;
@@ -766,7 +770,12 @@ declare class SelfUpdater {
   private readonly hasHmr;
   private readonly logger;
   constructor(deps?: SelfUpdateDeps);
+  private doneMessage;
+  private syncMountedVersion;
+  private snapshotStatus;
+  private reconcileStaleEntry;
   private slot;
+  private patchEntry;
   private updateStatus;
   getStatus(): Promise<SelfUpdateStatus>;
   checkForUpdates(): Promise<SelfUpdateStatus>;

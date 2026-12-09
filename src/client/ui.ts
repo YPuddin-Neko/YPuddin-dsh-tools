@@ -36,8 +36,12 @@ const CSS = `
 .yp-upd-ver{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .yp-upd-badge{padding:1px 6px;border-radius:999px;background:rgba(139,92,246,.14);color:#7c3aed;font-size:11px;font-weight:600}
 body[data-ds-dark-theme] .yp-upd-badge{background:rgba(168,85,247,.2);color:#c084fc}
+.yp-upd-badge.is-warn{background:rgba(217,119,6,.16);color:#b45309}
+body[data-ds-dark-theme] .yp-upd-badge.is-warn{background:rgba(245,158,11,.22);color:#fbbf24}
 .yp-upd-msg{font-size:12px;line-height:1.4;color:var(--dsw-alias-label-tertiary);min-width:0;word-break:break-word}
 .yp-upd-msg.is-err{color:var(--dsw-alias-label-error,#d54941)}
+.yp-upd-msg.is-warn{color:var(--dsw-alias-state-warn-label,#b45309)}
+body[data-ds-dark-theme] .yp-upd-msg.is-warn{color:var(--dsw-alias-state-warn-primary,#fbbf24)}
 .yp-upd-msg.is-ok{color:var(--dsw-alias-state-success-primary,#2f855a)}
 .yp-upd-actions{display:flex;align-items:center;gap:6px;flex:none}
 .yp-upd-btn{appearance:none;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;padding:4px 10px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.3;cursor:pointer;transition:background .15s,border-color .15s}
@@ -232,14 +236,14 @@ body[data-ds-dark-theme] .yp-seat-dot circle{fill:rgba(160,170,255,.32)}
 @media (prefers-reduced-motion:reduce){.yp-seat-slider[data-top] .yp-seat-track{animation:none}.yp-seat-fill,.yp-seat-knob{transition:none}}
 `
 
-/** Mount the plugin stylesheet once; the disposer removes it on unload. */
+/** Mount or replace the plugin stylesheet so HMR reloads always apply fresh CSS. */
 export function injectStyles(): () => void {
-  if (document.getElementById(STYLE_TAG_ID) !== null) return () => {}
+  document.getElementById(STYLE_TAG_ID)?.remove()
   const tag = document.createElement('style')
   tag.id = STYLE_TAG_ID
   tag.textContent = CSS
   document.head.appendChild(tag)
-  return () => { tag.remove() }
+  return () => { if (tag.isConnected) tag.remove() }
 }
 
 /** A pill switch (role=switch) — the shared on/off control for chips and rows. */

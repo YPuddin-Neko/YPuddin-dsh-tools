@@ -818,6 +818,8 @@ body[${ATTR}] .yp-upd-bar,
 body[${ATTR}] .yp-upd-fill { border-radius: 0; }
 body[${ATTR}] .yp-upd-badge { background: rgba(122, 74, 43, .14); color: #7A4632; }
 body[${ATTR}][data-ds-dark-theme] .yp-upd-badge { background: rgba(232, 179, 106, .18); color: #FFE9C0; }
+body[${ATTR}] .yp-upd-badge.is-warn { background: rgba(224, 137, 20, .2); color: #8A4307; }
+body[${ATTR}][data-ds-dark-theme] .yp-upd-badge.is-warn { background: rgba(247, 173, 49, .22); color: #FFC96E; }
 body[${ATTR}] .yp-upd-btn-primary {
   border-color: #3D1A1C;
   background: #5B2B2A;
@@ -1593,6 +1595,7 @@ export function installStardewTheme(
 ): () => void {
   const body = document.body
   body.toggleAttribute(ATTR, true)
+  document.getElementById(STYLE_ID)?.remove()
   const style = document.createElement('style')
   style.id = STYLE_ID
   style.textContent = companionCss()

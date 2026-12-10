@@ -46,6 +46,7 @@ import { installPetAssets } from './pet-assets.ts'
 import { installThemeAssets } from './theme-assets.ts'
 import { installNativeOptimize } from './native-optimize.ts'
 import { installRenderCompareTool } from './render-compare-tool.ts'
+import { installWorkspaceGuidance } from './workspace-guidance.ts'
 import { installEffortLadderRoute, installModelProbe } from './model-probe.ts'
 import { installActivityFeed } from './activity-feed.ts'
 import { installSubTune } from './sub-tune.ts'
@@ -136,6 +137,7 @@ export function apply(ctx: Context, config: ToolsConfig): void {
   ctx.effect(() => installVisionRetirement(ctx, scope), 'ypuddin-dsh-tools: vision retirement')
   ctx.effect(() => installNativeOptimize(ctx, scope), 'ypuddin-dsh-tools: native-optimize')
   ctx.effect(() => installRenderCompareTool(ctx, scope), 'ypuddin-dsh-tools: render comparison')
+  ctx.effect(() => installWorkspaceGuidance(ctx, scope), 'ypuddin-dsh-tools: workspace guidance')
   ctx.effect(() => installModelProbe(ctx, scope), 'ypuddin-dsh-tools: model-probe')
   ctx.effect(() => installActivityFeed(ctx, scope), 'ypuddin-dsh-tools: activity-feed')
   ctx.effect(() => installEffortLadderRoute(ctx, scope), 'ypuddin-dsh-tools: effort-ladder')

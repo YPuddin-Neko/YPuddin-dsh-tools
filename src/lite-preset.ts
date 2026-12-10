@@ -8,12 +8,15 @@
  * 删除文件头的yp-managed标记即交给用户维护，关闭时只清理仍归插件的文件。
  */
 
+import { createRequire } from 'node:module'
+import { existsSync } from 'node:fs'
+import { WORKSPACE_GUIDANCE } from './workspace-guidance.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { parse } from 'yaml'
 import { childModelDefaults, tunePresetPlugins } from './sub-tune.ts'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
 import { afterConfigChange, type SettingsPathOp, type SettingsScope } from './settings-compat.ts'
 import type { ToolsSettings } from './settings.ts'
@@ -122,11 +125,12 @@ export async function resetDefaultPresetIfLite(
 }
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v8'
+const MANAGED_MARK = 'yp-managed: v9'
+const isManagedPresetFile = (value: string): boolean => /^# yp-managed: v\d+\b/.test(value)
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
 /** Build a complete DSH 0.2.2 composition; platform selection requires no YAML JS tags. */
-export const litePresetComposition = (platform: NodeJS.Platform = process.platform): string => `${HEADER}# 轻量模式：保留核心工作能力及完整的后台Shell收尾和产物交付流程。
+export const litePresetComposition = (platform: NodeJS.Platform = process.platform, bundledSkillDir?: string): string => `${HEADER}# 轻量模式：保留核心工作能力及完整的后台Shell收尾和产物交付流程。
 # 子代理采用 0.2.2 统一命名(subagent/subagent_fork + send_message/list_agents/wait_agent)；
 # 不默认增加LSP、历史全文检索或完整终端。
 # 人工修改前删除第一行yp-managed标记；原始参考为web-app/presets/standard.patch.yml（DSH 0.2.2）。
@@ -135,15 +139,13 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
   name: '@deepseek-ai/dsh-persona'
   config:
     prefix: >-
-      You are a coding agent powered by the {{model}} model. Work in small verified
-      steps: inspect before you edit, prefer targeted edits over rewrites, run the
-      relevant check after a change, and report plainly what you did and what you
-      could not verify.
-      When a request will take many steps to finish, such as building or fixing a
-      project, call create_goal with the concrete objective before you start, keep
-      working round after round, and mark it complete with update_goal only when it
-      is actually achieved. If you say what you will do next, do it with a tool call
-      in the same response; never end a response on an announcement of the next step.
+      You are a coding agent powered by the {{model}} model. Inspect before editing,
+      prefer targeted changes, run relevant checks, and report what changed and
+      what you could not verify. For multi-step work, use create_goal before
+      starting and update_goal only when the objective is met. If you announce
+      a next step, take it in the same response unless approval is needed.
+
+      ${WORKSPACE_GUIDANCE.replaceAll('\n', '\n      ')}
 
 # 工作区里的 AGENTS.md / CLAUDE.md;上限压到 16KB,小模型吃不下 64KB 的项目说明。
 - id: agent-instructions
@@ -203,7 +205,7 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 # 技能:注册表在宿主、按 scope 分层;这两行把本预设接进去——skill-filesystem 发现本地
 # 技能根(用户装的技能就在这儿),tool-skill 给模型目录 + 加载器。
 - id: skill-filesystem
-  name: '@deepseek-ai/dsh-skill-filesystem'
+  name: '@deepseek-ai/dsh-skill-filesystem'${bundledSkillDir === undefined ? '' : `\n  config:\n    customSkillDirs: [${JSON.stringify(bundledSkillDir)}]`}
 
 - id: tool-skill
   name: '@deepseek-ai/dsh-tool-skill'
@@ -346,17 +348,27 @@ async function readOrUndefined(path: string): Promise<string | undefined> {
  */
 async function reconcileFile(path: string, content: string): Promise<'written' | 'kept' | 'user-owned'> {
   const current = await readOrUndefined(path)
-  if (current !== undefined && !current.includes('yp-managed:')) return 'user-owned'
+  if (current !== undefined && !isManagedPresetFile(current)) return 'user-owned'
   if (current === content) return 'kept'
   await writeFile(path, content, 'utf8')
   return 'written'
 }
 
 /** 装上(开启时落盘并跟版本;关闭时只删仍归插件的文件)。 */
-async function apply(on: boolean, log: (line: string) => void): Promise<void> {
+export function resolveBundledDshSkills(baseUrls: readonly (string | URL)[]): string | undefined {
+  for (const base of baseUrls) {
+    try {
+      const dir = join(dirname(createRequire(base).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+      if (existsSync(dir)) return dir
+    } catch { /* This profile may not expose the bundled preset package. */ }
+  }
+  return undefined
+}
+
+async function apply(on: boolean, log: (line: string) => void, bundledSkillDir?: string): Promise<void> {
   const dir = litePresetDir()
   const files: [string, string][] = [
-    [join(dir, 'agent.cordis.yml'), litePresetComposition()],
+    [join(dir, 'agent.cordis.yml'), litePresetComposition(process.platform, bundledSkillDir)],
     [join(dir, 'preset.yml'), METADATA],
   ]
   if (on) {
@@ -373,7 +385,7 @@ async function apply(on: boolean, log: (line: string) => void): Promise<void> {
   for (const [path] of files) {
     const current = await readOrUndefined(path)
     if (current === undefined) continue
-    if (!current.includes('yp-managed:')) {
+    if (!isManagedPresetFile(current)) {
       log(`lite-preset: ${path} 已被用户接管,保留`)
       continue
     }
@@ -402,6 +414,10 @@ export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettin
     typeof (c as { get?: (k: string) => unknown }).get === 'function' ? (c as { get: (k: string) => unknown }).get(key) : undefined
   const boundDir = profileDir()
   const boundPatch = patchPath()
+  const entry = process.argv[1]
+  const bundledSkillDir = resolveBundledDshSkills([
+    import.meta.url, join(boundDir, 'package.json'), ...(entry && isAbsolute(entry) ? [entry] : []),
+  ])
   const rawSettings = unwrapService(readCtx(ctx, 'settings') as PresetSettingsServiceLike | undefined)
   const rawHmr = unwrapService(readCtx(ctx, 'hmr'))
   const hmrCarrier = rawHmr === undefined ? undefined : ({ get: (key: string) => key === 'hmr' ? rawHmr : undefined } as unknown as Context)
@@ -420,7 +436,7 @@ export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettin
       chain = chain.then(async () => {
         if (stopped) return
         if (unregister !== undefined) { await unregister(); unregister = undefined }
-        await apply(on, log)
+        await apply(on, log, bundledSkillDir)
         if (!on) {
           await resetDefaultPresetIfLite(activeSettings, log, child)
           return

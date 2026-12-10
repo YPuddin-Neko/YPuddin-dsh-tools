@@ -383,8 +383,13 @@ class SandboxEscalationSupervisor {
 
   /** Mark that the next `tools/change` is our own registration echo, so the handler skips it. */
   private mutateTools<T>(action: () => T): T {
+    const before = this.selfChanges
     this.selfChanges += 1
-    return action()
+    try { return action() }
+    finally {
+      // A rejected scoped registration (or a no-op disposer) emits no tools/change.
+      if (this.selfChanges > before) this.selfChanges = before
+    }
   }
 }
 

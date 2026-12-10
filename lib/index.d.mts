@@ -117,6 +117,8 @@ interface ToolsSettings extends RemoteAccessSettings, LegacyVisionSettings {
   optThinkEffort: boolean;
   /** Expose read-only PNG comparisons that return text instead of image attachments. */
   optRenderCompare: boolean;
+  /** Standard preset workspace guidance; does not alter runtime permissions. */
+  optWorkspaceGuidance: boolean;
   /** 解锁发送图片大小上限: single-image byte cap in MB (0 = keep DSH defaults: 3.5MB ≤ rc.8, 20MiB + 2048px/4MiB normalization ≥ 0.1.1). Patches attachment-local incl. normalization caps; needs a restart. */
   imageMaxMb: number;
   /** 模型流空闲超时(秒):写进 llm-deepseek 顶层与 llm-pi-ai 每个 provider 的 streamIdleTimeoutMs;0=撤销插件覆盖，恢复此前配置。随总开关生效,settings 热应用即时生效。 */
@@ -224,6 +226,7 @@ declare const Config: z<Schemastery.ObjectS<NoInfer<{
   litePresetEnabled: z<boolean, boolean, "volatile-defined">;
   optNoAutoOpen: z<boolean, boolean, "volatile-defined">;
   optRenderCompare: z<boolean, boolean, "volatile-defined">;
+  optWorkspaceGuidance: z<boolean, boolean, "volatile-defined">;
   optThinkEffort: z<boolean, boolean, "volatile-defined">;
   imageMaxMb: z<number, number, "volatile-defined">;
   llmIdleTimeoutSec: z<number, number, "volatile-defined">;
@@ -290,6 +293,7 @@ declare const Config: z<Schemastery.ObjectS<NoInfer<{
   litePresetEnabled: z<boolean, boolean, "volatile-defined">;
   optNoAutoOpen: z<boolean, boolean, "volatile-defined">;
   optRenderCompare: z<boolean, boolean, "volatile-defined">;
+  optWorkspaceGuidance: z<boolean, boolean, "volatile-defined">;
   optThinkEffort: z<boolean, boolean, "volatile-defined">;
   imageMaxMb: z<number, number, "volatile-defined">;
   llmIdleTimeoutSec: z<number, number, "volatile-defined">;

@@ -23,7 +23,7 @@ const CLIENT_VERSION: string = pkg.version
 /** The toolbox settings section as the browser reads and patches it. */
 export type ToolsSettings = {
   enabled: boolean; port: number; allowedClientIps: string[]; sandboxEscalationFix: boolean
-  uiOptimize: boolean; imageMaxMb: number
+  uiOptimize: boolean; imageMaxMb: number; optRenderCompare: boolean
   optRailAnim: boolean; optStickBottom: boolean; optPasteFile: boolean; optArchiveDelete: boolean; pasteFileChars: number; litePresetEnabled: boolean; optNoAutoOpen: boolean; optThinkEffort: boolean
   llmIdleTimeoutSec: number; themeEnabled: boolean; themeActive: string; themePixelFont: boolean; themeCursor: boolean
   modelProbe: boolean; subProvider: string; subModel: string; subEffort: string

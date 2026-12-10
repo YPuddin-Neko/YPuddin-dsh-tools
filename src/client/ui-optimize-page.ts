@@ -214,7 +214,7 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'optRenderCompare', label: '渲染图文字对比', defaultOff: true,
-        hint: '启用本地 PNG 比对工具：检查空白、透明边界和变化区域，只把文字结果送给模型。需看画面内容时仍可使用原生读图。',
+        hint: '启用本地 PNG 比对工具：检查空白、透明边界和变化区域，只把文字结果送给模型。需要时可在工作区保存变化区的前后对照图，不自动发送。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },

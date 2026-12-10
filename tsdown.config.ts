@@ -15,6 +15,7 @@ export default defineConfig([
     platform: 'node',
     target: 'es2024',
     dts: true,
+    deps: { alwaysBundle: ['pngjs'] },
   },
   {
     entry: { client: 'src/client/index.ts' },

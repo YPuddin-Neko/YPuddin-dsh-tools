@@ -17,7 +17,7 @@ import { Toggle } from './ui.ts'
 /** One live-apply switch row (label + hint + right-aligned switch). */
 function SwitchRow(props: {
   store: Props['store']
-  field: 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optArchiveDelete' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe' | 'litePresetEnabled'
+  field: 'optRailAnim' | 'optStickBottom' | 'optPasteFile' | 'optArchiveDelete' | 'optNoAutoOpen' | 'optThinkEffort' | 'modelProbe' | 'litePresetEnabled' | 'optRenderCompare' | 'optWorkspaceGuidance'
   label: string
   hint: string
   /** Fields that default OFF check on explicit true (the live tweaks default on). */
@@ -210,6 +210,16 @@ export function UiOptimizePage(props: Props) {
       h(SwitchRow, {
         store: props.store, field: 'optNoAutoOpen', label: '禁用启动自动打开浏览器', defaultOff: true,
         hint: '等效常驻 --no-open,下次启动生效;关闭本开关时可能当场弹一次浏览器。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optWorkspaceGuidance', label: '标准模式工作区提示',
+        hint: '提醒模型默认只在会话工作区新建和修改文件，出工作区先征得同意。此项不改变沙盒权限。',
+        onError: setErr,
+      }),
+      h(SwitchRow, {
+        store: props.store, field: 'optRenderCompare', label: '渲染图文字对比', defaultOff: true,
+        hint: '启用本地 PNG 比对工具：检查空白、透明边界和变化区域，只把文字结果送给模型。需要时可在工作区保存变化区的前后对照图，不自动发送。',
         onError: setErr,
       }),
       h('label', { className: 'yp-field' },

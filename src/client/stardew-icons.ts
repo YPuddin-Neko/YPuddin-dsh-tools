@@ -136,13 +136,32 @@ export function installStardewIcons(): () => void {
     }
     for (const el of next) marked.add(el)
   }
+  let raf = 0
+  const schedule = (records: MutationRecord[]): void => {
+    // Ignore high-frequency streaming text/node churn inside chat messages;
+    // Stardew icons only target sidebar chrome, menus, dialogs, and controls.
+    let relevant = false
+    for (const r of records) {
+      const el = r.target.nodeType === 1 ? r.target as Element : r.target.parentElement
+      if (el === null || el.closest("[data-slot='conversation.chat.flow']") === null) {
+        relevant = true
+        break
+      }
+    }
+    if (!relevant || raf !== 0) return
+    raf = requestAnimationFrame(() => {
+      raf = 0
+      scan()
+    })
+  }
   // Our own attributes are not observed. Text/child changes cover portalled
   // menus, locale changes and selected-preset updates without changing React nodes.
-  const observer = new MutationObserver(scan)
+  const observer = new MutationObserver(schedule)
   observer.observe(document.body, { childList: true, subtree: true, characterData: true,
     attributes: true, attributeFilter: ['aria-label'] })
   scan()
   return () => {
+    if (raf !== 0) { cancelAnimationFrame(raf); raf = 0 }
     observer.disconnect()
     for (const el of marked) {
       el.removeAttribute(ICON_ATTR)

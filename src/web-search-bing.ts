@@ -82,19 +82,40 @@ export function reconcileBingPatch(doc: ReturnType<typeof parseDocument>, bing: 
     bing ? { searchProvider: BING_PROVIDER_ID } : undefined, isBingRow, base) || changed
 }
 
-async function applySearchProviderPatch(ctx: Context, bing: boolean, active?: () => boolean): Promise<void> {
+async function applySearchProviderPatch(
+  ctx: Context,
+  bing: boolean,
+  active?: () => boolean,
+  setReconciling?: (value: boolean) => void,
+): Promise<void> {
   const base = readSettingsNamespace(ctx, WEB_ROW_ID, 'base') ?? { fetchProvider: 'http' }
-  await withPatchLock(async () => {
-    const doc = await readPatch()
-    if (reconcileBingPatch(doc, bing, base)) await writePatch(doc.toString())
-  })
-  if (active?.() !== true) return
+  // Fast read-only pre-check: avoid contending on package.json.lock during
+  // PluginManager.setBundleEnabled / HMR boot when cordis.patch.yml already matches.
+  try {
+    if (!reconcileBingPatch(await readPatch(), bing, base)) return
+  } catch { /* fall through to locked write path */ }
+  let wrote = false
+  await afterConfigChange(async () => {
+    if (active?.() !== true) return
+    await withPatchLock(async () => {
+      if (active?.() !== true) return
+      const doc = await readPatch()
+      if (reconcileBingPatch(doc, bing, base)) {
+        await writePatch(doc.toString())
+        wrote = true
+      }
+    })
+  }, ctx)
+  if (!wrote || active?.() !== true) return
   // Reconcile through the native editor rather than waiting for its file watcher.
   // Returning the current config keeps user edits and the restored layer intact.
   const editor = ctx.get('configEditor')
   const entry = editor?.entries().find(row => row.options.id === WEB_ROW_ID)
   if (editor !== undefined && entry !== undefined) await afterConfigChange(async () => {
-    if (active()) await editor.edit(entry, current => current)
+    if (!active()) return
+    setReconciling?.(true)
+    try { await editor.edit(entry, current => current) }
+    finally { setReconciling?.(false) }
   }, ctx)
 }
 
@@ -240,14 +261,15 @@ export class BingSearchProvider implements WebSearchProvider {
 export function installWebSearchBing(ctx: Context, scope: SettingsScope<ToolsSettings>, browser: HeadlessBrowser): () => void {
   let last: boolean | undefined
   let disposed = false
+  let reconciling = false
   let chain: Promise<void> = Promise.resolve()
   const sync = (): void => {
     const on = scope.get().bingSearchEnabled === true
-    if (disposed || ctx.get('web') === undefined) return
+    if (disposed || reconciling || ctx.get('web') === undefined) return
     if (on === last) return
     last = on
     chain = chain
-      .then(async () => { if (!disposed) await applySearchProviderPatch(ctx, on, () => !disposed) })
+      .then(async () => { if (!disposed) await applySearchProviderPatch(ctx, on, () => !disposed, v => { reconciling = v }) })
       .catch((error: unknown) => { last = undefined; console.warn('[ypuddin-dsh-tools] 必应搜索补丁写入失败:', error) })
   }
   sync()
@@ -261,8 +283,12 @@ export function installWebSearchBing(ctx: Context, scope: SettingsScope<ToolsSet
       return
     }
     const unregister = web.registerSearchProvider(provider)
-    last = undefined
-    sync()
+    // Skip re-syncing when this `web` reload was triggered by our own configEditor.edit()
+    // call (which still holds package.json.lock and would self-deadlock for 10s).
+    if (!reconciling) {
+      last = undefined
+      sync()
+    }
     return unregister
   })
   return async () => {

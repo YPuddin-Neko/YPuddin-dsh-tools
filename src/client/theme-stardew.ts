@@ -272,13 +272,11 @@ body[${ATTR}] [class*='_userStack'] [class*='_bubble'] {
   color: #44121C;
 }
 
-/* ---- 输入框 = 游戏 textBox(左缘 0..63 为透明+阴影,64..95 才是木框,
-   四向切片 64 64 64 96 才能合拢四边木框;双模式都裁到 padding-box 防止底色渗入透明角) ---- */
+/* ---- 输入框 = 游戏 textBox(上缘切片按原图上沿 48 取,越界 64 会把木纹截成橙线并带出左侧阴影;
+   双模式裁到 padding-box 防止底色渗出透明角) ---- */
 body[${ATTR}] [data-composer-card] {
-  border-style: solid;
-  border-color: transparent;
-  border-width: 8px 8px 8px 12px;
-  border-image: url('${ASSET}/textbox.png') 64 64 64 96 / 8px 8px 8px 12px stretch;
+  border: 10px solid transparent;
+  border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
   border-radius: 0;
   background-clip: padding-box;
   box-shadow: none;
@@ -355,7 +353,7 @@ body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [cla
 body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > button[class*='_close'] {
   box-sizing: border-box;
   border: 5px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 24 fill / 5px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 5px stretch;
   border-radius: 0;
   corner-shape: initial;
   background: #FCEBC5;
@@ -1235,7 +1233,7 @@ body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'][aria-selected='tr
 body[${ATTR}] .yp-arch-del {
   border-radius: 0;
   border: 4px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 24 fill / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 4px stretch;
   min-height: 24px;
   padding: 1px 6px;
   background: #F5DDA4;
@@ -1244,7 +1242,7 @@ body[${ATTR}] .yp-arch-del {
 }
 body[${ATTR}] .yp-arch-del:hover { color: #7A201D; filter: brightness(1.06); }
 body[${ATTR}] .yp-arch-del[data-armed] {
-  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
   background: #A3352A;
   background-clip: padding-box;
   color: #FFF2D6;
@@ -1265,7 +1263,7 @@ body[${ATTR}] .yp-seat { --yp-r: 18px; --yp-glow: 224, 137, 20; }
 body[${ATTR}] .yp-seat-trigger {
   height: 32px;
   border: 4px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
   border-radius: 0;
   background: none;
   background-clip: padding-box;
@@ -1322,7 +1320,7 @@ body[${ATTR}] .yp-seat-model:hover { background: rgba(224, 137, 20, .12); }
 body[${ATTR}] .yp-seat-model-effort { color: #E08914; }
 body[${ATTR}] .yp-seat-refresh {
   border: 4px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
   border-radius: 0;
   width: 28px;
   height: 28px;
@@ -1624,7 +1622,7 @@ body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-
   margin: 0;
   padding: 0 9px;
   border: 4px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
   border-radius: 0;
   background: none;
   background-clip: padding-box;
@@ -1653,7 +1651,7 @@ body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) :is(button[class*='_
   min-height: 22px;
   padding: 0 3px;
   border: 4px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
   border-radius: 0;
   background: none;
   background-clip: padding-box;
@@ -1668,16 +1666,15 @@ body[${ATTR}][data-ds-dark-theme] [role='toolbar']:has([class*='_searchInput']) 
   border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 4px stretch;
 }
 body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) [class*='_search']:has(> [class*='_searchInput']) {
-  border-style: solid;
-  border-color: transparent;
-  border-width: 6px 6px 6px 9px;
-  border-image: url('${ASSET}/textbox.png') 64 64 64 96 / 6px 6px 6px 9px stretch;
+  border: 8px solid transparent;
+  border-image: url('${ASSET}/textbox.png') 48 64 48 / 8px 8px 6px stretch;
   border-radius: 0;
   background: none;
   background-clip: padding-box;
   box-shadow: none;
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [role='toolbar']:has([class*='_searchInput']) [class*='_search']:has(> [class*='_searchInput']) {
+  border-image: url('${ASSET}/textbox.png') 48 64 48 fill / 8px 8px 6px stretch;
   background: #FFEFC6;
   background-clip: padding-box;
 }
@@ -1755,7 +1752,7 @@ body[${ATTR}] [data-yp-turn-status] {
   padding: 1px 10px 1px 6px;
   gap: 6px;
   border: 5px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 24 fill / 5px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 5px stretch;
   border-radius: 0;
   background: none;
   background-clip: padding-box;
@@ -1844,10 +1841,8 @@ body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
 /* ---- 提问卡(ask_user_question):0.2.0 起它占住输入框的位置,用同一块 textBox 木框;
    选项、按钮去圆角,「推荐」徽章换成琥珀色 ---- */
 body[${ATTR}] [data-question-key] section[class*='_card'] {
-  border-style: solid;
-  border-color: transparent;
-  border-width: 8px 8px 8px 12px;
-  border-image: url('${ASSET}/textbox.png') 64 64 64 96 / 8px 8px 8px 12px stretch;
+  border: 10px solid transparent;
+  border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
   border-radius: 0;
   background-clip: padding-box;
   box-shadow: none;

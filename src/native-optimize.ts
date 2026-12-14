@@ -60,11 +60,18 @@ function isAutoOpenRow(row: unknown): boolean {
  * returns. Effective on the next `dsh web` launch.
  * @param on - true → never auto-open; false → stock behavior restored.
  */
-async function applyAutoOpenSwap(on: boolean): Promise<void> {
-  return withPatchLock(async () => {
-  const doc = await readPatch()
-  if (reconcileAutoOpenPatch(doc, on)) await writePatch(doc.toString())
-  })
+async function applyAutoOpenSwap(ctx: Context, on: boolean, isDisposed: () => boolean): Promise<void> {
+  await afterConfigChange(async () => {
+    if (isDisposed()) return
+    try {
+      if (!reconcileAutoOpenPatch(await readPatch(), on)) return
+    } catch { /* fall through to locked path */ }
+    await withPatchLock(async () => {
+      if (isDisposed()) return
+      const doc = await readPatch()
+      if (reconcileAutoOpenPatch(doc, on)) await writePatch(doc.toString())
+    })
+  }, ctx)
 }
 
 export function reconcileAutoOpenPatch(doc: ReturnType<typeof parseDocument>, on: boolean): boolean {
@@ -196,29 +203,37 @@ export function reconcilePickerPatch(doc: ReturnType<typeof parseDocument>, on: 
 async function applyPickerSwap(ctx: Context, on: boolean, isDisposed: () => boolean): Promise<void> {
   await afterConfigChange(async () => {
     if (isDisposed()) return
+    try {
+      if (!reconcilePickerPatch(await readPatch(), on)) return
+    } catch { /* fall through to locked path */ }
     const hmr = ctx.get('hmr') as HmrReconciler | undefined
     const canReconcile = typeof hmr?.runExclusive === 'function' && typeof hmr?.reconcileProfile === 'function'
-    const run = (): Promise<void> => withPatchLock(async () => {
+    // Keep the exact same lock order as PluginManager (package.json lock -> hmr.runExclusive)
+    // so concurrent bundle toggles can never invert locks with boot-time picker reconciliation.
+    await withPatchLock(async () => {
       if (isDisposed()) return
-      const doc = await readPatch()
-      if (!canReconcile) {
-        if (reconcilePickerPatch(doc, on)) await writePatch(doc.toString())
-        return
+      const run = async (): Promise<void> => {
+        if (isDisposed()) return
+        const doc = await readPatch()
+        if (!canReconcile) {
+          if (reconcilePickerPatch(doc, on)) await writePatch(doc.toString())
+          return
+        }
+        // directory-picker-auto unmounts NativeDirectoryPicker asynchronously in an effect
+        // disposer; reconcile the outgoing provider out before mounting its replacement so
+        // both never register ctx.directoryPicker in the same Loader update batch.
+        const legacy = hasLegacyPickerRows(doc)
+        if (reconcilePickerStep(doc, on, 'unload', legacy)) {
+          await writePatch(doc.toString())
+          await hmr.reconcileProfile!()
+        }
+        if (reconcilePickerStep(doc, on, 'mount', legacy)) {
+          await writePatch(doc.toString())
+          await hmr.reconcileProfile!()
+        }
       }
-      // directory-picker-auto unmounts NativeDirectoryPicker asynchronously in an effect
-      // disposer; reconcile the outgoing provider out before mounting its replacement so
-      // both never register ctx.directoryPicker in the same Loader update batch.
-      const legacy = hasLegacyPickerRows(doc)
-      if (reconcilePickerStep(doc, on, 'unload', legacy)) {
-        await writePatch(doc.toString())
-        await hmr.reconcileProfile!()
-      }
-      if (reconcilePickerStep(doc, on, 'mount', legacy)) {
-        await writePatch(doc.toString())
-        await hmr.reconcileProfile!()
-      }
+      await (canReconcile ? hmr.runExclusive!(run) : run())
     })
-    await (canReconcile ? hmr.runExclusive!(run) : run())
   }, ctx)
 }
 
@@ -238,15 +253,9 @@ function isImageLimitRow(row: unknown): boolean {
  * reject a large photo. Idempotent (skips a write when already correct).
  * @param mb - single-image cap in MB, or 0 to restore the default.
  */
-async function applyImageLimit(mb: number): Promise<void> {
-  return withPatchLock(async () => {
-  const doc = await readPatch()
+async function applyImageLimit(ctx: Context, mb: number, isDisposed: () => boolean): Promise<void> {
   const bytes = Math.round(mb * 1024 * 1024)
-  // DSH 0.3.0 client-connection enforces maxRequestBodyBytes (300 MiB default)
-  // >= ceil(maxMessageImageBytes * 4/3) + 1 MiB. Keeping aggregate at 200 MiB
-  // (matching 0.3.0's default and >= max single image up to 200 MiB) stays
-  // safely under 300 MiB (~267.7 MiB) across the full imageMaxMb range (1–200).
-  const changed = setOwnedConfigOverride(doc, ATTACHMENT_ID, 'ypuddin-dsh-tools: image limits',
+  const applyTo = (doc: ReturnType<typeof parseDocument>): boolean => setOwnedConfigOverride(doc, ATTACHMENT_ID, 'ypuddin-dsh-tools: image limits',
     mb > 0 ? {
       maxImageBytes: bytes, maxImageDimension: 65_535, maxImagePixels: 500_000_000,
       maxMessageImageBytes: Math.max(200 * 1024 * 1024, bytes),
@@ -263,8 +272,21 @@ async function applyImageLimit(mb: number): Promise<void> {
         && (cfg.maxMessageImageBytes === Math.max(100 * 1024 * 1024, imgBytes * 4)
           || cfg.maxMessageImageBytes === Math.max(200 * 1024 * 1024, imgBytes))
     })
-  if (changed) await writePatch(doc.toString())
-  })
+  await afterConfigChange(async () => {
+    if (isDisposed()) return
+    try {
+      if (!applyTo(await readPatch())) return
+    } catch { /* fall through to locked path */ }
+    await withPatchLock(async () => {
+      if (isDisposed()) return
+      const doc = await readPatch()
+      // DSH 0.3.0 client-connection enforces maxRequestBodyBytes (300 MiB default)
+      // >= ceil(maxMessageImageBytes * 4/3) + 1 MiB. Keeping aggregate at 200 MiB
+      // (matching 0.3.0's default and >= max single image up to 200 MiB) stays
+      // safely under 300 MiB (~267.7 MiB) across the full imageMaxMb range (1–200).
+      if (applyTo(doc)) await writePatch(doc.toString())
+    })
+  }, ctx)
 }
 
 /**
@@ -384,13 +406,13 @@ export function installNativeOptimize(ctx: Context, scope: SettingsScope<ToolsSe
     const mb = picker && typeof value.imageMaxMb === 'number' ? value.imageMaxMb : 0
     if (mb !== lastImageMb) {
       lastImageMb = mb
-      enqueue(() => applyImageLimit(mb), '图片上限切换')
+      enqueue(() => applyImageLimit(ctx, mb, () => disposed), '图片上限切换')
     }
     // Same sub-tweak contract for the auto-open suppression.
     const noOpen = picker && value.optNoAutoOpen === true
     if (noOpen !== lastNoOpen) {
       lastNoOpen = noOpen
-      enqueue(() => applyAutoOpenSwap(noOpen), '启动自动开浏览器切换')
+      enqueue(() => applyAutoOpenSwap(ctx, noOpen, () => disposed), '启动自动开浏览器切换')
     }
     // 模型流空闲超时同为子项:关总开关或填 0 都撤销覆盖(unset 回默认)。
     const timeoutSec = picker && typeof value.llmIdleTimeoutSec === 'number' ? value.llmIdleTimeoutSec : 0

@@ -51,7 +51,7 @@ class DiffPill {
   private readonly poll: number
   private stat: Numstat = { repo: false }
   private disposed = false
-  private ensureQueued = false
+  private ensureRaf = 0
   private followRaf = 0
   private followUntil = 0
   /** Skip DOM churn when nothing visible changed. */
@@ -73,7 +73,22 @@ class DiffPill {
     document.body.append(this.root)
     // React re-renders never own this node, but the composer card itself can
     // disappear or shift (view switch, sidebar slide, split drag, resize).
-    this.observer = new MutationObserver(() => { this.queueDock(); this.follow(420) })
+    // Ignore streaming chat-flow childList churn so we do not force synchronous
+    // reflows every frame while the assistant is generating.
+    this.observer = new MutationObserver((records) => {
+      let hasAttr = false
+      let relevant = false
+      for (const r of records) {
+        if (r.type === 'attributes') { hasAttr = true; relevant = true; break }
+        const el = r.target.nodeType === 1 ? r.target as Element : r.target.parentElement
+        if (el === null || el.closest("[data-slot='conversation.chat.flow']") === null) {
+          relevant = true
+        }
+      }
+      if (!relevant) return
+      this.queueDock()
+      if (hasAttr) this.follow(420)
+    })
     this.observer.observe(document.body, {
       childList: true,
       subtree: true,
@@ -113,10 +128,9 @@ class DiffPill {
   }
 
   private queueDock(): void {
-    if (this.ensureQueued || this.disposed) return
-    this.ensureQueued = true
-    queueMicrotask(() => {
-      this.ensureQueued = false
+    if (this.ensureRaf !== 0 || this.disposed) return
+    this.ensureRaf = requestAnimationFrame(() => {
+      this.ensureRaf = 0
       if (!this.disposed) this.dock()
     })
   }
@@ -185,6 +199,7 @@ class DiffPill {
     if (this.disposed) return
     this.disposed = true
     clearInterval(this.poll)
+    if (this.ensureRaf !== 0) { cancelAnimationFrame(this.ensureRaf); this.ensureRaf = 0 }
     if (this.followRaf !== 0) cancelAnimationFrame(this.followRaf)
     document.removeEventListener('visibilitychange', this.onVisible)
     window.removeEventListener('resize', this.onResize)

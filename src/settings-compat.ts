@@ -61,6 +61,7 @@ export function plainConfig(value: unknown): unknown {
 }
 
 function settingsOf(ctx: Context): SettingsService | undefined {
+  if (typeof (ctx as { get?: unknown } | undefined)?.get !== 'function') return undefined
   return ctx.get('settings') as SettingsService | undefined
 }
 

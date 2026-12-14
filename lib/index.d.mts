@@ -1,7 +1,7 @@
 import z from "@deepseek-ai/schemastery";
 import { IncomingMessage } from "node:http";
-import { SandboxMode } from "@deepseek-ai/dsh-sandbox";
 import { Context, Volatile } from "@deepseek-ai/cordis";
+import { SandboxMode } from "@deepseek-ai/dsh-sandbox";
 import { SettingsNamespace } from "@deepseek-ai/dsh-settings";
 import { Agent } from "@deepseek-ai/dsh-agent";
 import { SessionId } from "@deepseek-ai/dsh-session";
@@ -18,7 +18,7 @@ declare const SETTINGS_NAMESPACE: SettingsNamespace;
 /** Web route the browser half reads and writes this plugin's settings through. */
 declare const CONFIG_ROUTE_PATH = "/ypuddin/settings";
 //#endregion
-//#region ../dsh-0.2.2-rc.5/vendor/cosmokit/lib/types/misc.d.ts
+//#region ../dsh-0.3.0-rc.2/vendor/cosmokit/lib/types/misc.d.ts
 /** String/symbol keyed dictionary type. */
 type Dict<T = any, K extends string | symbol = string> = { [key in K]: T; };
 //#endregion
@@ -382,13 +382,12 @@ declare function loopbackTargetFor(host: string | undefined, ownHostnames: Reado
 /** The trust tier of one config-route request: physical machine, allowlisted remote, or refused. */
 type ConfigTier = 'local' | 'remote' | 'deny';
 /**
- * Classify a config-route request. The proxy does NOT rewrite `Host` for this
- * path, so the handler sees the real authority: a loopback `Host` is the
- * physical machine (`local`); one of this machine's own LAN names is an
- * allowlisted remote client that reached the route through the proxy
- * (`remote`); anything else (a DNS-rebinding attacker's domain) is `deny`. The
- * cross-site/Origin fence applies to every tier. `local` may write any field;
- * `remote` may write everything except the remote-access controls.
+ * Classify a config-route request. For requests forwarded by our in-process
+ * reverse proxy, read the authenticated original authority and remote-peer
+ * marker so upstream route auth still sees a loopback Host + cookie while
+ * remote LAN clients stay locked to the `remote` tier (cannot modify remote
+ * access port/allowlist/toggle). Anything outside loopback or this machine's
+ * own LAN names is `deny`.
  * @param req - the incoming request.
  * @param ownHostnames - this machine's own authority names (loopback aside).
  * @returns the request's trust tier.

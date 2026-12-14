@@ -13,7 +13,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { RemoteAccessStore } from './store.ts'
 import type { Props, Slots } from './store.ts'
 import { injectStyles } from './ui.ts'
@@ -31,10 +31,10 @@ import { UiOptimizePage } from './ui-optimize-page.ts'
 import { installGitUi } from './git-ui.ts'
 import type { GitSessionSource } from './git-ui.ts'
 import { installDiffPill } from './diff-pill.ts'
-import { installWorkbench } from './workbench.ts'
+import { installSessionPanelBridge } from './session-panel-bridge.ts'
+import { installSidebarRightBridge } from './sidebar-right-bridge.ts'
 import { installAgentPip } from './agent-pip.ts'
 import { WorkbenchPage } from './workbench-page.ts'
-import { CornerPair, WorkbenchToggle, type CornerProps } from './workbench-toggle.ts'
 import { ActivityFeed } from './activity.ts'
 import { ModelEffortSeat } from './model-seat.ts'
 import type { ModelDirectoriesService, ModelSeatInjected, SelectTeamMode, SessionsForSeat } from './model-seat.ts'
@@ -169,8 +169,10 @@ export function apply(ctx: Context): void {
   ctx.effect(() => installGitUi(store, sessionSource), 'ypuddin-dsh-tools: git-ui')
   // 改动提示牌:与分支条同一个 gitEnabled 闸门和会话句柄。
   ctx.effect(() => installDiffPill(store, sessionSource), 'ypuddin-dsh-tools: diff-pill')
-  // The workbench follows the same current-session handle as the git bar.
-  ctx.effect(() => installWorkbench(store, sessionSource), 'ypuddin-dsh-tools: workbench')
+  // DSH 0.3.0+ native Right Sidebar integration: keep native right sidebar (files,
+  // previews, terminal, diff review, subagent chat, and header ExpandButton) intact,
+  // and mount our unique Browser / Git / Editor tabs directly into `ctx.sidebarRightTabs`.
+  ctx.effect(() => installSidebarRightBridge(ctx, store, currentDirectory), 'ypuddin-dsh-tools: sidebar-right-bridge')
   // The agent-browser picture-in-picture watch window: global, pops up on its
   // own when the model drives the browser (no panel needed to see it). It
   // closes fast once the driving turn ends — and any session could be the one
@@ -205,7 +207,7 @@ export function apply(ctx: Context): void {
   const petSources: PetSources = {
     sessions: activitySessions,
     get currentBinding() { return currentBinding() },
-    get sessionStatus() { return uiSessionOf()?.sessionStatus },
+    get sessionStatus() { return ctx.get('uiSession.sessionStatus') as PetSources['sessionStatus'] },
     get connection() { return ctx.get('connection') as PetSources['connection'] },
     get conversation() { return ctx.get('uiConversation') as PetSources['conversation'] },
     get pendingInteractions() {
@@ -220,36 +222,62 @@ export function apply(ctx: Context): void {
   ctx.effect(() => installThemes(store, () => ctx.get('theme') as StardewThemeService | undefined), 'ypuddin-dsh-tools: themes')
   const props: Props = { store }
   const injectProps = () => props
-  // 0.1.7 owns plugin configuration pages through feature-contributed tabs.
-  slots.inject('settings.plugins.tab', () => slots.register({ name: 'settings.plugins.tab', id: 'ypuddin-dsh-tools', order: 100, label: 'YPuddin DSH Tools', inject: injectProps }, FeatureCard))
-  // 工作台入口。0.1.5 起 DSH 有了原生右侧栏,其「展开侧栏」钮挂在 single 槽
-  // conversation.session.header.corner;工作台开启时我们以 priority -100 在同一
-  // 槽注册角钮把它顶掉(点开的是工作台),关闭即注销、原生钮回来——用户要的就是
-  // "启动后直接顶替官方那个,关闭就恢复"。slots.inject 的语义是"槽声明了才跑、
-  // 没声明就静默等",所以 0.1.3 及更早(无此槽)这段永远不执行,不用探测版本。
-  slots.inject('conversation.session.header.corner', () => {
-    let corner: (() => void) | undefined
-    // 角钮对内嵌一份会话活动推导(与宠物同一份源):活动面板要知道"当前会话 + 是否在跑"。
-    const feed = new ActivityFeed(petSources)
-    const cornerProps = (): CornerProps => ({ ...props, feed, nativeSidebar: sessionSource.sidebarRight })
-    const sync = (): void => {
-      const value = store.getSnapshot().value
-      const on = value?.workbenchEnabled === true || value?.activityEnabled !== false
-      if (on && corner === undefined) {
-        corner = slots.register({ name: 'conversation.session.header.corner', priority: -100, inject: cornerProps }, CornerPair)
-      } else if (!on && corner !== undefined) {
-        const dispose = corner
-        corner = undefined
-        dispose()
+  // 0.3.0+ replaced settings.plugins.tab with ui-plugin-manager's bundle/row config slots
+  // and settings.section. Register FeatureCard in Settings (order 28, right above sub-pages)
+  // as well as Plugins → bundle/row detail views so all entry points work seamlessly.
+  const PACKAGE_NAME = '@ypuddin-neko/ypuddin-dsh-tools'
+  slots.inject('settings.section', () => slots.register({
+    name: 'settings.section', id: 'ypuddin-dsh-tools', order: 28, label: 'YPuddin DSH Tools', inject: injectProps,
+  }, FeatureCard))
+  slots.inject('plugins.bundle.config', () => slots.register({
+    name: 'plugins.bundle.config', key: PACKAGE_NAME, inject: injectProps,
+  }, FeatureCard))
+  slots.inject('plugins.row.config', () => slots.register({
+    name: 'plugins.row.config', key: `${PACKAGE_NAME}#ypuddin-dsh-tools`, inject: injectProps,
+  }, FeatureCard))
+
+  // 0.3.0+ web-app always registers the `directory.browser.web` Component Factory, while
+  // directory-picker-auto's client half occupies the three workspace directoryFlow single
+  // slots. When uiOptimize pins the Host to directory-picker-browse, shadow those three
+  // single slots at priority -100 to route straight to `directory.browser.web`.
+  const DIRECTORY_FLOW_SLOTS = [
+    'conversation.hero.workspace.directoryFlow',
+    'sidebar.workspaces.directoryFlow',
+    'workspace.picker.directoryFlow',
+  ] as const
+  const BrowseDirectoryOutlet = ({
+    open, busy, onPicked, onCancel, onError, renderFactorySlot,
+  }: {
+    open: boolean
+    busy: boolean
+    onPicked: (path: string) => void
+    onCancel: () => void
+    onError: (message: string) => void
+    renderFactorySlot?: (name: string, ownerProps: object, options?: { fallback?: unknown }) => unknown
+  }) => renderFactorySlot?.('directory.browser.web', { open, busy, onPicked, onCancel, onError }, { fallback: null }) ?? null
+  for (const hole of DIRECTORY_FLOW_SLOTS) {
+    slots.inject(hole, () => {
+      let active: (() => void) | undefined
+      const sync = (): void => {
+        const on = store.getSnapshot().value?.uiOptimize === true
+        if (on && active === undefined) {
+          active = slots.register({ name: hole, priority: -100 }, BrowseDirectoryOutlet)
+        } else if (!on && active !== undefined) {
+          const dispose = active
+          active = undefined
+          dispose()
+        }
       }
-    }
-    const unsubscribe = store.subscribe(sync)
-    sync()
-    return () => { unsubscribe(); corner?.() }
-  })
-  // utilities 行里的带字「工作台」钮是 corner 槽出现之前的入口;角钮渲染出来
-  // 它就自己让位(见 WorkbenchToggle),两版宿主各留一个入口。
-  slots.inject('conversation.session.header.utilities', () => slots.register({ name: 'conversation.session.header.utilities', id: 'ypuddin-workbench-toggle', inject: injectProps }, WorkbenchToggle))
+      const unsubscribe = store.subscribe(sync)
+      sync()
+      return () => { unsubscribe(); active?.(); active = undefined }
+    })
+  }
+  // DSH 0.3.0+ native SessionPanel integration: register our unique 产物 / 来源
+  // sections into `ctx.sessionPanelActivities`, keeping native header corner and
+  // native SessionPanel sections (环境 / 子智能体 / 共享任务 / 后台任务 / 电脑操作) untouched.
+  const sharedFeed = new ActivityFeed(petSources)
+  ctx.effect(() => installSessionPanelBridge(ctx, store, sharedFeed), 'ypuddin-dsh-tools: session-panel-bridge')
   // 0.2.2+ 智能体团队协作开关走独立的 optional inject:老宿主或未启用
   // agent-team 时不影响模型座注册;服务晚注册时通过 store 通知已挂载组件。
   let selectTeamModeImpl: SelectTeamMode | undefined

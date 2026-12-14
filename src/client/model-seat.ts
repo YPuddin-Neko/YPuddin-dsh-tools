@@ -1158,7 +1158,8 @@ export function ModelEffortSeat(props: ModelSeatInjected & ModelSeatRuntimeProps
     refreshError !== null ? h('p', { className: 'yp-seat-err' }, `刷新失败:${refreshError}`) : null,
     state.error !== null ? h('p', { className: 'yp-seat-err' }, state.error) : null)
 
-  const rootPane = props.teamMode !== undefined && props.useProjection !== undefined && props.useSession !== undefined && props.useSessions !== undefined
+  const rootPane = props.teamMode !== undefined && props.useProjection !== undefined
+    && props.useSession !== undefined && props.useSessions !== undefined
     ? h(TeamModeSlot, {
         sessionId: props.sessionId,
         locked: props.locked === true || busy,

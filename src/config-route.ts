@@ -14,6 +14,7 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/config-route
  */
 
+import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
@@ -21,8 +22,15 @@ import type { SettingsScope } from './settings-compat.ts'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { CONFIG_ROUTE_PATH, MAX_CONFIG_BODY_BYTES, PLUGIN_VERSION } from './constants.ts'
 import { sampleOwnHostnames, isLoopbackHostname, bareHostname } from './hostnames.ts'
-import { REMOTE_ACCESS_FIELDS } from './remote-access.ts'
+import {
+  REMOTE_ACCESS_FIELDS,
+  PROXY_ORIG_HOST_HEADER,
+  PROXY_REMOTE_PEER_HEADER,
+  PROXY_SECRET_HEADER,
+  PROXY_INTERNAL_SECRET,
+} from './remote-access.ts'
 import { listConfiguredModels } from './model-catalog.ts'
+import { hasNativeSubagentModelSelection, readNativeSubagentDefaultModel, syncNativeSubagentDefaultModel } from './sub-tune.ts'
 import { validateToolsSettings } from './settings.ts'
 import type { ToolsSettings } from './settings.ts'
 
@@ -60,32 +68,48 @@ function passesBrowserFence(req: Pick<IncomingMessage, 'headers'>, hostUrl: URL)
   }
 }
 
+function hasValidProxySecret(headers: IncomingMessage['headers']): boolean {
+  const actual = headers[PROXY_SECRET_HEADER]
+  if (typeof actual !== 'string' || actual.length !== PROXY_INTERNAL_SECRET.length) return false
+  return timingSafeEqual(Buffer.from(actual, 'utf8'), Buffer.from(PROXY_INTERNAL_SECRET, 'utf8'))
+}
+
 /**
- * Classify a config-route request. The proxy does NOT rewrite `Host` for this
- * path, so the handler sees the real authority: a loopback `Host` is the
- * physical machine (`local`); one of this machine's own LAN names is an
- * allowlisted remote client that reached the route through the proxy
- * (`remote`); anything else (a DNS-rebinding attacker's domain) is `deny`. The
- * cross-site/Origin fence applies to every tier. `local` may write any field;
- * `remote` may write everything except the remote-access controls.
+ * Classify a config-route request. For requests forwarded by our in-process
+ * reverse proxy, read the authenticated original authority and remote-peer
+ * marker so upstream route auth still sees a loopback Host + cookie while
+ * remote LAN clients stay locked to the `remote` tier (cannot modify remote
+ * access port/allowlist/toggle). Anything outside loopback or this machine's
+ * own LAN names is `deny`.
  * @param req - the incoming request.
  * @param ownHostnames - this machine's own authority names (loopback aside).
  * @returns the request's trust tier.
  */
 export function classifyConfigRequest(req: Pick<IncomingMessage, 'headers'>, ownHostnames: ReadonlySet<string>): ConfigTier {
-  const host = req.headers.host
-  if (typeof host !== 'string') return 'deny'
-  let hostUrl: URL
+  const wireHost = req.headers.host
+  if (typeof wireHost !== 'string') return 'deny'
+  let wireHostUrl: URL
   try {
-    hostUrl = new URL(`http://${host}`)
+    wireHostUrl = new URL(`http://${wireHost}`)
   } catch {
     return 'deny'
   }
-  if (!passesBrowserFence(req, hostUrl)) return 'deny'
-  const bare = bareHostname(hostUrl.hostname).toLowerCase()
-  if (isLoopbackHostname(bare)) return 'local'
-  if (ownHostnames.has(bare)) return 'remote'
-  return 'deny'
+  if (!passesBrowserFence(req, wireHostUrl)) return 'deny'
+  const fromProxy = hasValidProxySecret(req.headers)
+  let effectiveUrl = wireHostUrl
+  if (fromProxy && typeof req.headers[PROXY_ORIG_HOST_HEADER] === 'string') {
+    try {
+      effectiveUrl = new URL(`http://${req.headers[PROXY_ORIG_HOST_HEADER]}`)
+    } catch {
+      return 'deny'
+    }
+  }
+  const bare = bareHostname(effectiveUrl.hostname).toLowerCase()
+  const isLocalHost = isLoopbackHostname(bare)
+  const isOwnHost = ownHostnames.has(bare)
+  if (!isLocalHost && !isOwnHost) return 'deny'
+  if (fromProxy && req.headers[PROXY_REMOTE_PEER_HEADER] === '1') return 'remote'
+  return isLocalHost ? 'local' : 'remote'
 }
 
 /**
@@ -186,10 +210,13 @@ async function handleConfigRoute(
   const tier = classifyConfigRequest(req, sampleOwnHostnames())
   const ok = (): void => {
     const { visionEnabled: _enabled, visionGlobalModel: _fallback, visionModels: _models, visionManaged: _managed, ...value } = scope.get()
+    const nativeSub = hasNativeSubagentModelSelection(ctx)
+    const nativeRoute = nativeSub ? readNativeSubagentDefaultModel(ctx) : undefined
     // Secrets stay host-side: the browser only learns whether a key is set.
     // The two model-key stashes are host-internal probe fallbacks — never sent.
     const masked = {
       ...value,
+      ...(nativeSub ? { subProvider: nativeRoute?.provider ?? '', subModel: nativeRoute?.model ?? '' } : {}),
       ...(value.mem0ApiKey.length > 0 ? { mem0ApiKey: MEM0_KEY_MASK } : {}),
       memoryLlmApiKey: value.memoryLlmApiKey.length > 0 ? MEM0_KEY_MASK : '',
       memoryEmbApiKey: value.memoryEmbApiKey.length > 0 ? MEM0_KEY_MASK : '',
@@ -216,7 +243,18 @@ async function handleConfigRoute(
       return
     }
     validateToolsSettings({ ...scope.get(), ...patch })
-    await scope.update(patch)
+    if (hasNativeSubagentModelSelection(ctx) && (patch.subProvider !== undefined || patch.subModel !== undefined)) {
+      const current = readNativeSubagentDefaultModel(ctx)
+      const nextProvider = (patch.subProvider ?? current?.provider ?? '').trim()
+      const nextModel = (patch.subModel ?? current?.model ?? '').trim()
+      await syncNativeSubagentDefaultModel(
+        ctx,
+        nextProvider.length > 0 && nextModel.length > 0 ? { provider: nextProvider, model: nextModel } : undefined,
+      )
+      delete patch.subProvider
+      delete patch.subModel
+    }
+    if (Object.keys(patch).length > 0) await scope.update(patch)
   } catch (err) {
     respond(400, { error: err instanceof Error ? err.message : String(err) })
     return

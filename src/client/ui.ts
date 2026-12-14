@@ -27,7 +27,7 @@ const CSS = `
 .yp-chevron{flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s}
 .yp-card[data-open='true'] .yp-chevron{transform:rotate(180deg)}
 .yp-card-body{border-top:1px solid var(--dsw-alias-border-l2);margin:0 16px}
-.yp-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:6px;padding:8px 0 10px}
+.yp-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px;padding:8px 0 10px}
 .yp-chip{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;background:var(--dsw-alias-bg-layer-3);padding:4px 10px;font-size:13px;line-height:1.4}
 .yp-chip-label{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-primary)}
 .yp-upd{border-top:1px solid var(--dsw-alias-border-l2);padding:8px 0 10px;display:flex;flex-direction:column;gap:6px}
@@ -211,6 +211,8 @@ button.yp-act-jobrow{cursor:pointer}
 .yp-seat-retry{appearance:none;border:none;background:transparent;padding:0 4px;font:inherit;font-size:11px;color:var(--dsw-alias-label-primary);text-decoration:underline;cursor:pointer}
 .yp-seat-note{margin:6px 0 2px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary)}
 .yp-seat-err{margin:6px 0 2px;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-error,#d54941)}
+.yp-seat-ext{margin-top:8px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:2px}
+.yp-seat-ext:empty{display:none}
 .yp-seat-team-toggle{justify-self:start;display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:none;border-radius:8px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;transition:background .15s,color .15s,filter .15s,transform .15s}
 .yp-seat-team-toggle:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .yp-seat-team-toggle[aria-pressed='true']{background:transparent;color:#8b5cf6;filter:drop-shadow(0 0 5px rgba(139,92,246,.32))}

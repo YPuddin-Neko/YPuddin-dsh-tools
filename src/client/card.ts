@@ -279,10 +279,11 @@ function UpdateBar(props: { store: Props['store'] }) {
 }
 
 /** The collapsible toolbox card with its per-feature chips, self-update bar, and restart hint. */
-export function FeatureCard(props: Props) {
+export function FeatureCard(props: Props & { view?: 'summary' | 'page' }) {
   const snapshot = useStore(props.store)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const [saving, setSaving] = useState<string | undefined>(undefined)
+  if (props.view === 'summary') return 'DSH 扩展功能总控与版本更新'
   const enabled = snapshot.value?.enabled === true
   const escalationFix = snapshot.value?.sandboxEscalationFix === true
   const uiOptimizeOn = snapshot.value?.uiOptimize === true
@@ -302,7 +303,7 @@ export function FeatureCard(props: Props) {
   // The remote-access controls (who may connect) stay a physical-machine
   // decision; every other feature is editable from an allowlisted remote too.
   const remoteAccessLocked = snapshot.tier !== 'local'
-  return createElement('li', { className: 'yp-card', 'data-open': open },
+  return createElement('div', { className: 'yp-card', 'data-open': open },
     createElement('button', { type: 'button', className: 'yp-card-header', 'aria-expanded': open, onClick: () => setOpen(!open) },
       createElement('span', { className: 'yp-card-text' },
         createElement('span', { className: 'yp-card-name' }, 'YPuddin DSH Tools'),

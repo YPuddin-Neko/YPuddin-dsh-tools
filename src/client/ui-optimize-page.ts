@@ -171,9 +171,8 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'litePresetEnabled', label: '轻量模式预设',
-        hint: '给模式下拉加一个「轻量模式」：文件、Shell及后台任务收尾、产物交付、检索、技能、目标、网页、计划和同步委派。保留较短提示和输出预算，不默认加入后台代理管理与高级工具组。'
-          + '具体开销取决于模型、宿主和启用的插件。'
-          + '文件在 <DSH_HOME>/.agent-presets/yp-lite,删掉文件头那行标记就归你手改。',
+        hint: '给模式下拉加一个「轻量模式」：对齐 DSH 0.3.0 standard 工具集（含后台任务、产物交付、按需文档、时间提醒、子代理、工作流、运行时检查与插件管理），保留较短提示与更紧的上下文/工具输出预算。'
+          + '文件在 <DSH_HOME>/.agent-presets/yp-lite，删掉文件头标记即归你手改。',
         onError: setErr,
       }),
       h(SwitchRow, {
@@ -231,7 +230,7 @@ export function UiOptimizePage(props: Props) {
           onChange: (event: { currentTarget: { value: string } }) => { setDirty(true); setDraft(event.currentTarget.value) },
         }),
         h('p', { className: 'yp-hint' },
-          'DSH 默认单张 20MB 且入库压缩;填 MB 值解锁并保留原图,填 0 恢复默认(≤200MB)。')),
+          'DSH 0.3.0 默认单张 50MB 且入库压缩；填 MB 值解锁并保留原图，填 0 恢复默认(≤200MB)。')),
       h('label', { className: 'yp-field' },
         h('span', { className: 'yp-label' }, '模型超时(秒)'),
         h('input', {
@@ -245,7 +244,7 @@ export function UiOptimizePage(props: Props) {
       h(SelectRow, {
         store: props.store,
         label: '子代理模型',
-        hint: '委派出去的子代理固定用这个模型;不选=继承父会话。更新 Agent 预设,新建会话后生效。',
+        hint: '与 DSH 原生「插件 → 子智能体」默认模型双向同步；不选=继承父会话，保存即生效。',
         value: subRouteValue,
         options: subRouteOptions,
         patchOf: (value: string) => {

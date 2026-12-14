@@ -85,6 +85,16 @@ export const WB_WIDTH_RESET_EVENT = 'ypuddin-wb-width-reset'
 export const WB_TOGGLE_EVENT = 'ypuddin-wb-toggle'
 /** Window event the diff pill dispatches to open the panel straight onto one page. */
 export const WB_OPEN_PAGE_EVENT = 'ypuddin-wb-open-page'
+
+/** Inject workbench sub-panel styles (shared by native sidebar-right tabs and legacy drawer). */
+export function ensureWorkbenchStyles(): () => void {
+  document.getElementById(STYLE_ID)?.remove()
+  const styleEl = document.createElement('style')
+  styleEl.id = STYLE_ID
+  styleEl.textContent = PANEL_CSS
+  document.head.appendChild(styleEl)
+  return () => { if (styleEl.isConnected) styleEl.remove() }
+}
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024
 
 const PANEL_CSS = `

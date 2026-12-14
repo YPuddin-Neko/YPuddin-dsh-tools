@@ -295,15 +295,55 @@ export function installStickyAnchorFix(): () => void {
     scheduleReposition(item)
   }
 
-  for (const child of Array.from(document.body.children)) inspectPortal(child)
+  const portalWrappers = new Map<HTMLElement, MutationObserver>()
+
+  const unwatchWrapper = (wrapper: HTMLElement): void => {
+    const sub = portalWrappers.get(wrapper)
+    if (sub === undefined) return
+    sub.disconnect()
+    portalWrappers.delete(wrapper)
+    for (const child of Array.from(wrapper.children)) {
+      if (child instanceof HTMLElement) detach(child, false)
+    }
+  }
+
+  const handleBodyNode = (node: Node): void => {
+    if (!(node instanceof HTMLElement)) return
+    // DSH 0.3.0+ wraps DocumentPortal content in `<div data-document-portal style="display:contents">`,
+    // appending the empty wrapper to document.body before createPortal inserts the fixed dialog inside it.
+    if (node.hasAttribute('data-document-portal')) {
+      if (!portalWrappers.has(node)) {
+        const sub = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const removed of Array.from(record.removedNodes)) {
+              if (removed instanceof HTMLElement) detach(removed, false)
+            }
+            for (const added of Array.from(record.addedNodes)) {
+              inspectPortal(added)
+            }
+          }
+        })
+        sub.observe(node, { childList: true })
+        portalWrappers.set(node, sub)
+      }
+      for (const child of Array.from(node.children)) inspectPortal(child)
+      return
+    }
+    inspectPortal(node)
+  }
+
+  for (const child of Array.from(document.body.children)) handleBodyNode(child)
 
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       for (const removed of Array.from(record.removedNodes)) {
-        if (removed instanceof HTMLElement) detach(removed, false)
+        if (removed instanceof HTMLElement) {
+          unwatchWrapper(removed)
+          detach(removed, false)
+        }
       }
       for (const added of Array.from(record.addedNodes)) {
-        inspectPortal(added)
+        handleBodyNode(added)
       }
     }
   })
@@ -311,6 +351,8 @@ export function installStickyAnchorFix(): () => void {
 
   return () => {
     observer.disconnect()
+    for (const sub of portalWrappers.values()) sub.disconnect()
+    portalWrappers.clear()
     for (const el of Array.from(tracked.keys())) detach(el, true)
   }
 }

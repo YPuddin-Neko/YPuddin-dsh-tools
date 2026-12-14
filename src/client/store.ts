@@ -54,7 +54,7 @@ export type ConfigSnapshot = { status: ConfigStatus; value: ToolsSettings | unde
 export type Props = { store: RemoteAccessStore }
 /** The DSH client-UI slot registry this plugin injects the card and sections into. */
 export type Slots = {
-  inject: (name: string, callback: () => (() => void) | undefined) => void
+  inject: (name: string, callback: () => (() => void) | undefined) => () => void
   register: (options: object, component: unknown) => () => void
 }
 

@@ -31,10 +31,10 @@ import { applyFetchTimeout, MAX_TIMER_DELAY_MS } from './fetch-timeout.ts'
 const AUTO_ID = 'directory-picker'
 /** Our insert row ids (yp- prefix marks them as this feature's property). */
 const HOST_ID = 'yp-picker-browse'
-const UI_ID = 'yp-picker-browse-ui'
-/** The upstream browse pair. */
+/** Legacy 0.2.x client insert id — 0.3.0 web-app mounts ui-directory-picker-browse unconditionally, so we only clean it up. */
+const LEGACY_UI_ID = 'yp-picker-browse-ui'
+/** The upstream browse backend (the matching browse surface Factory is always loaded by web-app 0.3.0+). */
 const HOST_PKG = '@deepseek-ai/dsh-host-directory-picker-browse'
-const UI_PKG = '@deepseek-ai/dsh-client-ui-directory-picker-browse'
 
 /** Base row id of the local attachment store whose image caps we widen. */
 const ATTACHMENT_ID = 'attachment-local'
@@ -113,7 +113,7 @@ function hasLegacyPickerRows(doc: ReturnType<typeof parseDocument>): boolean {
   return rows.some((row, index) => {
     const node = seq.items[index]
     const marked = isMap(node) && node.commentBefore?.includes(PICKER_OWNER) === true
-    return !marked && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, UI_ID))
+    return !marked && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, LEGACY_UI_ID))
   })
 }
 
@@ -132,41 +132,43 @@ function reconcilePickerStep(
     const node = seq.items[index]
     return isMap(node) && node.commentBefore?.includes(PICKER_OWNER) === true
   }
-  const legacy = legacyOverride ?? rows.some((row, index) => !marked(index) && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, UI_ID)))
+  const legacy = legacyOverride ?? rows.some((row, index) => !marked(index) && (isOwnInsert(row, HOST_ID) || isOwnInsert(row, LEGACY_UI_ID)))
   const append = (value: object): void => {
     const node = doc.createNode(value)
     node.commentBefore = ` ${PICKER_OWNER}`
     seq.add(node)
   }
-  if (on) {
-    if (step === 'unload') {
-      const disabled = rows.some((r) => isToggleRow(r, AUTO_ID) && (r as { disabled?: unknown }).disabled === true)
-      if (!disabled) {
-        append({ id: AUTO_ID, disabled: true })
-        changed = true
-      }
-    } else {
-      for (const [id, name] of [[HOST_ID, HOST_PKG], [UI_ID, UI_PKG]] as const) {
-        if (!rows.some((r) => isOwnInsert(r, id))) {
-          append({ insert: [{ id, name }] })
-          changed = true
-        }
-      }
-    }
-  } else if (step === 'unload') {
-    // Keep unrelated entries when users put several inserts in one row.
+  const removeInserts = (ids: readonly string[]): void => {
     for (let i = rows.length - 1; i >= 0; i--) {
       const node = seq.items[i]
       const inserts = isMap(node) ? node.get('insert') : undefined
       if (!isSeq(inserts)) continue
       for (let j = inserts.items.length - 1; j >= 0; j--) {
         const child = inserts.items[j]
-        if (isMap(child) && [HOST_ID, UI_ID].includes(String(child.get('id')))) {
+        if (isMap(child) && ids.includes(String(child.get('id')))) {
           inserts.delete(j); changed = true
         }
       }
       if (inserts.items.length === 0) doc.deleteIn([i])
     }
+  }
+  if (on) {
+    if (step === 'unload') {
+      removeInserts([LEGACY_UI_ID])
+      const disabled = rows.some((r) => isToggleRow(r, AUTO_ID) && (r as { disabled?: unknown }).disabled === true)
+      if (!disabled) {
+        append({ id: AUTO_ID, disabled: true })
+        changed = true
+      }
+    } else {
+      if (!rows.some((r) => isOwnInsert(r, HOST_ID))) {
+        append({ insert: [{ id: HOST_ID, name: HOST_PKG }] })
+        changed = true
+      }
+    }
+  } else if (step === 'unload') {
+    // Keep unrelated entries when users put several inserts in one row.
+    removeInserts([HOST_ID, LEGACY_UI_ID])
   } else {
     for (let i = rows.length - 1; i >= 0; i--) {
       const row = rows[i]
@@ -240,20 +242,26 @@ async function applyImageLimit(mb: number): Promise<void> {
   return withPatchLock(async () => {
   const doc = await readPatch()
   const bytes = Math.round(mb * 1024 * 1024)
+  // DSH 0.3.0 client-connection enforces maxRequestBodyBytes (300 MiB default)
+  // >= ceil(maxMessageImageBytes * 4/3) + 1 MiB. Keeping aggregate at 200 MiB
+  // (matching 0.3.0's default and >= max single image up to 200 MiB) stays
+  // safely under 300 MiB (~267.7 MiB) across the full imageMaxMb range (1–200).
   const changed = setOwnedConfigOverride(doc, ATTACHMENT_ID, 'ypuddin-dsh-tools: image limits',
     mb > 0 ? {
       maxImageBytes: bytes, maxImageDimension: 65_535, maxImagePixels: 500_000_000,
-      maxMessageImageBytes: Math.max(100 * 1024 * 1024, bytes * 4),
+      maxMessageImageBytes: Math.max(200 * 1024 * 1024, bytes),
       normalizedImageMaxDimension: 65_535, normalizedImageMaxBytes: bytes, normalizedImageMaxPixels: 500_000_000,
     } : undefined,
     row => {
       if (!isImageLimitRow(row) || Object.keys(row).length !== 2) return false
       const cfg = row.config as Record<string, unknown>
       const dim = cfg.maxImageDimension
+      const imgBytes = Number(cfg.maxImageBytes)
       return Object.keys(cfg).length === 7 && (dim === 60_000 || dim === 65_535) && cfg.maxImagePixels === 500_000_000
         && cfg.normalizedImageMaxDimension === dim && cfg.normalizedImageMaxPixels === 500_000_000
         && cfg.normalizedImageMaxBytes === cfg.maxImageBytes
-        && cfg.maxMessageImageBytes === Math.max(100 * 1024 * 1024, Number(cfg.maxImageBytes) * 4)
+        && (cfg.maxMessageImageBytes === Math.max(100 * 1024 * 1024, imgBytes * 4)
+          || cfg.maxMessageImageBytes === Math.max(200 * 1024 * 1024, imgBytes))
     })
   if (changed) await writePatch(doc.toString())
   })

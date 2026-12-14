@@ -3,7 +3,7 @@ const ICON_ATTR = 'data-yp-sv-icon'
 const PRESET_ATTR = 'data-yp-sv-preset'
 const PRESET_ROW = "button[role='menuitem']:has([class*='_itemName']):has([class*='_itemDesc'])"
 const PRESET_SEAT = "button[aria-haspopup='menu']:has(> svg[class*='_seatIcon']):has(> [class*='_seatLabel'])"
-const PRESET_LABEL = "[data-slot='conversation.session.header.actions'] > span[class*='_label'][title]:has(> svg[class*='_icon'])"
+const PRESET_LABEL = "[data-slot='conversation.session.header.actions'] span[class*='_label'][title]:has(> svg[class*='_icon'])"
 const PERMISSION_SEAT = "button[aria-label^='访问模式，当前：'], button[aria-label^='Access mode, current:']"
 
 const PERMISSIONS: Record<string, string> = {
@@ -14,6 +14,7 @@ const PERMISSIONS: Record<string, string> = {
 }
 const PRESETS: Record<string, string> = {
   '标准模式': 'deco-junimo', 'standard mode': 'deco-junimo',
+  '聊天模式': 'deco-mail', 'chat mode': 'deco-mail',
   'ptc 模式': 'deco-gear', 'ptc mode': 'deco-gear',
   '轻量模式': 'preset-lite', 'lite mode': 'preset-lite',
   '极简模式': 'deco-chest', 'minimal mode': 'deco-chest',

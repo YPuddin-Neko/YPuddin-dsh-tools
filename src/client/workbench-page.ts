@@ -12,7 +12,6 @@ import type { ReactNode } from 'react'
 import { useStore, RemoteAccessStore } from './store.ts'
 import type { Props } from './store.ts'
 import { Toggle } from './ui.ts'
-import { WB_WIDTH_RESET_EVENT } from './workbench.ts'
 
 /** Change handler shape for the plain inputs below. */
 type ValueEvent = { currentTarget: { value: string } }
@@ -153,31 +152,9 @@ function ActivityRow(props: { store: RemoteAccessStore; onError: (message: strin
     }
   }
   return h('div', { style: ROW },
-    h('span', { style: NAME }, '活动面板'),
-    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '顶栏快报钮:智能体/产物/进程/来源,有活动时自动弹出'),
+    h('span', { style: NAME }, '会话产物/来源'),
+    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '在 DSH 原生会话面板中补充「产物」与「来源」分区'),
     h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
-}
-
-function FontSizeRow(props: { store: RemoteAccessStore; onError: (message: string) => void }): ReactNode {
-  const snapshot = useStore(props.store)
-  const saved = snapshot.value?.workbenchTermFontSize
-  const [local, setLocal] = useState<number | undefined>(undefined)
-  const value = local ?? (typeof saved === 'number' ? saved : 12.5)
-  const commit = (): void => {
-    if (local === undefined) return
-    const next = local
-    setLocal(undefined)
-    void props.store.save({ workbenchTermFontSize: next }).then((message) => { props.onError(message ?? '') })
-  }
-  return h('div', { style: ROW },
-    h('span', { style: NAME }, '终端字号'),
-    h('input', {
-      type: 'range', min: 9, max: 22, step: 0.5, value,
-      style: { flex: 1 }, disabled: !snapshot.writable,
-      onChange: (e: ValueEvent) => setLocal(Number(e.currentTarget.value)),
-      onMouseUp: commit, onTouchEnd: commit, onKeyUp: commit, onBlur: commit,
-    }),
-    h('span', { style: { flex: '0 0 64px', fontSize: '12px', opacity: 0.7, textAlign: 'right' } }, `${String(value)}px`))
 }
 
 /** The 工作台设置 page. */
@@ -186,27 +163,18 @@ export function WorkbenchPage(props: Props): ReactNode {
   const [err, setErr] = useState('')
   return h('section', { className: 'yp-section' },
     h('h2', { className: 'yp-heading' }, '工作台设置'),
-    h('p', { className: 'yp-intro' }, '会话右侧的文件 / Git / 浏览器 / 终端 / 产物面板。'),
+    h('p', { className: 'yp-intro' }, '无缝接入 DSH 原生右侧边栏：保留原生文件树、文档预览、终端与改动审查，补充「无头浏览器」「文件在线编辑」（预览顶栏点「编辑」）与「Git 工作区」标签页。'),
     snapshot.hint === 'restart' ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, '运行中的 DSH 还是旧版插件,重启 DSH 后这些设置才能保存。') : null,
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' }, `保存失败:${err}`) : null,
     h(BrowserPickerRow, { store: props.store, onError: setErr }),
-    h('p', { style: HINT }, '以所选程序无头运行、画面回传面板;切换后下次打开生效。'),
+    h('p', { style: HINT }, '以所选程序无头运行、画面回传原生右侧栏「无头浏览器」标签页;切换后下次打开生效。'),
     h(AgentToolRow, { store: props.store, onError: setErr }),
-    h('p', { style: HINT }, '给模型注册 browser 工具(开网页/点击/输入/截图),「浏览器」分页可实时观看。'),
+    h('p', { style: HINT }, '给模型注册 browser 工具(开网页/点击/输入/截图),可在右侧栏「无头浏览器」标签实时观看。'),
     h(PipRow, { store: props.store, onError: setErr }),
     h('p', { style: HINT }, 'AI 操作浏览器时自动弹出悬浮小窗直播画面与指针;可拖动,轮次结束自动隐藏。'),
     h(BingRow, { store: props.store, onError: setErr }),
-    h('p', { style: HINT }, '开启后,模型的 web_search 改用这台无头浏览器开 bing.com 搜索,不再走 DeepSeek 付费搜索。想拿微软积分:先在「浏览器」分页打开 bing.com 登录一次微软账户(登录态长期保留),之后每次搜索都累计。必应偶尔弹真人验证的话,在同一分页手动过一次即可。'),
+    h('p', { style: HINT }, '开启后,模型的 web_search 改用这台无头浏览器开 bing.com 搜索,并在原生「插件 → 网页搜索与获取」中同步可选。登录一次微软账户后登录态长期保留。'),
     h(ActivityRow, { store: props.store, onError: setErr }),
-    h('p', { style: HINT }, '工作台角钮左边的快报抽屉:当前会话的子代理、后台进程、产物文件、读过的文件。会话有活动时自动弹出一次,关掉后不打扰。'),
-    h(FontSizeRow, { store: props.store, onError: setErr }),
-    h('p', { style: HINT }, '对已打开的终端即时生效。'),
-    h('div', { style: { ...ROW, borderBottom: '1px solid var(--dsw-alias-border-l2)' } },
-      h('span', { style: NAME }, '面板宽度'),
-      h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '拖动面板左缘调整的宽度会被记住'),
-      h('button', {
-        className: 'yp-save',
-        onClick: () => { window.dispatchEvent(new Event(WB_WIDTH_RESET_EVENT)) },
-      }, '重置为默认宽度')),
+    h('p', { style: HINT }, '保留 DSH 原生会话面板的「环境 / 子智能体 / 共享任务 / 后台任务 / 电脑操作」，额外注入「产物」（写入/修改的工作区文件）与「来源」（读取过的文件），点击直接在原生右侧栏打开。'),
   )
 }

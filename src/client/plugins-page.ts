@@ -49,6 +49,7 @@ export function PluginsPage(): ReactNode {
     h('h2', { className: 'yp-heading' }, '插件管理'),
     err.length > 0 ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status', style: { marginBottom: '4px' } }, err) : null,
     snap.note !== undefined ? h('p', { className: 'yp-hint', role: 'status' }, snap.note) : null,
+    h('p', { className: 'yp-intro' }, 'DSH 0.3.0 已原生内置「插件」管理页；此页仅保留给需要按底层 Cordis 行 ID 细粒度开关的高级场景。'),
     h('div', { style: LABEL }, `插件(${String(shown.length)} / ${String(snap.plugins.length)})`),
     h('input', { className: 'yp-input', placeholder: '搜索插件…', value: filter, style: { width: '100%', marginBottom: '2px' }, onChange: (e: ValueEvent) => setFilter(e.currentTarget.value) }),
     ...shown.map((p) => h('div', { key: p.id, style: ROW },

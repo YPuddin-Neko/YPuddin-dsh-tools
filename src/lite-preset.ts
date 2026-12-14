@@ -14,7 +14,7 @@ import { WORKSPACE_GUIDANCE } from './workspace-guidance.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { parse } from 'yaml'
-import { childModelDefaults, tunePresetPlugins } from './sub-tune.ts'
+import { childModelDefaults, hasNativeSubagentModelSelection, tunePresetPlugins } from './sub-tune.ts'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises'
@@ -125,15 +125,17 @@ export async function resetDefaultPresetIfLite(
 }
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v9'
+const MANAGED_MARK = 'yp-managed: v11'
 const isManagedPresetFile = (value: string): boolean => /^# yp-managed: v\d+\b/.test(value)
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
-/** Build a complete DSH 0.2.2 composition; platform selection requires no YAML JS tags. */
-export const litePresetComposition = (platform: NodeJS.Platform = process.platform, bundledSkillDir?: string): string => `${HEADER}# 轻量模式：保留核心工作能力及完整的后台Shell收尾和产物交付流程。
-# 子代理采用 0.2.2 统一命名(subagent/subagent_fork + send_message/list_agents/wait_agent)；
-# 不默认增加LSP、历史全文检索或完整终端。
-# 人工修改前删除第一行yp-managed标记；原始参考为web-app/presets/standard.patch.yml（DSH 0.2.2）。
+/** Build a complete DSH 0.3.0 composition; platform selection requires no YAML JS tags. */
+export const litePresetComposition = (
+  platform: NodeJS.Platform = process.platform,
+  bundledSkillDir?: string,
+  hasProfileContext = true,
+): string => `${HEADER}# 轻量模式：对齐 DSH 0.3.0 standard 预设工具集，保留较短提示与更紧的上下文/工具输出预算。
+# 人工修改前删除第一行yp-managed标记；原始参考为 web-app/presets/standard.patch.yml（DSH 0.3.0）。
 
 - id: persona
   name: '@deepseek-ai/dsh-persona'
@@ -178,9 +180,17 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
   config:
     maxFiles: 4
 
-# Office 文档渲染/转换/重算：按需在加载 Office 技能后才进入工具清单，常态零开销。
-- id: tool-office
-  name: '@deepseek-ai/dsh-tool-office'
+# 文档渲染/转换/重算（0.3.0 由 tool-office 更名为 tool-document）：按需在加载 Office 技能后才进入工具清单，常态零开销。
+- id: tool-document
+  name: '@deepseek-ai/dsh-tool-document'
+
+# 运行时 API 只读检查（0.3.0 standard 预设新增）：调试/编写插件时查询宿主与客户端接口。
+- id: tool-cordis
+  name: '@deepseek-ai/dsh-tool-cordis'
+
+# 插件管理工具（0.3.0 standard 预设新增）：仅在 profile 宿主下启用，每次修改均走审批边界。
+- id: tool-plugin-manager
+  name: '@deepseek-ai/dsh-plugin-manager/tools'${hasProfileContext ? '' : '\n  disabled: true'}
 
 - id: tool-fs
   name: '@deepseek-ai/dsh-tool-fs'
@@ -247,40 +257,34 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 
               When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
 
-# 子代理:spawn(独立上下文)与 fork(共享上下文)，按宿主协议立即返回子代理名称，结束后由宿主通知结果。
-# 0.2.2 起 tool-subagent-control 内置 send_message / list_agents / wait_agent，
-# 与 dsh-base 内建的 Agent Team 共享任务板(team_task_*)无工具重名冲突。
-# interrupt 照标准预设关闭，不写 maxDepth 以跟随 DSH「子代理深度」设置(默认1)。
-# modelSelection + modelDiscovery 照标准预设开启，子代理模型/思考档位跟 DSH 设置与本插件「子代理模型」走。
-- id: tool-subagent
-  name: '@deepseek-ai/dsh-tool-subagent'
-  config:
-    provider: spawn
-    toolName: subagent
-    modelSelection: true
-    modelDiscovery: true
-
-- id: tool-subagent-fork
-  name: '@deepseek-ai/dsh-tool-subagent'
-  config:
-    provider: fork
-    toolName: subagent_fork
-
-- id: tool-subagent-control
-  name: '@deepseek-ai/dsh-tool-subagent-control'
-  config:
-    interrupt: false
-
-# 工作流:workflow 工具 + 它的引擎。引擎(workflowEngine)只有 agent 内部读,照标准预设
-# 放进一个 isolate 的组;引擎派子代理走 ctx.subagents 的 spawn 通道,不依赖上面的
-# subagent 工具。工作流schema较大，
-# 用户需要进一步缩减时可接管文件后移除此组。
+# 委派与工作流:与 DSH 0.3.0 standard 预设保持同一 delegation 分组结构，
+# 包含子代理控制(send_message/list_agents/wait_agent)、spawn/fork 委派与 PTC 工作流。
+# modelSelection + modelDiscovery 开启以遵循 DSH 原生「插件 → 子智能体」模型设置与本插件默认思考档位。
 - id: delegation
   name: cordis:group
   group: true
   isolate:
     workflowEngine: true
   config:
+    - id: tool-subagent-control
+      name: '@deepseek-ai/dsh-tool-subagent-control'
+      config:
+        interrupt: false
+
+    - id: tool-subagent
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: spawn
+        toolName: subagent
+        modelSelection: true
+        modelDiscovery: true
+
+    - id: tool-subagent-fork
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: fork
+        toolName: subagent_fork
+
     - id: workflow-ptc
       name: '@deepseek-ai/dsh-workflow-ptc'
       config:
@@ -317,7 +321,7 @@ export const litePresetComposition = (platform: NodeJS.Platform = process.platfo
 `
 
 const METADATA = `${HEADER}name: 轻量模式
-description: 面向第三方 / 本地模型：文件、检索、Shell与后台任务收尾、产物交付、时间与提醒、技能、目标、网页、计划、子代理和工作流；保留较短提示和更紧的工具输出预算。
+description: 面向第三方 / 本地模型：对齐 DSH 0.3.0 标准工具集（文件、检索、Shell 与后台任务、产物交付、按需文档、时间提醒、技能、目标、网页、计划、子代理、工作流、运行时检查与插件管理），保留较短提示和更紧的上下文/工具输出预算。
 order: 2
 `
 
@@ -365,15 +369,20 @@ export function resolveBundledDshSkills(baseUrls: readonly (string | URL)[]): st
   return undefined
 }
 
-async function apply(on: boolean, log: (line: string) => void, bundledSkillDir?: string): Promise<void> {
+async function apply(
+  on: boolean,
+  log: (line: string) => void,
+  bundledSkillDir?: string,
+  hasProfileContext = true,
+): Promise<void> {
   const dir = litePresetDir()
   const files: [string, string][] = [
-    [join(dir, 'agent.cordis.yml'), litePresetComposition(process.platform, bundledSkillDir)],
+    [join(dir, 'agent.cordis.yml'), litePresetComposition(process.platform, bundledSkillDir, hasProfileContext)],
     [join(dir, 'preset.yml'), METADATA],
   ]
   if (on) {
     await mkdir(dir, { recursive: true })
-    log('lite-preset: 更新DSH 0.2.2轻量组装（后台Shell管理、产物交付、按需Office、时间与提醒、子代理、PTC工作流）')
+    log('lite-preset: 更新 DSH 0.3.0 轻量组装（对齐 standard 工具集：后台任务、产物交付、按需文档、时间提醒、子代理、工作流、运行时检查与插件管理）')
     for (const [path, content] of files) {
       const result = await reconcileFile(path, content)
       if (result === 'written') log(`lite-preset: 写入 ${path}`)
@@ -427,16 +436,17 @@ export function installLitePreset(ctx: Context, scope: SettingsScope<ToolsSettin
     let last: string | undefined
     let unregister: (() => Promise<void>) | undefined
     let chain: Promise<void> = Promise.resolve()
+    const hasProfileContext = readCtx(child, 'profileContext') !== undefined || readCtx(ctx, 'profileContext') !== undefined
     const sync = (): void => {
       const on = scope.get().litePresetEnabled !== false
-      const defaults = childModelDefaults(scope.get())
+      const defaults = childModelDefaults(scope.get(), hasNativeSubagentModelSelection(child))
       const signature = JSON.stringify([on, defaults])
       if (signature === last) return
       last = signature
       chain = chain.then(async () => {
         if (stopped) return
         if (unregister !== undefined) { await unregister(); unregister = undefined }
-        await apply(on, log, bundledSkillDir)
+        await apply(on, log, bundledSkillDir, hasProfileContext)
         if (!on) {
           await resetDefaultPresetIfLite(activeSettings, log, child)
           return

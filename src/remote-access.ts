@@ -32,16 +32,17 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/remote-access
  */
 
+import { randomBytes } from 'node:crypto'
 import { BlockList, connect, isIP } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { createServer, request } from 'node:http'
 import type { IncomingMessage, ServerResponse, Server, IncomingHttpHeaders } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
-// Activates the webServer Context merge (forward target, index tap).
-import type {} from '@deepseek-ai/dsh-host-webserver'
+// Activates the webServer Context merge (forward target, index tap, entry-url event).
+import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { LOOPBACK_HOST, CONFIG_ROUTE_PATH } from './constants.ts'
-import { sampleOwnHostnames, loopbackTargetFor } from './hostnames.ts'
+import { sampleOwnHostnames, loopbackTargetFor, isLoopbackHostname } from './hostnames.ts'
 import type { ToolsSettings } from './settings.ts'
 
 /** The remote-access fields (the subset the reverse proxy reads). */
@@ -56,6 +57,18 @@ export interface RemoteAccessSettings {
 
 /** The remote-access field names — the "who may connect" decision, writable only from the physical machine. */
 export const REMOTE_ACCESS_FIELDS: ReadonlySet<string> = new Set(['enabled', 'port', 'allowedClientIps'])
+
+/**
+ * In-process handoff headers carrying the client's original Host and remote-peer
+ * fact across the loopback hop on `/ypuddin/settings` so upstream DSH 0.3.0
+ * route auth sees a trusted loopback authority + cookie while `config-route`
+ * still enforces the `local` vs `remote` trust boundary. Stripped on entry and
+ * authenticated by an ephemeral per-process secret so external callers cannot spoof them.
+ */
+export const PROXY_ORIG_HOST_HEADER = 'x-ypuddin-proxy-host'
+export const PROXY_REMOTE_PEER_HEADER = 'x-ypuddin-proxy-remote'
+export const PROXY_SECRET_HEADER = 'x-ypuddin-proxy-secret'
+export const PROXY_INTERNAL_SECRET = randomBytes(32).toString('hex')
 
 /** One parsed allowlist entry: an exact address or a subnet. */
 export interface AllowlistRule {
@@ -368,14 +381,37 @@ class RemoteAccessProxy {
    */
   private async refreshAuthCookie(listenPort: number, targetPort: number): Promise<void> {
     this.authCookie = undefined
-    const connection = this.ctx.get('connection') as { authenticatedUrl?: (base: string) => string } | undefined
-    if (typeof connection?.authenticatedUrl !== 'function') return
     const authority = `${LOOPBACK_HOST}:${String(listenPort)}`
+    const baseUrl = `http://${authority}`
     let token: string | undefined
-    try {
-      token = new URL(connection.authenticatedUrl(`http://${authority}`)).searchParams.get(TOKEN_QUERY) ?? undefined
-    } catch {
-      token = undefined
+    // DSH 0.3.0+: @deepseek-ai/dsh-host-authentication-token contributes the
+    // authenticated launch URL through the `webserver/entry-url` event.
+    if (typeof (this.ctx as { emit?: unknown }).emit === 'function') {
+      const entries: WebEntryUrl[] = []
+      try {
+        this.ctx.emit(this.ctx.webServer, 'webserver/entry-url', baseUrl, entries)
+      } catch {
+        // Ignore stub contexts in unit tests that do not implement scoped emit.
+      }
+      for (const entry of entries) {
+        try {
+          const found = new URL(entry.url).searchParams.get(TOKEN_QUERY)
+          if (found !== null && found.length > 0) { token = found; break }
+        } catch {
+          // Ignore malformed entry URLs from unrelated listeners.
+        }
+      }
+    }
+    // Compatibility fallback for older host builds / test doubles exposing `connection.authenticatedUrl`.
+    if (token === undefined) {
+      const connection = this.ctx.get('connection') as { authenticatedUrl?: (base: string) => string } | undefined
+      if (typeof connection?.authenticatedUrl === 'function') {
+        try {
+          token = new URL(connection.authenticatedUrl(baseUrl)).searchParams.get(TOKEN_QUERY) ?? undefined
+        } catch {
+          token = undefined
+        }
+      }
     }
     if (token === undefined || token.length === 0) return
     const bearer = token
@@ -406,19 +442,24 @@ class RemoteAccessProxy {
   }
 
   /**
-   * Rewrite Host/Origin to loopback unless the path is the plugin's own config
-   * route (which must stay loopback-only) or the Host is not this machine's.
+   * Rewrite Host/Origin to loopback and inject the minted native auth cookie
+   * for this machine's names. For `/ypuddin/settings`, also stamp the original
+   * Host and remote-peer marker with the per-process secret so `config-route`
+   * preserves its `local` vs `remote` trust boundary even after upstream DSH
+   * 0.3.0 route auth validates the loopback Host + cookie.
    */
-  private rewriteHeaders(headers: IncomingHttpHeaders, path: string): IncomingHttpHeaders {
-    if (path.startsWith(CONFIG_ROUTE_PATH)) return headers
+  private rewriteHeaders(headers: IncomingHttpHeaders, path: string, remoteAddress?: string): IncomingHttpHeaders {
+    const clean: IncomingHttpHeaders = { ...headers }
+    delete clean[PROXY_ORIG_HOST_HEADER]
+    delete clean[PROXY_REMOTE_PEER_HEADER]
+    delete clean[PROXY_SECRET_HEADER]
     const target = loopbackTargetFor(headers.host, this.ownHostnames)
-    if (target === undefined) return headers
-    const next: IncomingHttpHeaders = { ...headers, host: target }
-    // Inject the native browser-session cookie (0.1.2+) when the client didn't
-    // bring one. The cookie is bound to the rewritten authority
-    // (`127.0.0.1:<proxyPort>`, matching loopbackTargetFor), so upstream accepts
-    // it for an allowlisted remote exactly as for a local browser. A client that
-    // already carries the cookie keeps its own untouched.
+    if (target === undefined) return clean
+    const next: IncomingHttpHeaders = { ...clean, host: target }
+    // Inject the native browser-session cookie when the client didn't bring one.
+    // The cookie is bound to the rewritten authority (`127.0.0.1:<proxyPort>`),
+    // so upstream accepts it for an allowlisted remote exactly as for a local
+    // browser. A client that already carries the cookie keeps its own untouched.
     if (this.authCookie !== undefined) {
       const cookieName = this.authCookie.slice(0, this.authCookie.indexOf('='))
       const existing = typeof headers.cookie === 'string' ? headers.cookie : ''
@@ -432,6 +473,13 @@ class RemoteAccessProxy {
         next.origin = origin.origin
       } catch {
         // A malformed Origin is left as-is; the /api fence rejects it.
+      }
+    }
+    if (path.startsWith(CONFIG_ROUTE_PATH)) {
+      next[PROXY_SECRET_HEADER] = PROXY_INTERNAL_SECRET
+      if (typeof headers.host === 'string') next[PROXY_ORIG_HOST_HEADER] = headers.host
+      if (remoteAddress !== undefined && !isLoopbackHostname(normalizeRemoteAddress(remoteAddress).toLowerCase())) {
+        next[PROXY_REMOTE_PEER_HEADER] = '1'
       }
     }
     return next
@@ -460,7 +508,7 @@ class RemoteAccessProxy {
     if (!this.acceptsHeaders(req.headers)) {
       res.writeHead(403); res.end('forbidden'); return
     }
-    const headers = this.rewriteHeaders(req.headers, req.url ?? '/')
+    const headers = this.rewriteHeaders(req.headers, req.url ?? '/', req.socket.remoteAddress)
     const upstream = request(
       { host: LOOPBACK_HOST, port: targetPort, method: req.method, path: req.url, headers, agent: false },
       (upstreamRes) => {
@@ -485,7 +533,7 @@ class RemoteAccessProxy {
     if (!this.acceptsHeaders(req.headers)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return
     }
-    const headers = this.rewriteHeaders(req.headers, req.url ?? '/')
+    const headers = this.rewriteHeaders(req.headers, req.url ?? '/', req.socket.remoteAddress)
     const upstream = connect({ host: LOOPBACK_HOST, port: targetPort })
     this.track(upstream, req.socket.remoteAddress)
     upstream.once('connect', () => {

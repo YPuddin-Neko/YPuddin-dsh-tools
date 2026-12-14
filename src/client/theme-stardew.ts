@@ -55,6 +55,8 @@ const SOURCE = 'ypuddin-dsh-tools:stardew'
  * night valley (dusk-indigo base, lamplit wood surfaces, amber primary).
  */
 export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
+  '--dsw-alias-appearance-selected-border': { light: '#A0622F', dark: '#E8A33D' },
+  '--dsw-alias-appearance-selected-fill': { light: '#F3DCA4', dark: '#453525' },
   '--dsw-alias-bg-base': { light: '#EFD9A7', dark: '#191420' },
   '--dsw-alias-bg-document-preview': { light: '#F7E8C6', dark: '#241C13' },
   '--dsw-alias-bg-document-selection': { light: 'rgba(250, 147, 5, 0.35)', dark: 'rgba(232, 179, 106, 0.38)' },
@@ -69,6 +71,7 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-bg-module-platform': { light: '#F7E5BC', dark: '#2E241A' },
   '--dsw-alias-bg-multi-select': { light: '#F7E5BC', dark: '#33281D' },
   '--dsw-alias-bg-overlay': { light: '#F3DCA4', dark: '#4A3A28' },
+  '--dsw-alias-bg-presentation-stage': { light: '#2A1812', dark: '#140F1A' },
   '--dsw-alias-bg-skeleton': { light: 'rgba(91, 43, 42, 0.06)', dark: 'rgba(255, 222, 166, 0.07)' },
   '--dsw-alias-border-l1': { light: 'rgba(91, 43, 42, 0.1)', dark: 'rgba(255, 222, 166, 0.08)' },
   '--dsw-alias-border-l2-darkmode-thin': { light: 'rgba(91, 43, 42, 0.22)', dark: 'rgba(255, 222, 166, 0.1)' },
@@ -729,15 +732,39 @@ body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_markPrevi
    「span._folder 包 svg」,空态名牌(HeroShell)把 _folder 直接标在
    svg 上——所以必须用 color:transparent 隐形(svg 走 currentColor,
    两种形态都熄灭),display:none 只能盖住前者,名牌会原生叠箱子花屏 ---- */
-body[${ATTR}] [class*='_folder'] {
+body[${ATTR}] [class*='_folder']:not([data-session-panel] *) {
   color: transparent;
   background: url('${ASSET}/deco-chest.png') center / auto 13px no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder'] {
+body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder']:not([data-session-panel] *) {
   /* 开盖帧更高:让盖子"立起来"而不是同高缩窄 */
   background-image: url('${ASSET}/deco-chest-open.png');
   background-size: auto 15px;
+}
+
+/* ---- 0.3.0 会话信息面板([data-session-panel]):与弹层统一木框,环境目录行用独立图标槽显示宝箱 ---- */
+body[${ATTR}] [data-session-panel] {
+  border: 7px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border-radius: 0;
+  background: #FCEBC5;
+  background-clip: padding-box;
+  box-shadow: 4px 4px 0 rgba(68, 18, 28, .28);
+}
+body[${ATTR}][data-ds-dark-theme] [data-session-panel] {
+  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  background: #2A2018;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, .45);
+}
+body[${ATTR}] [data-session-panel-project] [data-row-part='icon'] > svg { display: none; }
+body[${ATTR}] [data-session-panel-project] [data-row-part='icon']::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: url('${ASSET}/deco-chest.png') center / contain no-repeat;
+  image-rendering: pixelated;
 }
 /* ---- 侧栏左下角设置/账号菜单钮:手绘像素齿轮(未登录态替换省略号,已登录保留用户头像)。
    ⚠️设置弹窗不是 portal——它和触发钮是兄弟节点,整个长在 _settingsArea 里,所以绝不能用裸的

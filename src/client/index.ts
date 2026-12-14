@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-plugins/client'
 import { RemoteAccessStore } from './store.ts'
 import type { Props, Slots } from './store.ts'
 import { injectStyles } from './ui.ts'
+import { installStickyAnchorFix } from './sticky-anchor-fix.ts'
 import { FeatureCard } from './card.ts'
 import { RemoteSettingsPage } from './remote-access.ts'
 import { PluginsPage } from './plugins-page.ts'
@@ -53,6 +54,7 @@ export function apply(ctx: Context): void {
   const slots = ctx.get('slots') as Slots | undefined
   if (slots === undefined) return
   ctx.effect(() => injectStyles(), 'ypuddin-dsh-tools: stylesheet')
+  ctx.effect(() => installStickyAnchorFix(), 'ypuddin-dsh-tools: sticky-anchor-fix')
   const store = new RemoteAccessStore()
   ctx.effect(() => () => { store.dispose() }, 'ypuddin-dsh-tools: settings store')
   void store.load()

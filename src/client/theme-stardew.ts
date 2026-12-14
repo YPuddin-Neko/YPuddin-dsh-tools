@@ -276,16 +276,50 @@ body[${ATTR}]:not([data-ds-dark-theme]) :is([role='menu'], [role='listbox']) {
   background: #FCEBC5;
   background-clip: padding-box;
 }
-body[${ATTR}] [role='dialog'] {
+body[${ATTR}] [role='dialog']:not(:has(> [class*='_stage'] > [class*='_mask'])):not([class*='_overlay']) {
   border: 12px solid transparent;
   border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
   border-radius: 0;
   box-shadow: none;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) [role='dialog'] {
+body[${ATTR}]:not([data-ds-dark-theme]) [role='dialog']:not(:has(> [class*='_stage'] > [class*='_mask'])):not([class*='_overlay']) {
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
   background: #FCEBC5;
   background-clip: padding-box;
+}
+/* ---- 原图预览弹层(ImageLightbox):外层 _backdrop 必须保持全透明且无边框，
+   让 Windows/macOS 桌面端标题栏(var(--dsh-frame-chrome-top))保持原样不被木框和底色覆盖；
+   仅对 _stage 内的预览图与关闭钮应用星露谷边框 ---- */
+body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) {
+  border: 0;
+  border-image: none;
+  background: transparent;
+  box-shadow: none;
+}
+body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > img[class*='_image'] {
+  box-sizing: border-box;
+  border: 8px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 / 8px stretch;
+  border-radius: 0;
+  box-shadow: 0 12px 36px rgba(30, 8, 10, 0.45);
+}
+body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > button[class*='_close'] {
+  box-sizing: border-box;
+  border: 6px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 40 fill / 6px stretch;
+  border-radius: 0;
+  corner-shape: initial;
+  background: #FCEBC5;
+  background-clip: padding-box;
+  color: #5B2B2A;
+}
+body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > button[class*='_close']:hover {
+  filter: brightness(1.06);
+}
+body[${ATTR}][data-ds-dark-theme] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > button[class*='_close'] {
+  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  background: #33281D;
+  color: #FFE9C0;
 }
 
 /* ---- 背景:羊皮纸纹理垫底(亮色;multiply 让 token 底色透出纹路)。

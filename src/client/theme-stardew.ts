@@ -233,8 +233,10 @@ body[${ATTR}][${CURSOR_ATTR}] :is(input:not([type='checkbox']):not([type='radio'
   cursor: text;
 }
 
-/* ---- 滚动条:方角木条 ---- */
+/* ---- 滚动条:方角木条(透明轨道与角落,避免 Windows 下出现白色滚动条角) ---- */
 body[${ATTR}]::-webkit-scrollbar, body[${ATTR}] ::-webkit-scrollbar { width: 10px; height: 10px; }
+body[${ATTR}]::-webkit-scrollbar-track, body[${ATTR}] ::-webkit-scrollbar-track,
+body[${ATTR}]::-webkit-scrollbar-corner, body[${ATTR}] ::-webkit-scrollbar-corner { background: transparent; }
 body[${ATTR}]::-webkit-scrollbar-thumb, body[${ATTR}] ::-webkit-scrollbar-thumb {
   border-radius: 0;
   border: 2px solid rgba(68, 18, 28, 0.35);
@@ -526,6 +528,8 @@ body[${ATTR}] [data-yp-sv-icon='deco-star']::before { background-image: url('${A
 body[${ATTR}] [data-yp-sv-icon='deco-stop']::before { background-image: url('${ASSET}/deco-stop.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-nav-7']::before { background-image: url('${ASSET}/deco-nav-7.png'); }
 body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon='deco-nav-7']::before { width: 18px; height: 18px; flex-basis: 18px; }
+body[${ATTR}] [data-yp-sv-icon='deco-search']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon='deco-search']::before { width: 18px; height: 18px; flex-basis: 18px; }
 body[${ATTR}] [data-slot='conversation.session.header.actions'] [class*='_activitySlot'][data-yp-sv-icon] > svg { display: none; }
 body[${ATTR}] [data-slot='conversation.session.header.actions'] [class*='_activitySlot'][data-yp-sv-icon]::before { width: 14px; height: 14px; flex-basis: 14px; }
 body[${ATTR}] [data-slot='conversation.session.header.actions'] [class*='_activitySlot'][data-yp-sv-icon]:has([data-state='ongoing'])::before { display: none; }
@@ -551,9 +555,9 @@ body[${ATTR}] button[aria-label='Plugins'] [class*='_panelGlyph']::before {
   image-rendering: pixelated;
 }
 
-/* 0.1.5 原生右侧栏的展开/收起钮(alpha:「展开/收起侧栏」;rc.2 起「展开/收起右侧边栏」,两套都接)与顶替它的工作台角钮:同一颗面板图标,右向就镜像 */
-body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner) svg { display: none; }
-body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], .yp-wbcorner)::before {
+/* 0.1.5+ 原生右侧栏的展开/收起钮(alpha:「展开/收起侧栏」;0.2.x:「展开/收起右侧边栏」;0.3.0:「打开/收起右侧边栏」+ [data-sidebar-right-expand])与旧工作台角钮:同一颗面板图标,右向就镜像 */
+body[${ATTR}] :is(button[data-sidebar-right-expand], button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='打开右侧边栏'], button[aria-label='Open right sidebar'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], button[aria-label='Close right sidebar'], button[aria-label='Collapse right sidebar'], .yp-wbcorner) svg { display: none; }
+body[${ATTR}] :is(button[data-sidebar-right-expand], button[aria-label='展开侧栏'], button[aria-label='收起侧栏'], button[aria-label='打开右侧边栏'], button[aria-label='Open right sidebar'], button[aria-label='展开右侧边栏'], button[aria-label='收起右侧边栏'], button[aria-label='Close right sidebar'], button[aria-label='Collapse right sidebar'], .yp-wbcorner)::before {
   content: '';
   width: 16px;
   height: 16px;
@@ -562,6 +566,58 @@ body[${ATTR}] :is(button[aria-label='展开侧栏'], button[aria-label='收起�
   transform: scaleX(-1);
 }
 body[${ATTR}] .yp-wbcorner.is-open::before { filter: drop-shadow(0 0 3px rgba(224, 137, 20, .9)); }
+/* 0.3.0 原生会话面板触发钮([data-session-panel-toggle]):空闲态替换三横线为经典任务感叹号,运行态灵动岛换像素图标+木色方框 */
+body[${ATTR}] button[data-session-panel-toggle] { border-radius: 0; }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_glyph'] svg { display: none; }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_glyph'] > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+body[${ATTR}] button[data-session-panel-toggle] [class*='_glyph'] > *::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: url('${ASSET}/deco-excl.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  filter: sepia(1) brightness(.55) saturate(.8);
+}
+body[${ATTR}] button[data-session-panel-toggle]:is([aria-expanded='true'], [data-running]) [class*='_glyph'] > *::before { filter: none; }
+body[${ATTR}][data-ds-dark-theme] button[data-session-panel-toggle] [class*='_glyph'] > *::before { filter: sepia(1) brightness(1.15) saturate(.75); }
+body[${ATTR}][data-ds-dark-theme] button[data-session-panel-toggle]:is([aria-expanded='true'], [data-running]) [class*='_glyph'] > *::before { filter: none; }
+body[${ATTR}] button[data-session-panel-toggle][data-running] {
+  background: rgba(224, 137, 20, .14);
+  color: #5a3a24;
+}
+body[${ATTR}][data-ds-dark-theme] button[data-session-panel-toggle][data-running] {
+  background: rgba(224, 137, 20, .18);
+  color: #f0d7a8;
+}
+body[${ATTR}] button[data-session-panel-toggle][data-running] [class*='_glow'] {
+  box-shadow: inset 0 0 0 1px #8c4d24;
+  color: #E08914;
+}
+body[${ATTR}][data-ds-dark-theme] button[data-session-panel-toggle][data-running] [class*='_glow'] {
+  box-shadow: inset 0 0 0 1px #b3743d;
+  color: #F6A828;
+}
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-jobs']) svg,
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-subagent']) svg,
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat']) svg,
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-cua']) svg { display: none; }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has(:is([data-plugin='@deepseek-ai/dsh-client-ui-jobs'], [data-plugin='@deepseek-ai/dsh-client-ui-subagent'], [data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat'], [data-plugin='@deepseek-ai/dsh-cua']))::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: center / contain no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-jobs'])::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-subagent'])::before { background-image: url('${ASSET}/deco-team.png'); }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat'])::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-cua'])::before { background-image: url('${ASSET}/deco-gear.png'); }
 /* 活动面板角钮:任务感叹号(深棕,开面板/有脉冲时点亮成任务黄) */
 body[${ATTR}] .yp-act-btn svg { display: none; }
 body[${ATTR}] .yp-act-btn::before {
@@ -743,19 +799,23 @@ body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder']:not([da
   background-size: auto 15px;
 }
 
-/* ---- 0.3.0 会话信息面板([data-session-panel]):与弹层统一木框,环境目录行用独立图标槽显示宝箱 ---- */
+/* ---- 0.3.0 会话信息面板([data-session-panel]):与弹层/快报抽屉统一使用 frame-menu 厚木框,
+   覆盖原生 border-right:2px 与 scrollbar-gutter,避免出现白边与右下角缺口 ---- */
 body[${ATTR}] [data-session-panel] {
-  border: 7px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border: 12px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
   border-radius: 0;
-  background: #FCEBC5;
+  background: #fdf3d8;
   background-clip: padding-box;
-  box-shadow: 4px 4px 0 rgba(68, 18, 28, .28);
+  box-shadow: 8px 8px 0 rgba(60, 30, 20, .28);
+  scrollbar-gutter: auto;
+  padding: 6px 8px;
 }
 body[${ATTR}][data-ds-dark-theme] [data-session-panel] {
-  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
-  background: #2A2018;
-  box-shadow: 4px 4px 0 rgba(0, 0, 0, .45);
+  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  background: #2b1e14;
+  background-clip: padding-box;
+  box-shadow: 8px 8px 0 rgba(0, 0, 0, .45);
 }
 body[${ATTR}] [data-session-panel-project] [data-row-part='icon'] > svg { display: none; }
 body[${ATTR}] [data-session-panel-project] [data-row-part='icon']::before {
@@ -1380,9 +1440,8 @@ body[${ATTR}] [class*='_cardWorkspaceTrigger']::after {
 }
 body[${ATTR}] [class*='_cardWorkspaceTrigger']:hover::after { background: #E08914; }
 body[${ATTR}] [class*='_cardWorkspaceTrigger']:hover { background: rgba(224, 137, 20, .08); }
-/* 侧栏起始页的入口卡片:迷你木框。⚠️子串会咬到 entryIcon/entryText/entryTitle/
-   entryDescription 四个同前缀子元素(实测套出三层框),必须逐个排除 */
-body[${ATTR}] [class*='_rightbarCol'] [class*='_entry']:not([class*='_entries']):not([class*='_entryIcon']):not([class*='_entryText']):not([class*='_entryTitle']):not([class*='_entryDescription']) {
+/* 侧栏起始页的入口卡片:迷你木框。用语义属性定位真正入口,避免咬到 0.3.0 外层 _entryCell 及同前缀子元素 */
+body[${ATTR}] [class*='_rightbarCol'] :is([data-sidebar-right-guide-entry], [class*='_moreAnchor'] > [class*='_entry']) {
   border: 7px solid transparent;
   border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
   border-radius: 0;

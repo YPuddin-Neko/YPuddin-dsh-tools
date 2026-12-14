@@ -30,6 +30,7 @@ const MENU_ACTIONS: Record<string, string> = {
   '创建你的插件': 'deco-plus', 'create your plugin': 'deco-plus',
   '插件': 'deco-command', 'plugins': 'deco-command',
   '自动化任务': 'deco-coffee', 'automation tasks': 'deco-coffee',
+  '代码评审': 'deco-search', 'code review': 'deco-search',
   '安装第三方插件': 'deco-attach', 'install a third-party plugin': 'deco-attach',
   '让 agent 创建插件': 'deco-hammer', 'let the agent create a plugin': 'deco-hammer',
   '复制 session id': 'deco-attach', 'copy session id': 'deco-attach',
@@ -75,6 +76,9 @@ export function installStardewIcons(): () => void {
     }
     for (const glyph of document.querySelectorAll("button:is([aria-label='自动化任务'], [aria-label='Automation tasks']) [class*='_panelGlyph']")) {
       setIcon(glyph, 'deco-coffee')
+    }
+    for (const glyph of document.querySelectorAll("button:is([aria-label='代码评审'], [aria-label='Code review']) [class*='_panelGlyph']")) {
+      setIcon(glyph, 'deco-search')
     }
     for (const glyph of document.querySelectorAll("button[class*='_panelRow']:is([aria-label='更多'], [aria-label='More']) [class*='_panelGlyph']")) {
       setIcon(glyph, 'deco-nav-7')

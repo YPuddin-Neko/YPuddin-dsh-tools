@@ -44,7 +44,7 @@
   dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools
 
   # 或安装 GitHub Release 中的 .tgz 包
-  dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools/releases/download/v0.108.0/ypuddin-neko-ypuddin-dsh-tools-0.108.0.tgz
+  dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools/releases/download/v0.108.1/ypuddin-neko-ypuddin-dsh-tools-0.108.1.tgz
   ```
 
 安装启用后按提示刷新或重启一次 DSH 即可生效；「轻量模式」预设默认开启，新建会话时在模式菜单里直接选用即可。后续版本可直接在 **设置 → YPuddin DSH Tools**（或 **插件 → `@ypuddin-neko/ypuddin-dsh-tools`**）卡片底部点 **检查更新 / 一键更新**（带实时下载进度、SHA-256 校验与失败自动回滚）。

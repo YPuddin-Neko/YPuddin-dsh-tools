@@ -62,7 +62,7 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-bg-document-selection': { light: 'rgba(250, 147, 5, 0.35)', dark: 'rgba(232, 179, 106, 0.38)' },
   '--dsw-alias-bg-layer-1': { light: '#FCEBC5', dark: '#2A2018' },
   '--dsw-alias-bg-layer-2': { light: '#F7E2B2', dark: '#33281D' },
-  '--dsw-alias-bg-layer-3': { light: '#FFF2D6', dark: '#413324' },
+  '--dsw-alias-bg-layer-3': { light: '#FAE9C2', dark: '#413324' },
   '--dsw-alias-bg-mask-1': { light: 'rgba(68, 18, 28, 0.3)', dark: 'rgba(0, 0, 0, 0.55)' },
   '--dsw-alias-bg-mask-2': { light: 'rgba(68, 18, 28, 0.16)', dark: 'rgba(0, 0, 0, 0.25)' },
   '--dsw-alias-bg-mask-3': { light: 'rgba(68, 18, 28, 0.5)', dark: 'rgba(0, 0, 0, 0.55)' },
@@ -73,6 +73,8 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-bg-overlay': { light: '#F3DCA4', dark: '#4A3A28' },
   '--dsw-alias-bg-presentation-stage': { light: '#2A1812', dark: '#140F1A' },
   '--dsw-alias-bg-skeleton': { light: 'rgba(91, 43, 42, 0.06)', dark: 'rgba(255, 222, 166, 0.07)' },
+  '--dsw-alias-border-inverted': { light: 'rgba(91, 43, 42, 0.14)', dark: 'rgba(255, 222, 166, 0.12)' },
+  '--dsw-alias-border-inverted2': { light: 'rgba(91, 43, 42, 0.18)', dark: 'rgba(255, 222, 166, 0.16)' },
   '--dsw-alias-border-l1': { light: 'rgba(91, 43, 42, 0.1)', dark: 'rgba(255, 222, 166, 0.08)' },
   '--dsw-alias-border-l2-darkmode-thin': { light: 'rgba(91, 43, 42, 0.22)', dark: 'rgba(255, 222, 166, 0.1)' },
   '--dsw-alias-border-l2': { light: 'rgba(91, 43, 42, 0.22)', dark: 'rgba(255, 222, 166, 0.16)' },
@@ -84,7 +86,7 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-brand-primary': { light: '#5B2B2A', dark: '#FFB84D' },
   '--dsw-alias-brand-text': { light: '#44121C', dark: '#FFE9C0' },
   '--dsw-alias-button-contrast-fill': { light: '#6E3A2E', dark: '#FFE9C0' },
-  '--dsw-alias-button-elevated-fill': { light: '#FFF0CE', dark: '#4A3A28' },
+  '--dsw-alias-button-elevated-fill': { light: '#F9E6BA', dark: '#4A3A28' },
   '--dsw-alias-button-floating-fill': { light: '#FCEBC5', dark: '#33281D' },
   '--dsw-alias-button-floating-hover': { light: '#F3DCA4', dark: '#413324' },
   '--dsw-alias-button-ghost-active-border': { light: '#A0622F', dark: '#8A6A40' },
@@ -175,13 +177,31 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-alias-tooltip-bg': { light: '#4A2F37', dark: '#4E3B28' },
   '--dsw-alias-tooltip-label': { light: '#FFF0D2', dark: '#FFE9C0' },
   '--dsw-alias-trajectory-accent': { light: '#B4652A', dark: '#E8A33D' },
-  '--dsw-menu-surface-fill': { light: 'rgba(255, 242, 214, 0.96)', dark: 'rgba(65, 51, 36, 0.96)' },
+  '--dsw-alias-file-diff-added-bg': { light: 'rgba(62, 142, 73, 0.16)', dark: 'rgba(62, 142, 73, 0.22)' },
+  '--dsw-alias-file-diff-added-gutter': { light: 'rgba(62, 142, 73, 0.22)', dark: 'rgba(62, 142, 73, 0.14)' },
+  '--dsw-alias-file-diff-added-marker': { light: '#2F7A1E', dark: '#7BD86A' },
+  '--dsw-alias-file-diff-deleted-bg': { light: 'rgba(194, 50, 23, 0.14)', dark: 'rgba(226, 91, 68, 0.22)' },
+  '--dsw-alias-file-diff-deleted-gutter': { light: 'rgba(194, 50, 23, 0.2)', dark: 'rgba(226, 91, 68, 0.14)' },
+  '--dsw-alias-file-diff-deleted-marker': { light: '#B3402E', dark: '#F2695C' },
+  '--dsw-alias-onboarding-accent': { light: '#B4652A', dark: '#E8A33D' },
+  '--dsw-alias-onboarding-card-fill': { light: 'rgba(252, 235, 197, 0.92)', dark: 'rgba(42, 32, 24, 0.92)' },
+  '--dsw-alias-onboarding-checkbox-border': { light: 'rgba(91, 43, 42, 0.35)', dark: 'rgba(255, 222, 166, 0.26)' },
+  '--dsw-alias-onboarding-secondary-fill': { light: '#F3DCA4', dark: '#413324' },
+  '--dsw-linear-gradient-think': {
+    light: 'linear-gradient(180deg, #EFD9A7 20.19%, rgba(239, 217, 167, 0) 100%)',
+    dark: 'linear-gradient(180deg, #191420 20.19%, rgba(25, 20, 32, 0) 100%)',
+  },
+  '--dsw-linear-think-select': {
+    light: 'linear-gradient(180deg, #E8CE96 20.19%, rgba(232, 206, 150, 0) 100%)',
+    dark: 'linear-gradient(180deg, #241C2A 20.19%, rgba(36, 28, 42, 0) 100%)',
+  },
+  '--dsw-menu-surface-fill': { light: 'rgba(252, 235, 197, 0.98)', dark: 'rgba(65, 51, 36, 0.98)' },
   '--dsw-specific-bubble-highlight': { light: '#F7C061', dark: '#5A462E' },
   '--dsw-specific-bubble': { light: '#FFD284', dark: '#4A3826' },
-  '--dsw-specific-guide-hero': { light: '#EFD9A7', dark: '#2E241A' },
-  '--dsw-specific-input-major': { light: '#FFF3D2', dark: '#33281D' },
-  '--dsw-specific-login-input': { light: '#FFF0CE', dark: '#241C13' },
-  '--dsw-specific-menu': { light: '#FFF2D6', dark: '#413324' },
+  '--dsw-specific-guide-hero': { light: '#D5B87B', dark: '#3B2D21' },
+  '--dsw-specific-input-major': { light: '#FBF0CE', dark: '#33281D' },
+  '--dsw-specific-login-input': { light: '#F9E6BA', dark: '#241C13' },
+  '--dsw-specific-menu': { light: '#FCEBC5', dark: '#413324' },
   '--dsw-specific-selector': { light: '#F7E5BC', dark: '#3A2D1F' },
   '--dsw-specific-sidebar-fill': { light: '#F2DCA6', dark: '#221A12' },
   '--dsw-specific-sidebar-glass-collapsed-fill': { light: 'transparent', dark: 'rgba(42, 32, 24, 0.72)' },
@@ -233,7 +253,8 @@ body[${ATTR}][${CURSOR_ATTR}] :is(input:not([type='checkbox']):not([type='radio'
   cursor: text;
 }
 
-/* ---- 滚动条:方角木条(透明轨道与角落,避免 Windows 下出现白色滚动条角) ---- */
+/* ---- 滚动条:方角木条(同步 --dsh-scrollbar-width 与透明轨道/角落,避免 Windows 下出现白色滚动条角) ---- */
+body[${ATTR}] { --dsh-scrollbar-width: 10px; }
 body[${ATTR}]::-webkit-scrollbar, body[${ATTR}] ::-webkit-scrollbar { width: 10px; height: 10px; }
 body[${ATTR}]::-webkit-scrollbar-track, body[${ATTR}] ::-webkit-scrollbar-track,
 body[${ATTR}]::-webkit-scrollbar-corner, body[${ATTR}] ::-webkit-scrollbar-corner { background: transparent; }
@@ -251,14 +272,15 @@ body[${ATTR}] [class*='_userStack'] [class*='_bubble'] {
   color: #44121C;
 }
 
-/* ---- 输入框 = 游戏 textBox(亮色填底;暗色只描边,底色走 token)。
-   composer 0.1.2 起把 textarea 换成 Lexical contenteditable,DSH 在卡片上
-   标了 data-composer-card 语义属性,直接锁它(比旧的 :has(textarea) 更稳) ---- */
+/* ---- 输入框 = 游戏 textBox(左缘 0..63 为透明+阴影,64..95 才是木框,
+   四向切片 64 64 64 96 才能合拢四边木框;双模式都裁到 padding-box 防止底色渗入透明角) ---- */
 body[${ATTR}] [data-composer-card] {
-  /* 上缘切片按原图上沿(48)取,越界的 64 会把木纹截成一条橙线 */
-  border: 10px solid transparent;
-  border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 8px 8px 8px 12px;
+  border-image: url('${ASSET}/textbox.png') 64 64 64 96 / 8px 8px 8px 12px stretch;
   border-radius: 0;
+  background-clip: padding-box;
   box-shadow: none;
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [data-composer-card] {
@@ -269,22 +291,43 @@ body[${ATTR}]:not([data-ds-dark-theme]) [data-composer-card] [class*='_placehold
   color: #A97E4F;
 }
 
-/* ---- 弹层:菜单/下拉/对话框(按语义角色锁定;tooltip 太小不上框) ---- */
-body[${ATTR}] :is([role='menu'], [role='listbox']) {
+/* ---- 弹层:DSH 0.3.0 的 MenuSurface([data-menu-material='translucent'])把
+   role=listbox/menu 挪进了内层 viewport,直接把木框挂到外层 MenuSurface 并收掉原生
+   _material 磨砂圆角壳,彻底消除外圈白边与嵌套双框;暗色用 40 32 32 32 裁掉素材内缘的
+   浅奶油高亮像素(#ffe5ba/#ffd284),避免暗底出现刺眼白内边 ---- */
+body[${ATTR}] [data-menu-material='translucent'] > [class*='_material'] { display: none; }
+body[${ATTR}] [data-menu-backing] { border-radius: 0; }
+body[${ATTR}] :is(
+  [data-menu-material='translucent']:not([role='dialog']),
+  :is([role='menu'], [role='listbox']):not([data-menu-material]):not([data-menu-material] *):not([role='dialog'] *)
+) {
   border: 8px solid transparent;
-  border-image: url('${ASSET}/frame-menu.png') 48 / 8px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 8px stretch;
   border-radius: 0;
+  background: var(--dsw-specific-menu);
+  background-clip: padding-box;
   box-shadow: none;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) :is([role='menu'], [role='listbox']) {
+body[${ATTR}]:not([data-ds-dark-theme]) :is(
+  [data-menu-material='translucent']:not([role='dialog']),
+  :is([role='menu'], [role='listbox']):not([data-menu-material]):not([data-menu-material] *):not([role='dialog'] *)
+) {
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 8px stretch;
   background: #FCEBC5;
   background-clip: padding-box;
 }
+body[${ATTR}] [data-menu-material='translucent'] :is([role='menu'], [role='listbox']),
+body[${ATTR}] [role='dialog'] [role='listbox'] {
+  border: 0;
+  border-image: none;
+  box-shadow: none;
+  background: transparent;
+}
 body[${ATTR}] [role='dialog']:not(:has(> [class*='_stage'] > [class*='_mask'])):not([class*='_overlay']) {
   border: 12px solid transparent;
-  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 12px stretch;
   border-radius: 0;
+  background-clip: padding-box;
   box-shadow: none;
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [role='dialog']:not(:has(> [class*='_stage'] > [class*='_mask'])):not([class*='_overlay']) {
@@ -304,14 +347,15 @@ body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) {
 body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > img[class*='_image'] {
   box-sizing: border-box;
   border: 8px solid transparent;
-  border-image: url('${ASSET}/frame-menu.png') 48 / 8px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 8px stretch;
   border-radius: 0;
+  background-clip: padding-box;
   box-shadow: 0 12px 36px rgba(30, 8, 10, 0.45);
 }
 body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > button[class*='_close'] {
   box-sizing: border-box;
-  border: 6px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 6px stretch;
+  border: 5px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 24 fill / 5px stretch;
   border-radius: 0;
   corner-shape: initial;
   background: #FCEBC5;
@@ -322,8 +366,9 @@ body[${ATTR}] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [cla
   filter: brightness(1.06);
 }
 body[${ATTR}][data-ds-dark-theme] [role='dialog']:has(> [class*='_stage'] > [class*='_mask']) > [class*='_stage'] > button[class*='_close'] {
-  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 5px stretch;
   background: #33281D;
+  background-clip: padding-box;
   color: #FFE9C0;
 }
 
@@ -524,6 +569,7 @@ body[${ATTR}] [data-yp-sv-icon='deco-tokens']::before { background-image: url('$
 body[${ATTR}] [data-yp-sv-icon='deco-hammer']::before { background-image: url('${ASSET}/deco-hammer.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-attach']::before { background-image: url('${ASSET}/deco-attach.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-mail']::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon='deco-mail']::before { width: 18px; height: 18px; flex-basis: 18px; }
 body[${ATTR}] [data-yp-sv-icon='deco-star']::before { background-image: url('${ASSET}/deco-star.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-stop']::before { background-image: url('${ASSET}/deco-stop.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-nav-7']::before { background-image: url('${ASSET}/deco-nav-7.png'); }
@@ -602,21 +648,37 @@ body[${ATTR}][data-ds-dark-theme] button[data-session-panel-toggle][data-running
   box-shadow: inset 0 0 0 1px #b3743d;
   color: #F6A828;
 }
-body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-jobs']) svg,
-body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-subagent']) svg,
-body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat']) svg,
-body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-cua']) svg { display: none; }
-body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has(:is([data-plugin='@deepseek-ai/dsh-client-ui-jobs'], [data-plugin='@deepseek-ai/dsh-client-ui-subagent'], [data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat'], [data-plugin='@deepseek-ai/dsh-cua']))::before {
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has(:is(
+  [data-plugin='@deepseek-ai/dsh-client-ui-jobs'],
+  [data-plugin='@deepseek-ai/dsh-client-ui-subagent'],
+  [data-plugin='@deepseek-ai/dsh-client-ui-agent-team'],
+  [data-plugin='@deepseek-ai/dsh-client-ui-sidechat'],
+  [data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat'],
+  [data-plugin='@deepseek-ai/dsh-experimental-client-ui-forge'],
+  [data-plugin='@deepseek-ai/dsh-cua']
+)) svg { display: none; }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has(:is(
+  [data-plugin='@deepseek-ai/dsh-client-ui-jobs'],
+  [data-plugin='@deepseek-ai/dsh-client-ui-subagent'],
+  [data-plugin='@deepseek-ai/dsh-client-ui-agent-team'],
+  [data-plugin='@deepseek-ai/dsh-client-ui-sidechat'],
+  [data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat'],
+  [data-plugin='@deepseek-ai/dsh-experimental-client-ui-forge'],
+  [data-plugin='@deepseek-ai/dsh-cua']
+))::before {
   content: '';
   display: block;
   width: 15px;
   height: 15px;
-  background: center / contain no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
   image-rendering: pixelated;
 }
 body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-jobs'])::before { background-image: url('${ASSET}/deco-hammer.png'); }
-body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-client-ui-subagent'])::before { background-image: url('${ASSET}/deco-team.png'); }
-body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat'])::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has(:is([data-plugin='@deepseek-ai/dsh-client-ui-subagent'], [data-plugin='@deepseek-ai/dsh-client-ui-agent-team']))::before { background-image: url('${ASSET}/deco-team.png'); }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has(:is([data-plugin='@deepseek-ai/dsh-client-ui-sidechat'], [data-plugin='@deepseek-ai/dsh-experimental-client-ui-sidechat']))::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-experimental-client-ui-forge'])::before { background-image: url('${ASSET}/deco-search.png'); }
 body[${ATTR}] button[data-session-panel-toggle] [class*='_icon']:has([data-plugin='@deepseek-ai/dsh-cua'])::before { background-image: url('${ASSET}/deco-gear.png'); }
 /* 活动面板角钮:任务感叹号(深棕,开面板/有脉冲时点亮成任务黄) */
 body[${ATTR}] .yp-act-btn svg { display: none; }
@@ -645,7 +707,7 @@ body[${ATTR}]:not([data-ds-dark-theme]) .yp-act-panel { background: #fdf3d8; bac
 body[${ATTR}][data-ds-dark-theme] .yp-act-panel {
   background: #2b1e14;
   background-clip: padding-box;
-  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 12px stretch;
 }
 body[${ATTR}] .yp-act-title, body[${ATTR}] .yp-act-section-head { color: #7A4632; font-weight: 600; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-title, body[${ATTR}][data-ds-dark-theme] .yp-act-section-head { color: #E8B36A; }
@@ -687,8 +749,8 @@ body[${ATTR}][data-ds-dark-theme] .yp-diffpill-del { color: #e08070; }
 /* ---- 官方工作区改动/交付卡片:rc.1把每轮文件变化放进新的 data-changed-files
    卡片。它们原生使用圆角中性卡，在像素木框场景中需要沿用同一套边框和层次。 */
 body[${ATTR}] [data-changed-files], body[${ATTR}] [data-presented-file] {
-  border: 7px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border: 6px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 6px stretch;
   border-radius: 0;
   background: #FFF4D2;
   background-clip: padding-box;
@@ -714,12 +776,15 @@ body[${ATTR}] [data-presented-file] [class*='description'] { color: #8A5A3C; }
 body[${ATTR}] [data-changed-files] [class*='row']:hover,
 body[${ATTR}] [data-changed-files] [class*='header']:hover,
 body[${ATTR}] [data-changed-files] [class*='toggle']:hover,
-body[${ATTR}] [data-presented-file]:hover { background: #F2D99E; }
+body[${ATTR}] [data-presented-file]:hover { background-color: #F2D99E; }
 body[${ATTR}] [data-changed-files] [class*='added'] { color: #2F7A1E; }
 body[${ATTR}] [data-changed-files] [class*='deleted'] { color: #B3402E; }
 body[${ATTR}][data-ds-dark-theme] [data-changed-files],
 body[${ATTR}][data-ds-dark-theme] [data-presented-file] {
-  background: #2B1E14; color: #F3E2B6; border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  background: #2B1E14;
+  background-clip: padding-box;
+  color: #F3E2B6;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 6px stretch;
   box-shadow: 4px 4px 0 rgba(0, 0, 0, .45);
 }
 body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='header'],
@@ -734,7 +799,7 @@ body[${ATTR}][data-ds-dark-theme] [data-presented-file] [class*='description'] {
 body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='row']:hover,
 body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='header']:hover,
 body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='toggle']:hover,
-body[${ATTR}][data-ds-dark-theme] [data-presented-file]:hover { background: #493524; }
+body[${ATTR}][data-ds-dark-theme] [data-presented-file]:hover { background-color: #493524; }
 body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='added'] { color: #8FD45A; }
 body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='deleted'] { color: #E08070; }
 
@@ -742,8 +807,8 @@ body[${ATTR}][data-ds-dark-theme] [data-changed-files] [class*='deleted'] { colo
    时会从星露谷画面里跳出一张圆角白卡。导航点沿用官方的虚拟列表和
    ui-optimize 的涟漪宽度,这里只补像素色与卡片内的两级文字。 ---- */
 body[${ATTR}] nav:has([class*='_marks']) > [role='tooltip'][class*='_preview'] {
-  border: 7px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border: 6px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 6px stretch;
   border-radius: 0;
   background: #FFF4D2;
   background-clip: padding-box;
@@ -772,7 +837,8 @@ body[${ATTR}] nav:has([class*='_marks']) [class*='_markPreview']::before {
 }
 body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) > [role='tooltip'][class*='_preview'] {
   background: #2B1E14;
-  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  background-clip: padding-box;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 6px stretch;
   box-shadow: 5px 5px 0 rgba(0, 0, 0, .45);
   color: #F3E2B6;
 }
@@ -812,7 +878,7 @@ body[${ATTR}] [data-session-panel] {
   padding: 6px 8px;
 }
 body[${ATTR}][data-ds-dark-theme] [data-session-panel] {
-  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 12px stretch;
   background: #2b1e14;
   background-clip: padding-box;
   box-shadow: 8px 8px 0 rgba(0, 0, 0, .45);
@@ -927,12 +993,42 @@ body[${ATTR}] button[role='switch'][class*='_switch']:not(.yp-switch):not([hidde
   filter: none;
 }
 
-/* ---- 自家设置卡片:迷你木框 ---- */
+/* ---- 自家设置卡片与输入控件:纯净木框(裁掉亮奶油内环,不留白边),控件统一像素方角 ---- */
 body[${ATTR}] .yp-card {
-  border: 7px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 7px 6px 6px 6px;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 7px 6px 6px 6px stretch;
   border-radius: 0;
+  background-clip: padding-box;
 }
+body[${ATTR}] .yp-chip,
+body[${ATTR}] .yp-input,
+body[${ATTR}] .yp-save,
+body[${ATTR}] .yp-sr-doc-edit { border-radius: 0; }
+body[${ATTR}] .yp-gitcard { border-radius: 0; }
+body[${ATTR}] .yp-gitpop,
+body[${ATTR}] .yp-gitmenu,
+body[${ATTR}] .yp-gitpanel {
+  border: 10px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 10px stretch;
+  border-radius: 0;
+  background-clip: padding-box;
+  box-shadow: none;
+}
+body[${ATTR}]:not([data-ds-dark-theme]) .yp-gitpop,
+body[${ATTR}]:not([data-ds-dark-theme]) .yp-gitmenu,
+body[${ATTR}]:not([data-ds-dark-theme]) .yp-gitpanel {
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 10px stretch;
+  background: #FCEBC5;
+  background-clip: padding-box;
+}
+body[${ATTR}] .yp-gitcommit,
+body[${ATTR}] .yp-gitpush,
+body[${ATTR}] .yp-gitmenu-filter,
+body[${ATTR}] .yp-gitmenu-item,
+body[${ATTR}] .yp-gitrow,
+body[${ATTR}] .yp-gitbadge { border-radius: 0; }
 body[${ATTR}] .yp-upd-btn,
 body[${ATTR}] .yp-upd-badge,
 body[${ATTR}] .yp-upd-bar,
@@ -954,15 +1050,20 @@ body[${ATTR}][data-ds-dark-theme] .yp-upd-btn-primary {
 }
 body[${ATTR}][data-ds-dark-theme] .yp-upd-btn-primary:hover:not(:disabled) { background: #FFC96E; color: #1F140C; opacity: 1; }
 body[${ATTR}] .yp-upd-fill { background: linear-gradient(90deg, #E08914, #FFB84D); }
-/* 工作台终端的 shell 选单与页签改名框:同一套迷你木框 / 方角 */
+/* 工作台终端的 shell 选单与页签改名框:同一套木框 / 方角 */
 body[${ATTR}] .yp-wb-termmenu {
-  border: 7px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border: 8px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 8px stretch;
   border-radius: 0;
   box-shadow: none;
-  background: none;
+  background: #FCEBC5;
+  background-clip: padding-box;
 }
-body[${ATTR}][data-ds-dark-theme] .yp-wb-termmenu { border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch; background: var(--dsw-alias-bg-layer-3); }
+body[${ATTR}][data-ds-dark-theme] .yp-wb-termmenu {
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 8px stretch;
+  background: var(--dsw-alias-bg-layer-3);
+  background-clip: padding-box;
+}
 body[${ATTR}] .yp-wb-termmenu-item { border-radius: 0; }
 body[${ATTR}] .yp-wb-termmenu-item:hover { background: rgba(224, 137, 20, .16); }
 body[${ATTR}] .yp-wb-termrename { border-radius: 0; }
@@ -981,7 +1082,7 @@ body[${ATTR}] .yp-wb {
   color: #5A3A24;
 }
 body[${ATTR}][data-ds-dark-theme] .yp-wb {
-  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 12px stretch;
   background: #2B1E14;
   background-clip: padding-box;
   color: #E8D9B8;
@@ -1063,15 +1164,17 @@ body[${ATTR}] .yp-wb-sub,
 body[${ATTR}] .yp-wb-size,
 body[${ATTR}] .yp-wb-lncol { color: #A0774A; }
 body[${ATTR}] .yp-wb-menu {
-  border: 7px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 7px stretch;
+  border: 8px solid transparent;
+  border-image: url('${ASSET}/frame-menu.png') 48 fill / 8px stretch;
   border-radius: 0;
   box-shadow: none;
-  background: none;
+  background: #FCEBC5;
+  background-clip: padding-box;
 }
 body[${ATTR}][data-ds-dark-theme] .yp-wb-menu {
-  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 8px stretch;
   background: #33261B;
+  background-clip: padding-box;
 }
 body[${ATTR}] .yp-wb-menuitem { border-radius: 0; color: #5A3A24; }
 body[${ATTR}] .yp-wb-menuitem:hover { background: rgba(224, 137, 20, .16); }
@@ -1132,25 +1235,28 @@ body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'][aria-selected='tr
 body[${ATTR}] .yp-arch-del {
   border-radius: 0;
   border: 4px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 24 fill / 4px stretch;
   min-height: 24px;
   padding: 1px 6px;
   background: #F5DDA4;
+  background-clip: padding-box;
   color: #A3352A;
 }
 body[${ATTR}] .yp-arch-del:hover { color: #7A201D; filter: brightness(1.06); }
 body[${ATTR}] .yp-arch-del[data-armed] {
-  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
+  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
   background: #A3352A;
+  background-clip: padding-box;
   color: #FFF2D6;
 }
 body[${ATTR}] .yp-arch-del:focus-visible { outline: 2px solid #E08914; outline-offset: 2px; }
 body[${ATTR}][data-ds-dark-theme] .yp-arch-del {
-  border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 4px stretch;
   background: #38271C;
+  background-clip: padding-box;
   color: #FFB398;
 }
-body[${ATTR}][data-ds-dark-theme] .yp-arch-del[data-armed] { background: #842B24; color: #FFF2D6; }
+body[${ATTR}][data-ds-dark-theme] .yp-arch-del[data-armed] { border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 4px stretch; background-color: #842B24; color: #FFF2D6; }
 
 /* ---- 思考强度滑块 → 凹槽轨道(选项菜单滑块本尊)+ 品质星把手(关闭=暗星、
    低=银、中=金、最高=紫铱,滑到哪档星升到哪个品质)+ 夜空填充(原创像素夜空
@@ -1158,15 +1264,20 @@ body[${ATTR}][data-ds-dark-theme] .yp-arch-del[data-armed] { background: #842B24
 body[${ATTR}] .yp-seat { --yp-r: 18px; --yp-glow: 224, 137, 20; }
 body[${ATTR}] .yp-seat-trigger {
   height: 32px;
-  border: 6px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  border: 4px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
   border-radius: 0;
   background: none;
+  background-clip: padding-box;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-seat-trigger {
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 4px stretch;
 }
 body[${ATTR}] .yp-seat-pop {
   border: 12px solid transparent;
-  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 12px stretch;
   border-radius: 0;
+  background-clip: padding-box;
   box-shadow: none;
 }
 /* 深色:只套木框,内芯留给随主题走的 layer-3 底色;浅色才用框图自带的奶油芯(带不透明兜底防图片未就绪透底) */
@@ -1210,17 +1321,21 @@ body[${ATTR}] .yp-seat-fill {
 body[${ATTR}] .yp-seat-model:hover { background: rgba(224, 137, 20, .12); }
 body[${ATTR}] .yp-seat-model-effort { color: #E08914; }
 body[${ATTR}] .yp-seat-refresh {
-  border: 5px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 / 5px stretch;
+  border: 4px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
   border-radius: 0;
   width: 28px;
   height: 28px;
   color: #7A4632;
   background: none;
+  background-clip: padding-box;
 }
-body[${ATTR}] .yp-seat-refresh:hover:not(:disabled) { background: rgba(224, 137, 20, .16); color: #44121C; }
-body[${ATTR}][data-ds-dark-theme] .yp-seat-refresh { color: #DFC298; }
-body[${ATTR}][data-ds-dark-theme] .yp-seat-refresh:hover:not(:disabled) { background: rgba(232, 179, 106, .16); color: #FFE9C0; }
+body[${ATTR}] .yp-seat-refresh:hover:not(:disabled) { background-color: rgba(224, 137, 20, .16); color: #44121C; }
+body[${ATTR}][data-ds-dark-theme] .yp-seat-refresh {
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 4px stretch;
+  color: #DFC298;
+}
+body[${ATTR}][data-ds-dark-theme] .yp-seat-refresh:hover:not(:disabled) { background-color: rgba(232, 179, 106, .16); color: #FFE9C0; }
 body[${ATTR}] .yp-seat-team-toggle {
   border: none;
   border-image: none;
@@ -1398,8 +1513,9 @@ body[${ATTR}] .yp-seat-check { color: #E08914; }
 body[${ATTR}] [data-sidebar-right-panel][data-sidebar-right-open] {
   box-sizing: border-box;
   border: 12px solid transparent;
-  border-image: url('${ASSET}/frame-menu.png') 48 / 12px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 12px stretch;
   border-radius: 0;
+  background-clip: padding-box;
   box-shadow: none;
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [data-sidebar-right-panel][data-sidebar-right-open] {
@@ -1440,12 +1556,50 @@ body[${ATTR}] [class*='_cardWorkspaceTrigger']::after {
 }
 body[${ATTR}] [class*='_cardWorkspaceTrigger']:hover::after { background: #E08914; }
 body[${ATTR}] [class*='_cardWorkspaceTrigger']:hover { background: rgba(224, 137, 20, .08); }
-/* 侧栏起始页的入口卡片:迷你木框。用语义属性定位真正入口,避免咬到 0.3.0 外层 _entryCell 及同前缀子元素 */
+/* 侧栏起始页的入口卡片:纯净木框(用语义属性定位真正入口,避免咬到外层 _entryCell 及同前缀子元素)
+   + 补齐星露谷像素图标,避免右侧栏起始页只剩扁平线框图标 */
 body[${ATTR}] [class*='_rightbarCol'] :is([data-sidebar-right-guide-entry], [class*='_moreAnchor'] > [class*='_entry']) {
-  border: 7px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 / 7px stretch;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 7px 6px 6px 6px;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 7px 6px 6px 6px stretch;
   border-radius: 0;
+  background-clip: padding-box;
 }
+body[${ATTR}] [class*='_rightbarCol'] :is(
+  [data-sidebar-right-guide-entry='files'],
+  [data-sidebar-right-guide-entry='terminal'],
+  [data-sidebar-right-guide-entry='browser'],
+  [data-sidebar-right-guide-entry='yp-git'],
+  [data-sidebar-right-guide-entry='yp-browser'],
+  [data-sidebar-right-guide-entry='sidechat'],
+  [class*='_moreAnchor'] > [class*='_entry']
+) :is([class*='_entryIcon'], [class*='_icon']) svg { display: none; }
+body[${ATTR}] [class*='_rightbarCol'] :is(
+  [data-sidebar-right-guide-entry='files'],
+  [data-sidebar-right-guide-entry='terminal'],
+  [data-sidebar-right-guide-entry='browser'],
+  [data-sidebar-right-guide-entry='yp-git'],
+  [data-sidebar-right-guide-entry='yp-browser'],
+  [data-sidebar-right-guide-entry='sidechat'],
+  [class*='_moreAnchor'] > [class*='_entry']
+) :is([class*='_entryIcon'], [class*='_icon'])::before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='files'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='terminal'] :is([class*='_entryIcon'], [class*='_icon'])::before { background-image: url('${ASSET}/deco-command.png'); }
+body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='browser'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='yp-git'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='yp-browser'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='sidechat'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-mail.png'); }
+body[${ATTR}] [class*='_rightbarCol'] [class*='_moreAnchor'] > [class*='_entry'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-nav-7.png'); }
 /* 文件树 / 文本预览:行去圆角,悬停与选中用像素橙 */
 body[${ATTR}] [class*='_rightbarCol'] :is([class*='_row'], [class*='_item'], [class*='_line']) {
   border-radius: 0;
@@ -1469,21 +1623,25 @@ body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-
   min-height: 26px;
   margin: 0;
   padding: 0 9px;
-  border: 6px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  border: 4px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
   border-radius: 0;
   background: none;
+  background-clip: padding-box;
   color: var(--dsw-alias-label-secondary);
   font-weight: 500;
 }
 body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab']::after,
 body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab']::before { display: none; }
-body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab']:hover { background: rgba(224, 137, 20, .1); }
+body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab']:hover { background-color: rgba(224, 137, 20, .1); }
 body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab'][aria-selected='true'] {
   border-top-color: transparent;
-  background: rgba(224, 137, 20, .18);
+  background-color: rgba(224, 137, 20, .18);
   color: #E08914;
   font-weight: 700;
+}
+body[${ATTR}][data-ds-dark-theme] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-tabs]) > [role='tab'] {
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 4px stretch;
 }
 /* ---- 轨迹页(0.1.6 新增 ui-trajectory:工具条 + 泳道图 + 事件账本)。原生是圆角药丸
    与平色条,和木框对话区并排不像一家。锚点:工具条用 :has(_searchInput) 认,账本行用
@@ -1494,25 +1652,34 @@ body[${ATTR}] :is(header[class*='_header'] [class*='_tabs'], [data-conversation-
 body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) :is(button[class*='_toggle'], button[class*='_action'], button[class*='_control']):not([hidden]) {
   min-height: 22px;
   padding: 0 3px;
-  border: 5px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 / 5px stretch;
+  border: 4px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 24 / 4px stretch;
   border-radius: 0;
   background: none;
+  background-clip: padding-box;
   color: var(--dsw-alias-label-secondary);
 }
 body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) :is(button[aria-pressed='true'], button[aria-checked='true']) {
   color: #E08914;
   background: rgba(224, 137, 20, .16);
+  background-clip: padding-box;
+}
+body[${ATTR}][data-ds-dark-theme] [role='toolbar']:has([class*='_searchInput']) :is(button[class*='_toggle'], button[class*='_action'], button[class*='_control']):not([hidden]) {
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 4px stretch;
 }
 body[${ATTR}] [role='toolbar']:has([class*='_searchInput']) [class*='_search']:has(> [class*='_searchInput']) {
-  border: 8px solid transparent;
-  border-image: url('${ASSET}/textbox.png') 48 64 48 / 8px 8px 6px stretch;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 6px 6px 6px 9px;
+  border-image: url('${ASSET}/textbox.png') 64 64 64 96 / 6px 6px 6px 9px stretch;
   border-radius: 0;
   background: none;
+  background-clip: padding-box;
   box-shadow: none;
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [role='toolbar']:has([class*='_searchInput']) [class*='_search']:has(> [class*='_searchInput']) {
-  border-image: url('${ASSET}/textbox.png') 48 64 48 fill / 8px 8px 6px stretch;
+  background: #FFEFC6;
+  background-clip: padding-box;
 }
 /* 泳道图:色条去圆角、描一圈暗边成像素条;轮次分界线改木色虚线 */
 body[${ATTR}] [class*='_plot'] [class*='_lanes'] [class*='_span'] {
@@ -1587,17 +1754,18 @@ body[${ATTR}] [data-yp-turn-status] {
   min-height: 26px;
   padding: 1px 10px 1px 6px;
   gap: 6px;
-  border: 6px solid transparent;
-  border-image: url('${ASSET}/frame-mini.png') 40 fill / 6px stretch;
+  border: 5px solid transparent;
+  border-image: url('${ASSET}/frame-mini.png') 24 fill / 5px stretch;
   border-radius: 0;
   background: none;
+  background-clip: padding-box;
   color: #5B2B2A;
   -webkit-text-fill-color: #5B2B2A;
   animation: none;
 }
 body[${ATTR}] [data-yp-turn-status] > * { display: none; }
 body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status] {
-  border-image: url('${ASSET}/frame-mini.png') 40 / 6px stretch;
+  border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 5px stretch;
   background: #2B211C;
   background-clip: padding-box;
   color: #F3E2B6;
@@ -1676,9 +1844,12 @@ body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
 /* ---- 提问卡(ask_user_question):0.2.0 起它占住输入框的位置,用同一块 textBox 木框;
    选项、按钮去圆角,「推荐」徽章换成琥珀色 ---- */
 body[${ATTR}] [data-question-key] section[class*='_card'] {
-  border: 10px solid transparent;
-  border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
+  border-style: solid;
+  border-color: transparent;
+  border-width: 8px 8px 8px 12px;
+  border-image: url('${ASSET}/textbox.png') 64 64 64 96 / 8px 8px 8px 12px stretch;
   border-radius: 0;
+  background-clip: padding-box;
   box-shadow: none;
 }
 body[${ATTR}]:not([data-ds-dark-theme]) [data-question-key] section[class*='_card'] { background: #FFEFC6; background-clip: padding-box; }
@@ -1693,6 +1864,21 @@ body[${ATTR}][data-ds-dark-theme] section[data-turn-trigger] { box-shadow: inset
 body[${ATTR}] [data-open-target] { border-radius: 0; box-shadow: inset 0 0 0 1px rgba(139, 69, 19, 0.4); }
 body[${ATTR}] [data-open-target] > button { border-radius: 0; }
 body[${ATTR}][data-ds-dark-theme] [data-open-target] { box-shadow: inset 0 0 0 1px rgba(232, 179, 106, 0.35); }
+
+/* ---- 原生表单控件:滑块与复选框跟随星露谷暖琥珀色,避免系统亮蓝/纯白突兀 ---- */
+body[${ATTR}] :is(input[type='range'], input[type='checkbox'], input[type='radio']) { accent-color: #E08914; }
+body[${ATTR}][data-ds-dark-theme] :is(input[type='range'], input[type='checkbox'], input[type='radio']) { accent-color: #FFB84D; }
+body[${ATTR}] input[type='checkbox']:not(:checked) {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1.5px solid #8A5A3C;
+  border-radius: 0;
+  background: #F9E6BA;
+}
+body[${ATTR}][data-ds-dark-theme] input[type='checkbox']:not(:checked) {
+  border-color: #B5874F;
+  background: #2A2018;
+}
 
 /* ---- 点睛 ---- */
 body[${ATTR}] ::selection { background: rgba(250, 147, 5, 0.45); }

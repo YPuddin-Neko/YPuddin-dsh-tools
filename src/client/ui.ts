@@ -67,7 +67,7 @@ body[data-ds-dark-theme] .yp-upd-msg.is-warn{color:var(--dsw-alias-state-warn-pr
 .yp-field{display:flex;flex-direction:column;gap:6px;padding:12px 0}
 .yp-field+.yp-field{border-top:1px solid var(--dsw-alias-border-l2)}
 .yp-label{font-size:13px;font-weight:500;line-height:1.5;color:var(--dsw-alias-label-primary)}
-.yp-input{height:34px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary)}
+.yp-input{box-sizing:border-box;min-width:0;max-width:100%;height:34px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);font:inherit;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary)}
 .yp-input:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary)}
 .yp-input:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}
 textarea.yp-input{height:auto;min-height:88px;padding:8px 12px;resize:vertical}

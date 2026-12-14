@@ -22,7 +22,7 @@ const PRESETS: Record<string, string> = {
 }
 const MENU_ACTIONS: Record<string, string> = {
   '设置': 'deco-gear', 'settings': 'deco-gear',
-  '意见反馈': 'deco-mail', 'feedback': 'deco-mail',
+  '意见反馈': 'deco-mail', 'feedback': 'deco-mail', '反馈': 'deco-mail',
   '联系我们': 'deco-mail', 'contact us': 'deco-mail',
   '登录': 'deco-star', 'sign in': 'deco-star',
   '退出登录': 'deco-stop', 'sign out': 'deco-stop',
@@ -31,9 +31,13 @@ const MENU_ACTIONS: Record<string, string> = {
   '插件': 'deco-command', 'plugins': 'deco-command',
   '自动化任务': 'deco-coffee', 'automation tasks': 'deco-coffee',
   '代码评审': 'deco-search', 'code review': 'deco-search',
+  '连接器': 'deco-mail', 'connectors': 'deco-mail',
   '安装第三方插件': 'deco-attach', 'install a third-party plugin': 'deco-attach',
   '让 agent 创建插件': 'deco-hammer', 'let the agent create a plugin': 'deco-hammer',
   '复制 session id': 'deco-attach', 'copy session id': 'deco-attach',
+  '复制会话为 markdown': 'deco-attach', 'copy conversation as markdown': 'deco-attach',
+  '下载 session 日志': 'deco-chest', 'download session log': 'deco-chest',
+  '在应用中打开': 'deco-chest-open', 'open in app': 'deco-chest-open',
   '复制文件路径': 'deco-attach', 'copy file path': 'deco-attach',
   '复制文件夹路径': 'deco-attach', 'copy folder path': 'deco-attach',
   '重命名': 'deco-hammer', 'rename': 'deco-hammer',
@@ -79,6 +83,9 @@ export function installStardewIcons(): () => void {
     }
     for (const glyph of document.querySelectorAll("button:is([aria-label='代码评审'], [aria-label='Code review']) [class*='_panelGlyph']")) {
       setIcon(glyph, 'deco-search')
+    }
+    for (const glyph of document.querySelectorAll("button:is([aria-label='连接器'], [aria-label='Connectors']) [class*='_panelGlyph']")) {
+      setIcon(glyph, 'deco-mail')
     }
     for (const glyph of document.querySelectorAll("button[class*='_panelRow']:is([aria-label='更多'], [aria-label='More']) [class*='_panelGlyph']")) {
       setIcon(glyph, 'deco-nav-7')

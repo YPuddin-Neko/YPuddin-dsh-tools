@@ -64,7 +64,7 @@ const PIP_CSS = `
 .yp-pip-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yp-pip-btn { flex: 0 0 auto; cursor: pointer; opacity: 0.65; font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 4px; }
 .yp-pip-btn:hover { opacity: 1; background: rgba(127, 127, 127, 0.2); }
-.yp-pip-screen { position: relative; width: 100%; aspect-ratio: 16 / 10; background: #fff; }
+.yp-pip-screen { position: relative; width: 100%; aspect-ratio: 16 / 10; background: var(--dsw-alias-bg-layer-1, #1b1b1d); }
 .yp-pip-resize { position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px; cursor: nwse-resize; z-index: 2; opacity: 0.5; }
 .yp-pip-resize::after { content: ''; position: absolute; right: 1px; bottom: 1px; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; }
 .yp-pip-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }

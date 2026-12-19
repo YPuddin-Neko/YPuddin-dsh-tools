@@ -1838,19 +1838,35 @@ body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
   body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after { background-image: none; color: #F3E2B6; -webkit-text-fill-color: #F3E2B6; }
 }
 
-/* ---- 提问卡(ask_user_question):0.2.0 起它占住输入框的位置,用同一块 textBox 木框;
-   选项、按钮去圆角,「推荐」徽章换成琥珀色 ---- */
-body[${ATTR}] [data-question-key] section[class*='_card'] {
+/* 提问与审批共用输入框木框，倒计时和风险提示沿用宿主交互。 */
+body[${ATTR}] :is([data-question-key] section, [data-approval-key] > div)[class*='_card'] {
   border: 10px solid transparent;
   border-image: url('${ASSET}/textbox.png') 48 64 48 / 10px 10px 8px stretch;
   border-radius: 0;
   background-clip: padding-box;
   box-shadow: none;
 }
-body[${ATTR}]:not([data-ds-dark-theme]) [data-question-key] section[class*='_card'] { background: #FFEFC6; background-clip: padding-box; }
-body[${ATTR}] [data-question-key] :is([class*='_option'], [class*='_customRow'], button) { border-radius: 0; }
-body[${ATTR}] [data-question-key] [class*='_badge'] { border-radius: 0; background: #F7C061; color: #5B2B2A; }
-body[${ATTR}][data-ds-dark-theme] [data-question-key] [class*='_badge'] { background: #5A462E; color: #FFE9C0; }
+body[${ATTR}]:not([data-ds-dark-theme]) :is([data-question-key] section, [data-approval-key] > div)[class*='_card'] { background-color: #FFEFC6; }
+body[${ATTR}] [data-question-key] :is([class*='_option'], [class*='_customRow'], button),
+body[${ATTR}] [data-approval-key] button { border-radius: 0; }
+body[${ATTR}] [data-question-key] :is([class*='_badge'], [class*='_waitStatus']),
+body[${ATTR}] [data-approval-key] :is([class*='_strip'], [data-tone='warning']) {
+  border-radius: 0;
+  background: #F7C061;
+  color: #5B2B2A;
+}
+body[${ATTR}][data-ds-dark-theme] [data-question-key] :is([class*='_badge'], [class*='_waitStatus']),
+body[${ATTR}][data-ds-dark-theme] [data-approval-key] :is([class*='_strip'], [data-tone='warning']) { background: #5A462E; color: #FFE9C0; }
+body[${ATTR}] [data-question-key] [class*='_waitStatus'] { padding-inline: 6px; font-variant-numeric: tabular-nums; }
+body[${ATTR}] [data-approval-key] [class*='_actions'] { max-width: 100%; flex-wrap: wrap; }
+body[${ATTR}] [data-approval-key] [class*='_reject']:not(:hover):not(:disabled) { color: var(--dsw-alias-label-primary); }
+body[${ATTR}] [data-approval-key] [data-tone='warning'] svg[data-icon='dsw-icon-warning-outline-regular'] {
+  width: 16px;
+  height: 16px;
+  background: url('${ASSET}/deco-excl.png') center / contain no-repeat;
+  color: transparent;
+  image-rendering: pixelated;
+}
 
 /* ---- 非用户触发的轮次卡(后台任务状态更新、定时消息)和「用…打开」分体按钮:
    底色已走令牌,这里只去圆角、补一道细木色描边 ---- */

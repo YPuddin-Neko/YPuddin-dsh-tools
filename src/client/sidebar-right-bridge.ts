@@ -11,7 +11,10 @@
 
 import { createElement as h, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {
+  ISidebarRight, SidebarRightNavigator, SidebarRightTabDefinition, UseSidebarRightTabInfo,
+} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteAccessStore, Slots } from './store.ts'
 import { buildGitPanel } from './workbench-git.ts'
 import { buildWebPanel } from './workbench-web.ts'
@@ -100,26 +103,11 @@ interface SidebarRightTabsLike {
   register(definition: SidebarRightTabDefinition): () => void
 }
 
-interface SidebarRightControllerLike {
-  openTab(kind: string, options?: { params?: Record<string, unknown>; preferNewPane?: boolean }): void
-  openTabIn?(sessionId: string, kind: string, options?: { params?: Record<string, unknown>; preferNewPane?: boolean }): void
-  openResource?(address: string): void
-}
-
-interface TabInfoSnapshot {
-  tab: {
-    id: string
-    visible?: boolean
-    navigation?: {
-      params?: Record<string, unknown>
-      revision?: number
-    }
-  }
-}
+type SidebarRightControllerLike = Pick<ISidebarRight, 'openTab'> & Pick<SidebarRightNavigator, 'openResourceIn'>
 
 interface TabSlotProps {
-  sessionId: string
-  useTabInfo?: () => TabInfoSnapshot
+  sessionId: SessionId
+  useTabInfo: UseSidebarRightTabInfo
 }
 
 function BrowserGuideIcon(): ReactNode {
@@ -149,7 +137,7 @@ function relFromAbsolute(absPath: string, cwd: string | undefined): string | und
 function NativeBrowserTabBody(props: TabSlotProps): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<ReturnType<typeof buildWebPanel> | undefined>(undefined)
-  const visible = props.useTabInfo?.().tab.visible !== false
+  const { visible } = props.useTabInfo().tab
 
   useEffect(() => {
     const host = hostRef.current
@@ -177,9 +165,7 @@ function NativeGitTabBody(props: TabSlotProps & { getDirectory: () => string | u
   const hostRef = useRef<HTMLDivElement | null>(null)
   const panelRef = useRef<ReturnType<typeof buildGitPanel> | undefined>(undefined)
   const [status, setStatus] = useState<{ text: string; kind: 'info' | 'error' } | undefined>(undefined)
-  const info = props.useTabInfo?.()
-  const visible = info?.tab.visible !== false
-  const revision = info?.tab.navigation?.revision ?? 0
+  const { visible, navigation: { revision } } = props.useTabInfo().tab
 
   useEffect(() => {
     const host = hostRef.current
@@ -208,17 +194,15 @@ function NativeGitTabBody(props: TabSlotProps & { getDirectory: () => string | u
     status !== undefined ? h('p', { className: 'yp-wb-status', 'data-kind': status.kind }, status.text) : null)
 }
 
-function NativeEditorTitle(props: TabSlotProps): ReactNode {
-  const rel = typeof props.useTabInfo?.().tab.navigation?.params?.rel === 'string'
-    ? String(props.useTabInfo?.().tab.navigation?.params?.rel)
-    : ''
-  const base = rel.split('/').pop()
-  return base ? `编辑 ${base}` : '编辑文件'
+// DSH restores a tab's resource address after reload, but not navigation.params.
+function editorPrefix(sessionId: SessionId): string {
+  return `dsh-resource://yp-editor/session/${encodeURIComponent(sessionId)}/`
 }
 
 function NativeEditorTabBody(props: TabSlotProps): ReactNode {
-  const params = props.useTabInfo?.().tab.navigation?.params
-  const rel = typeof params?.rel === 'string' ? params.rel : ''
+  const { address } = props.useTabInfo().tab.navigation
+  const prefix = editorPrefix(props.sessionId)
+  const rel = address.startsWith(prefix) ? decodeURIComponent(address.slice(prefix.length)) : ''
   const [content, setContent] = useState('')
   const [savedContent, setSavedContent] = useState('')
   const [loading, setLoading] = useState(false)
@@ -316,9 +300,9 @@ function NativeEditorTabBody(props: TabSlotProps): ReactNode {
 
 function DocumentEditAction(props: {
   absolutePath?: string
-  sessionId?: string
+  sessionId?: SessionId
   getDirectory: () => string | undefined
-  openEditor: (sessionId: string, rel: string) => void
+  openEditor: (sessionId: SessionId, rel: string) => void
 }): ReactNode {
   if (!props.absolutePath || !props.sessionId) return null
   const rel = relFromAbsolute(props.absolutePath, props.getDirectory())
@@ -360,12 +344,9 @@ export function installSidebarRightBridge(
     const clearWb = (): void => { for (const d of wbDisposers) d(); wbDisposers = [] }
     const clearGit = (): void => { for (const d of gitDisposers) d(); gitDisposers = [] }
 
-    const openEditor = (sessionId: string, rel: string): void => {
-      if (typeof sidebarRight.openTabIn === 'function') {
-        sidebarRight.openTabIn(sessionId, 'yp-editor', { params: { rel } })
-      } else {
-        sidebarRight.openTab('yp-editor', { params: { rel } })
-      }
+    const openEditor = (sessionId: SessionId, rel: string): void => {
+      const address = editorPrefix(sessionId) + rel.split('/').map(encodeURIComponent).join('/')
+      sidebarRight.openResourceIn(sessionId, address, { kind: 'yp-editor' })
     }
 
     const sync = (): void => {
@@ -395,17 +376,13 @@ export function installSidebarRightBridge(
           tabs.register({
             id: EDITOR_TAB_ID,
             kind: 'yp-editor',
-            multiple: true,
-            title: () => '编辑文件',
+            keepMounted: true,
+            title: address => `编辑 ${decodeURIComponent(address.slice(address.lastIndexOf('/') + 1))}`,
           }),
           slots.inject('sidebar.right.pane.tab', () => slots.register({
             name: 'sidebar.right.pane.tab',
             key: EDITOR_TAB_ID,
           }, NativeEditorTabBody)),
-          slots.inject('sidebar.right.pane.tab.title', () => slots.register({
-            name: 'sidebar.right.pane.tab.title',
-            key: EDITOR_TAB_ID,
-          }, NativeEditorTitle)),
           slots.inject('sidebar.right.tab.document.actions', () => slots.register({
             name: 'sidebar.right.tab.document.actions',
             id: 'ypuddin-edit-file',

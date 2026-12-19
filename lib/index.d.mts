@@ -18,7 +18,7 @@ declare const SETTINGS_NAMESPACE: SettingsNamespace;
 /** Web route the browser half reads and writes this plugin's settings through. */
 declare const CONFIG_ROUTE_PATH = "/ypuddin/settings";
 //#endregion
-//#region ../dsh-0.3.0-rc.2/vendor/cosmokit/lib/types/misc.d.ts
+//#region local-tests/host-030rc4/vendor/cosmokit/lib/types/misc.d.ts
 /** String/symbol keyed dictionary type. */
 type Dict<T = any, K extends string | symbol = string> = { [key in K]: T; };
 //#endregion

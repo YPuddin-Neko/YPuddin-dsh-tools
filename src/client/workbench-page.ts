@@ -93,7 +93,7 @@ function AgentToolRow(props: { store: RemoteAccessStore; onError: (message: stri
   }
   return h('div', { style: ROW },
     h('span', { style: NAME }, '浏览器工具'),
-    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '允许 AI 模型调用浏览器'),
+    h('span', { style: { flex: 1, fontSize: '12px', opacity: 0.6 } }, '允许模型在支持浏览器工具的模式下调用它。聊天模式仅支持网页搜索和抓取。'),
     h(Toggle, { checked, disabled: saving, onChange: (v: boolean) => { void flip(v) } }))
 }
 

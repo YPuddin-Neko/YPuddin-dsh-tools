@@ -1830,6 +1830,8 @@ body[${ATTR}] .yp-seat[data-narrow] .yp-seat-trigger-model {
    官方鲸尾和流光层收起。外层的纵向布局、分隔线和读屏用的 role=status 不动。
    拿不到活动时不打标记,官方原样显示(颜色由 deep-diving 令牌换成主题色) ---- */
 body[${ATTR}] [data-yp-turn-status] {
+  box-sizing: border-box;
+  max-width: 100%;
   height: auto;
   min-height: 26px;
   padding: 1px 10px 1px 6px;
@@ -1865,18 +1867,18 @@ body[${ATTR}] [data-yp-turn-status]::before {
 body[${ATTR}] [data-yp-turn-status][data-yp-label]::after {
   content: attr(data-yp-label);
   min-width: 0;
-  overflow: hidden;
   font-size: var(--dsh-content-font-size, 14px);
-  line-height: 20px;
+  line-height: max(20px, 1.3em);
   font-weight: 600;
   letter-spacing: 0.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  /* 高光带 = 棱彩碎片的六色轮转(和棱彩星同一组色值),六条硬边色带扫过去 */
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  /* 浅木底用深色六色带，避免亮黄和浅绿扫过耗时时数字消失。 */
   background: linear-gradient(90deg,
     #5B2B2A 0%, #5B2B2A 34%,
-    #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
-    #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
+    #922036 34%, #922036 39.33%, #8E3600 39.33%, #8E3600 44.67%, #754E00 44.67%, #754E00 50%,
+    #236035 50%, #236035 55.33%, #165890 55.33%, #165890 60.67%, #783885 60.67%, #783885 66%,
     #5B2B2A 66%, #5B2B2A 100%);
   background-size: 320% 100%;
   background-position: 100% 0;
@@ -1889,8 +1891,8 @@ body[${ATTR}] [data-yp-turn-status][data-yp-label]::after {
 body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after {
   background-image: linear-gradient(90deg,
     #F3E2B6 0%, #F3E2B6 34%,
-    #FF4848 34%, #FF4848 39.33%, #FFA030 39.33%, #FFA030 44.67%, #FFE868 44.67%, #FFE868 50%,
-    #68E268 50%, #68E268 55.33%, #50A4FF 55.33%, #50A4FF 60.67%, #CC68FF 60.67%, #CC68FF 66%,
+    #FF8585 34%, #FF8585 39.33%, #FFAC55 39.33%, #FFAC55 44.67%, #FFE868 44.67%, #FFE868 50%,
+    #75E275 50%, #75E275 55.33%, #76B9FF 55.33%, #76B9FF 60.67%, #DE96FF 60.67%, #DE96FF 66%,
     #F3E2B6 66%, #F3E2B6 100%);
 }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
@@ -1916,7 +1918,7 @@ body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
   92%, 100% { background-position: 0 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  body[${ATTR}] [data-yp-turn-status]::before { animation: none; }
+  body[${ATTR}] [data-yp-turn-status][data-yp-activity]::before { animation: none; }
   body[${ATTR}] [data-yp-turn-status][data-yp-label]::after { animation: none; background-image: none; color: #5B2B2A; -webkit-text-fill-color: #5B2B2A; }
   body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after { background-image: none; color: #F3E2B6; -webkit-text-fill-color: #F3E2B6; }
 }

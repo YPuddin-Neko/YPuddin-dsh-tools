@@ -81,7 +81,9 @@ export function buildWebPanel(): WebPanel {
   const reloadBtn = mk('⟳', '刷新')
   const address = document.createElement('input')
   address.className = 'yp-wb-input'
-  address.placeholder = '输入网址,回车访问(在主机的无头浏览器中打开)'
+  address.placeholder = '输入网址，回车访问'
+  address.title = '在主机的无头浏览器中打开'
+  address.setAttribute('aria-label', '浏览器地址')
   address.spellcheck = false
   const goBtn = document.createElement('button')
   goBtn.type = 'button'

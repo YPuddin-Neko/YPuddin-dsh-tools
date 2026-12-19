@@ -18,7 +18,7 @@ import { PET_RESET_EVENT } from './pet.ts'
 type ValueEvent = { currentTarget: { value: string } }
 
 const ROW = { display: 'flex', alignItems: 'center', gap: '12px', padding: '9px 0', borderTop: '1px solid var(--dsw-alias-border-l2)' } as const
-const NAME = { flex: '0 0 130px', fontSize: '13px' } as const
+const NAME = { flex: '0 0 min(130px, 32%)', fontSize: '13px' } as const
 
 /** One slider row: local value while dragging, saved on release, rejection shown. */
 function SliderRow(props: {
@@ -46,7 +46,7 @@ function SliderRow(props: {
     h('span', { style: NAME }, props.label),
     h('input', {
       type: 'range', min: props.min, max: props.max, step: props.step, value,
-      style: { flex: 1 }, disabled: !snapshot.writable,
+      style: { flex: 1, minWidth: 0 }, disabled: !snapshot.writable,
       onChange: (e: ValueEvent) => setLocal(Number(e.currentTarget.value)),
       onMouseUp: commit, onTouchEnd: commit, onKeyUp: commit, onBlur: commit,
     }),

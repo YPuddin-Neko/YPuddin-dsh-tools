@@ -655,7 +655,7 @@ body[data-yp-wb-dragging] { transition: none; }
 .yp-gitdiff-hunk { color: #4a86f0; background: color-mix(in srgb, #4a86f0 8%, transparent); }
 .yp-gitdiff-meta { color: var(--dsw-alias-label-tertiary, #8a919e); }
 
-.yp-wb-webpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.yp-wb-webpanel { container-type: inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .yp-wb-webtabs {
   display: flex;
   align-items: stretch;
@@ -710,6 +710,10 @@ body[data-yp-wb-dragging] { transition: none; }
 .yp-wb-webtab-add:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.1)); color: var(--dsw-alias-label-primary, #1f2329); }
 .yp-wb-webbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.12)); flex: none; }
 .yp-wb-webbar .yp-wb-input { flex: 1; }
+@container (max-width: 475px) {
+  .yp-wb-webbar { flex-wrap: wrap; }
+  .yp-wb-webbar .yp-wb-input { flex: 1 0 calc(100% - 158px); box-sizing: border-box; }
+}
 .yp-wb-zoomlabel { min-width: 46px; padding: 0 6px; font-variant-numeric: tabular-nums; text-align: center; }
 /* White ground so any transient sliver never flashes the panel's dark layer. */
 .yp-wb-webscreen { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #fff; outline: none; }

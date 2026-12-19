@@ -232,6 +232,22 @@ function companionCss(): string {
   return buildCss().replaceAll(".png'", `.png?v=${ASSET_VERSION}'`)
 }
 
+const recommendationIcons = {
+  dailyBrief: 'coffee', weeklyReview: 'mail', issueScan: 'search', pluginCompat: 'gear',
+  topicTracking: 'command', branchCleanup: 'hammer', weather: 'star', workout: 'nav-1',
+}
+
+const actionIcons = [
+  [":is([data-testid='task-manager-page'], [data-plugin-panel], [role='dialog']:has([class*='_navList']))", 'plus', 'plus'],
+  ["[data-testid='task-manager-page']", 'search', 'search'],
+  ["[data-testid='task-manager-page']", 'clock', 'coffee'],
+  ["button[class*='_launcher']", 'gauge', 'sliders'],
+  ['[data-agent-preset-id]', 'browse', 'command'],
+  ['[data-plugin-panel]', 'info', 'excl'],
+  ["[data-row-key^='session:']", 'archive', 'chest'],
+  ["[data-row-key^='session:']", 'pin', 'star'],
+]
+
 function buildCss(): string {
   return `
 /* ---- Windows 桌面版标题栏与内容角:像素主题下取消左上 16px 圆角,保持方角木框一致 ---- */
@@ -1230,6 +1246,55 @@ body[${ATTR}] [role='dialog'] [role='tab'][aria-selected='true'] {
 body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'] { color: #C9A66B; }
 body[${ATTR}][data-ds-dark-theme] [role='dialog'] [role='tab'][aria-selected='true'] { color: #F3E2B6; background: #453425; }
 
+body[${ATTR}] [data-agent-preset-id] { border-radius: 0; }
+body[${ATTR}] [data-agent-preset-id] button[data-tip]::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+body[${ATTR}] :is([data-testid='task-manager-page'], [data-plugin-panel]) :is(button, [class*='_searchField']),
+body[${ATTR}] [data-testid='task-manager-page'] fieldset :is([class*='_wrap'], textarea, [class*='_ruleRows']) { border-radius: 0; }
+body[${ATTR}] [data-testid='task-manager-page'] button[id$='-date'] svg[class*='_pickerIcon'] {
+  color: transparent;
+  background: url('${ASSET}/deco-command.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+/* 开启官方诊断浮钮时，给创建和保存按钮留出点击区。 */
+body[${ATTR}]:has(button[class*='_launcher'] > svg[data-icon='dsw-icon-gauge-outline-regular'])
+  [data-testid='task-manager-page'] footer[class*='_saveFooter'] { padding-inline-end: 64px; }
+
+/* 自动化推荐按官方模板 id 绑定，顺序与语言切换不影响图标。 */
+body[${ATTR}] [data-testid='task-manager-page'] [class*='_emptyIllustration'] { display: none; }
+body[${ATTR}] [data-testid='task-manager-page'] [class*='_empty']:has(> [class*='_emptyIllustration'])::before {
+  content: '';
+  width: 56px;
+  height: 56px;
+  margin-bottom: 12px;
+  background: url('${ASSET}/deco-coffee.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}
+${Object.entries(recommendationIcons).map(([id, icon]) => `
+body[${ATTR}] [data-testid='schedule-recommendations'] button[aria-describedby*='-${id}-'] {
+  --yp-tile: url('${ASSET}/deco-${icon}.png');
+  &:is(:hover, :focus-visible) { --yp-tile: url('${ASSET}/deco-plus.png'); }
+  & > [class*='_tile'] {
+    border-radius: 0;
+    background: var(--yp-tile) center / 24px 24px no-repeat, var(--dsw-alias-illustration-background);
+    image-rendering: pixelated;
+  }
+  & > [class*='_tile'] > svg { display: none; }
+}`).join('\n')}
+
+/* 只替换这些操作的图形，保留宿主的点击区域和辅助标签。 */
+${actionIcons.map(([scope, name, icon]) => `
+body[${ATTR}] ${scope} svg[data-icon='dsw-icon-${name}-outline-regular'] {
+  width: 16px;
+  height: 16px;
+  color: transparent;
+  background: url('${ASSET}/deco-${icon}.png') center / contain no-repeat;
+  image-rendering: pixelated;
+}`).join('\n')}
+
 body[${ATTR}] .yp-arch-del {
   border-radius: 0;
   border: 4px solid transparent;
@@ -1520,16 +1585,31 @@ body[${ATTR}]:not([data-ds-dark-theme]) [data-sidebar-right-panel][data-sidebar-
   border-image: url('${ASSET}/frame-menu.png') 48 fill / 12px stretch;
   background: none;
 }
+/* 全屏时面板本身在聊天输入框下方，边框随停靠面一起覆盖底层内容。 */
+body[${ATTR}] [data-sidebar-right-panel='fullscreen'][data-sidebar-right-open] {
+  border-width: 0;
+  padding: 12px;
+}
+body[${ATTR}] [data-sidebar-right-panel='fullscreen'][data-sidebar-right-open]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 12px solid transparent;
+  border-image: inherit;
+  background-color: var(--dsw-alias-bg-base);
+  z-index: calc(var(--dsh-dockkit-dock-layer) - 1);
+  pointer-events: auto;
+}
 /* 停靠标签条:木质页签。选中项压深并顶一条橙线(游戏页签的选中语汇) */
 body[${ATTR}] [class*='_tabStrip'], body[${ATTR}] [class*='_stripChrome'] {
   border-radius: 0;
   background: rgba(122, 74, 43, .14);
 }
-body[${ATTR}] [class*='_tab'] {
+body[${ATTR}] [data-dockkit-tab] {
   border-radius: 0;
   border-top: 2px solid transparent;
 }
-body[${ATTR}] [class*='_tabActive'] {
+body[${ATTR}] [data-dockkit-tab][aria-selected='true'] {
   border-top-color: #E08914;
   background: rgba(224, 137, 20, .16);
 }
@@ -1571,6 +1651,7 @@ body[${ATTR}] [class*='_rightbarCol'] :is(
   [data-sidebar-right-guide-entry='yp-git'],
   [data-sidebar-right-guide-entry='yp-browser'],
   [data-sidebar-right-guide-entry='sidechat'],
+  [data-sidebar-right-guide-entry='session-inspector-log'],
   [class*='_moreAnchor'] > [class*='_entry']
 ) :is([class*='_entryIcon'], [class*='_icon']) svg { display: none; }
 body[${ATTR}] [class*='_rightbarCol'] :is(
@@ -1580,6 +1661,7 @@ body[${ATTR}] [class*='_rightbarCol'] :is(
   [data-sidebar-right-guide-entry='yp-git'],
   [data-sidebar-right-guide-entry='yp-browser'],
   [data-sidebar-right-guide-entry='sidechat'],
+  [data-sidebar-right-guide-entry='session-inspector-log'],
   [class*='_moreAnchor'] > [class*='_entry']
 ) :is([class*='_entryIcon'], [class*='_icon'])::before {
   content: '';
@@ -1596,6 +1678,7 @@ body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='terminal'
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='browser'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-search.png'); }
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='yp-git'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-hammer.png'); }
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='yp-browser'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-search.png'); }
+body[${ATTR}] [data-sidebar-right-guide-entry='session-inspector-log'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-sliders.png'); }
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='sidechat'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-mail.png'); }
 body[${ATTR}] [class*='_rightbarCol'] [class*='_moreAnchor'] > [class*='_entry'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-nav-7.png'); }
 /* 文件树 / 文本预览:行去圆角,悬停与选中用像素橙 */

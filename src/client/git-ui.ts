@@ -105,6 +105,7 @@ const GIT_CSS = `
   border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.18));
   box-shadow: 0 12px 40px rgba(0,0,0,.18);
 }
+.yp-gitmenu[data-yp-git-open], .yp-gitpop[data-yp-git-open] { display: block; }
 .yp-gitmenu-sep { height: 1px; background: var(--dsw-alias-border-l2, rgba(128,128,128,.16)); margin: 5px 8px; }
 .yp-gitmenu-title { font-size: 10px; opacity: .5; padding: 7px 10px 3px; letter-spacing: .05em; }
 .yp-gitmenu-filter {
@@ -375,7 +376,7 @@ class GitBar {
   private readonly observer: MutationObserver
   private readonly resizeObserver: ResizeObserver | undefined
   private observedHost: HTMLElement | undefined
-  private readonly onDocDown: (e: MouseEvent) => void
+  private readonly onDocDown: (e: PointerEvent) => void
   private readonly onKeyDown: (e: KeyboardEvent) => void
   private readonly onWin: () => void
   private readonly poll: number
@@ -403,15 +404,15 @@ class GitBar {
     this.resizeObserver = typeof ResizeObserver === 'undefined'
       ? undefined
       : new ResizeObserver(() => { this.queueEnsure() })
-    this.onDocDown = (e: MouseEvent): void => {
+    this.onDocDown = (e: PointerEvent): void => {
       const target = e.target as Node
       if (!this.menu.contains(target) && !this.root.contains(target)) this.closeMenu()
       if (!this.pop.contains(target) && !this.root.contains(target)) this.closePop()
     }
-    document.addEventListener('mousedown', this.onDocDown)
+    document.addEventListener('pointerdown', this.onDocDown, true)
     this.onKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
-      const open = this.menu.style.display === 'block' || this.pop.style.display === 'block'
+      const open = this.menu.hasAttribute('data-yp-git-open') || this.pop.hasAttribute('data-yp-git-open')
       if (!open) return
       e.stopPropagation()
       this.closeMenu()
@@ -462,13 +463,13 @@ class GitBar {
   }
 
   private toggleMenu(): void {
-    if (this.menu.style.display === 'block') { this.closeMenu(); return }
+    if (this.menu.hasAttribute('data-yp-git-open')) { this.closeMenu(); return }
     this.rebuildMenu()
     void this.refresh()
     const rect = this.root.getBoundingClientRect()
     const width = Math.min(320, Math.max(200, window.innerWidth - 16))
     this.menu.style.width = `${String(width)}px`
-    this.menu.style.display = 'block'
+    this.menu.setAttribute('data-yp-git-open', '')
     const left = Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - width - 8))
     this.menu.style.left = `${String(left)}px`
     this.menu.style.bottom = `${String(Math.round(window.innerHeight - rect.top + 8))}px`
@@ -476,7 +477,7 @@ class GitBar {
   }
 
   private closeMenu(): void {
-    this.menu.style.display = 'none'
+    this.menu.removeAttribute('data-yp-git-open')
     this.branchFilter = ''
   }
 
@@ -492,7 +493,7 @@ class GitBar {
     // and an unchanged snapshot needs no rebuild at all.
     const key = JSON.stringify(this.info) + this.lastError
     if (key === this.lastRender) { this.ensureMounted(); return }
-    if (this.menu.style.display === 'block' || this.pop.style.display === 'block') return
+    if (this.menu.hasAttribute('data-yp-git-open') || this.pop.hasAttribute('data-yp-git-open')) return
     this.lastRender = key
     this.root.textContent = ''
     this.ensureMounted()
@@ -534,7 +535,7 @@ class GitBar {
 
   /** Open/close the commit popover (message input + confirm), anchored above the card's right edge. */
   private togglePop(): void {
-    if (this.pop.style.display === 'block') { this.closePop(); return }
+    if (this.pop.hasAttribute('data-yp-git-open')) { this.closePop(); return }
     this.closeMenu()
     this.pop.textContent = ''
     const input = el('input', 'yp-input')
@@ -565,7 +566,7 @@ class GitBar {
     const rect = this.root.getBoundingClientRect()
     const width = Math.min(340, Math.max(220, window.innerWidth - 16))
     this.pop.style.width = `${String(width)}px`
-    this.pop.style.display = 'block'
+    this.pop.setAttribute('data-yp-git-open', '')
     const left = Math.max(8, Math.min(Math.round(rect.right - width), window.innerWidth - width - 8))
     this.pop.style.left = `${String(left)}px`
     this.pop.style.bottom = `${String(Math.round(window.innerHeight - rect.top + 8))}px`
@@ -573,7 +574,7 @@ class GitBar {
   }
 
   private closePop(): void {
-    this.pop.style.display = 'none'
+    this.pop.removeAttribute('data-yp-git-open')
   }
 
   /** Push local commits to origin; failures open the popover with git's message. */
@@ -595,7 +596,7 @@ class GitBar {
       const rect = this.root.getBoundingClientRect()
       const width = Math.min(340, Math.max(220, window.innerWidth - 16))
       this.pop.style.width = `${String(width)}px`
-      this.pop.style.display = 'block'
+      this.pop.setAttribute('data-yp-git-open', '')
       const left = Math.max(8, Math.min(Math.round(rect.right - width), window.innerWidth - width - 8))
       this.pop.style.left = `${String(left)}px`
       this.pop.style.bottom = `${String(Math.round(window.innerHeight - rect.top + 8))}px`
@@ -692,7 +693,7 @@ class GitBar {
     window.clearInterval(this.poll)
     this.observer.disconnect()
     this.resizeObserver?.disconnect()
-    document.removeEventListener('mousedown', this.onDocDown)
+    document.removeEventListener('pointerdown', this.onDocDown, true)
     document.removeEventListener('keydown', this.onKeyDown, true)
     window.removeEventListener('resize', this.onWin)
     this.overlay?.dispose()

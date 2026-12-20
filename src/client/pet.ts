@@ -281,12 +281,13 @@ class PetWidget {
     // Working states own the transform via their CSS animations, so the gaze
     // only ever writes while idle and clears itself on leave.
     this.onMouse = (e: MouseEvent): void => {
+      if (this.seq !== undefined || this.dragging) return
       this.mouseX = e.clientX
       this.mouseY = e.clientY
       if (this.gazeRaf !== 0) return
       this.gazeRaf = requestAnimationFrame(() => {
         this.gazeRaf = 0
-        if (this.disposed) return
+        if (this.disposed || this.dragging) return
         // Full-body: eyes track in every awake state; sleeping/fainted eyes rest.
         const awake = this.rig2 !== undefined
           ? this.state !== 'sleeping' && this.state !== 'faint'
@@ -447,10 +448,11 @@ class PetWidget {
       img.className = 'yp-pet-layer yp-pet-seq'
       img.draggable = false
       img.addEventListener('load', () => {
-        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-          this.seqAspect = img.naturalWidth / img.naturalHeight
-          this.applyConfig()
-        }
+        if (img.naturalWidth === 0 || img.naturalHeight === 0) return
+        const aspect = img.naturalWidth / img.naturalHeight
+        if (aspect === this.seqAspect) return
+        this.seqAspect = aspect
+        this.applyConfig()
       })
       stage.append(img)
       this.seqImg = img
@@ -775,29 +777,43 @@ class PetWidget {
   private installDrag(): void {
     let startX = 0
     let startY = 0
-    let baseLeft = 0
-    let baseTop = 0
+    let bounds: DOMRect
+    let minTop = 0
+    let x = 0
+    let y = 0
+    let frame = 0
     let moved = false
+    const paint = (): void => {
+      frame = 0
+      this.root.style.transform = `translate3d(${x - bounds.left}px, ${y - bounds.top}px, 0)`
+    }
     const onMove = (e: PointerEvent): void => {
       if (!this.dragging) return
       const dx = e.clientX - startX
       const dy = e.clientY - startY
       if (Math.abs(dx) + Math.abs(dy) > 4) moved = true
       if (!moved) return
-      const x = Math.min(Math.max(-20, baseLeft + dx), window.innerWidth - Math.max(60, this.root.offsetWidth * 0.4))
-      const y = Math.min(Math.max(this.chromeTop(), baseTop + dy), window.innerHeight - Math.max(60, this.root.offsetHeight * 0.4))
-      this.root.style.left = `${String(x)}px`
-      this.root.style.top = `${String(y)}px`
-      this.root.style.right = 'auto'
-      this.root.style.bottom = 'auto'
+      x = Math.min(Math.max(-20, bounds.left + dx), window.innerWidth - Math.max(60, bounds.width * 0.4))
+      y = Math.min(Math.max(minTop, bounds.top + dy), window.innerHeight - Math.max(60, bounds.height * 0.4))
+      if (frame === 0) frame = requestAnimationFrame(paint)
     }
-    const onUp = (): void => {
-      if (!this.dragging) return
+    const endDrag = (): void => {
+      cancelAnimationFrame(frame)
+      frame = 0
       this.dragging = false
       document.removeEventListener('pointermove', onMove)
       document.removeEventListener('pointerup', onUp)
       document.removeEventListener('pointercancel', onUp)
-      if (moved) this.positioned = true
+    }
+    const onUp = (): void => {
+      endDrag()
+      if (moved) {
+        // Commit the last move even when release beats the next paint.
+        this.positioned = true
+        this.root.style.transform = ''
+        this.root.style.left = `${x}px`
+        this.root.style.top = `${y}px`
+      }
       this.keepClearOfComposer()
       if (moved) {
         const rect = this.root.getBoundingClientRect()
@@ -807,24 +823,21 @@ class PetWidget {
       }
     }
     const onDown = (e: PointerEvent): void => {
+      if (this.dragging) return
       this.dragging = true
       moved = false
       startX = e.clientX
       startY = e.clientY
-      const rect = this.root.getBoundingClientRect()
-      baseLeft = rect.left
-      baseTop = rect.top
+      bounds = this.root.getBoundingClientRect()
+      minTop = this.chromeTop()
       document.addEventListener('pointermove', onMove)
       document.addEventListener('pointerup', onUp)
       document.addEventListener('pointercancel', onUp)
     }
     this.root.addEventListener('pointerdown', onDown)
     this.unsubs.push(() => {
-      this.dragging = false
+      endDrag()
       this.root.removeEventListener('pointerdown', onDown)
-      document.removeEventListener('pointermove', onMove)
-      document.removeEventListener('pointerup', onUp)
-      document.removeEventListener('pointercancel', onUp)
     })
   }
 

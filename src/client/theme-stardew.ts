@@ -435,10 +435,22 @@ body[${ATTR}] [class*='_sessionRow'][aria-selected='true']::before {
   pointer-events: none;
 }
 
-/* 金星让位于有信息量的状态点:运行中(像素追逐)、等待审批、出错时不盖;
-   追逐动画本身就是复古像素风,只把它的颜色变量换成主题橙 */
+/* 金星让位于运行中、等待审批和出错状态。 */
 body[${ATTR}] [class*='_sessionRow'][aria-selected='true']:has([data-state='ongoing'], [data-state='warning'], [data-state='error'])::before { display: none; }
 body[${ATTR}] [class*='_matrix'][data-state='ongoing'] { --dsh-state-ongoing: #E08914; }
+
+/* 0.3.0-rc.4 的 StateDot 在慢帧后会暂停三层动画并重设相位。
+   保留原有轨道和静态弧角，仅让外层匀速转动，避免校时打断旋转。 */
+@keyframes yp-sv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  body[${ATTR}] [data-state='ongoing'] > [class*='_spinnerRotor'] {
+    animation: yp-sv-spin 1.5s linear infinite;
+  }
+  body[${ATTR}] [data-state='ongoing'] [class*='_spinnerClip'] > [class*='_spinnerArc'] {
+    animation: none;
+    will-change: auto;
+  }
+}
 
 /* ---- 新会话按钮:游戏绿加号(展开态贴在居中文字左侧,折叠/标题栏窄钮放按钮居中) ---- */
 body[${ATTR}] button[class*='_newSession'] svg { display: none; }

@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**：插件 0.108.4 适配 DSH `0.3.0-rc.4`（适配 0.3.0 原生右侧栏扩展槽、原生会话面板扩展槽、原生子智能体默认模型双向同步、原生 `mcp-manager` 直连同步、轻量预设 v11 与标准预设工具对齐、Cordis 4.2 `Context.root`、路由认证与网页目录选择器），`engines.dsh` 与 DSH peer 范围均为 `>=0.3.0-rc.2 <0.3.1-0`。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**：插件 0.108.5 适配 DSH `0.3.0-rc.4`（适配 0.3.0 原生右侧栏扩展槽、原生会话面板扩展槽、原生子智能体默认模型双向同步、原生 `mcp-manager` 直连同步、轻量预设 v11 与标准预设工具对齐、Cordis 4.2 `Context.root`、路由认证与网页目录选择器），`engines.dsh` 与 DSH peer 范围均为 `>=0.3.0-rc.2 <0.3.1-0`。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -44,7 +44,7 @@
   dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools
 
   # 或安装已下载或自行打包的本地 .tgz 文件
-  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.108.4.tgz
+  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.108.5.tgz
   ```
 
 安装启用后按提示刷新或重启一次 DSH 即可生效；「轻量模式」预设默认开启，新建会话时在模式菜单里直接选用即可。后续版本可直接在 **设置 → YPuddin DSH Tools**（或 **插件 → `@ypuddin-neko/ypuddin-dsh-tools`**）卡片底部点 **检查更新 / 一键更新**（带实时下载进度、SHA-256 校验与失败自动回滚）。

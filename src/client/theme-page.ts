@@ -1,20 +1,18 @@
 /**
  * 「主题设置」settings page — the theme picker (fed by the client theme
  * registry) plus the active pack's own options. For 星露谷物语 that is the
- * two sub-toggles (pixel font / pixel cursor) and an asset probe: the game
- * art is generated locally by `scripts/stardew-theme-assets.py` (never
- * shipped), so a missing `theme-assets/stardew/` is the one setup step worth
- * surfacing.
+ * two sub-toggles (pixel font / pixel cursor) and actual load failures.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/theme-page
  */
 
-import { createElement as h, useEffect, useState } from 'react'
+import { createElement as h, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { useStore } from './store.ts'
 import type { Props } from './store.ts'
 import type { ToolsSettings } from '../settings.ts'
 import { Toggle } from './ui.ts'
+import { stardewAssetError, subscribeStardewAssets } from './theme-stardew.ts'
 import { YP_THEMES } from './themes.ts'
 
 /** One label + hint + switch row. */
@@ -44,19 +42,12 @@ function ToggleRow(props: {
     h(Toggle, { checked, disabled: !snapshot.writable || busy, onChange: (next: boolean) => { void flip(next) } }))
 }
 
-/** The 星露谷物语 pack's own rows (sub-toggles + asset probe). */
+/** The 星露谷物语 pack's own rows (sub-toggles and load errors). */
 function StardewOptions(props: { store: Props['store']; onError: (message: string) => void }): ReactNode {
-  const [assets, setAssets] = useState<'ok' | 'missing' | undefined>(undefined)
-  useEffect(() => {
-    let alive = true
-    void fetch('/ypuddin/theme-asset/stardew/frame-menu.png', { method: 'HEAD' })
-      .then(res => { if (alive) setAssets(res.ok ? 'ok' : 'missing') })
-      .catch(() => { if (alive) setAssets('missing') })
-    return () => { alive = false }
-  }, [])
+  const missing = useSyncExternalStore(subscribeStardewAssets, stardewAssetError)
   return h('div', { style: { display: 'contents' } },
-    assets === 'missing' ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' },
-      '未找到主题素材:在 DSH 这台机器上运行插件仓库的 scripts/stardew-theme-assets.py 生成到 profile 的 theme-assets/stardew/,配色仍生效,但木框、字体等素材不显示。') : null,
+    missing ? h('p', { className: 'yp-notice', 'data-kind': 'error', role: 'status' },
+      `主题素材加载失败（${missing}）。请检查连接或插件安装包，重新开启主题后重试。`) : null,
     h(ToggleRow, { store: props.store, label: '像素字体', hint: '全界面换用缝合像素字体(含中文;代码区保持等宽)。', field: 'themePixelFont', onError: props.onError }),
     h(ToggleRow, { store: props.store, label: '像素光标', hint: '鼠标指针换成游戏里的箭头和手型。', field: 'themeCursor', onError: props.onError }))
 }

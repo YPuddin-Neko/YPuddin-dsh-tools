@@ -222,6 +222,7 @@ class PetWidget {
   private seqImg: HTMLImageElement | undefined
   private seqFps = 8
   private seqTimer = 0
+  private readonly upcoming = new Map<string, HTMLImageElement>()
   /** What is playing right now. */
   private playing: { state: string; phase: 'start' | 'loop' | 'end'; idx: number } | undefined
   /** Folder the state machine wants next (switched at frame boundaries). */
@@ -459,12 +460,6 @@ class PetWidget {
       this.rigEl = stage
       this.root.insertBefore(stage, this.face)
       this.root.classList.add('yp-pet-body')
-      // Preload every frame so playback never flashes empty.
-      for (const phases of map.values()) {
-        for (const list of [phases.start, phases.loop, phases.end]) {
-          for (const f of list) new Image().src = ASSET_ROUTE + encodeURIComponent(f)
-        }
-      }
       this.applyConfig()
       this.playing = { state: 'idle', phase: idle.start.length > 0 ? 'start' : 'loop', idx: -1 }
       this.seqTick()
@@ -542,6 +537,21 @@ class PetWidget {
     if (frame !== undefined) {
       const encoded = encodeURIComponent(frame)
       if (!this.seqImg.src.endsWith(encoded)) this.seqImg.src = ASSET_ROUTE + encoded
+      // Preload only the next six frames so other states do not delay theme artwork.
+      const next = frames.slice(p.idx + 1, p.idx + 7)
+      if (next.length < 6 && p.phase !== 'end') {
+        next.push(...this.seq.get(p.state)!.loop.slice(0, 6 - next.length))
+      }
+      for (const file of this.upcoming.keys()) {
+        if (!next.includes(file)) this.upcoming.delete(file)
+      }
+      for (const file of next) {
+        if (this.upcoming.has(file)) continue
+        const img = new Image()
+        img.fetchPriority = 'low'
+        img.src = ASSET_ROUTE + encodeURIComponent(file)
+        this.upcoming.set(file, img)
+      }
     }
     this.seqTimer = window.setTimeout(() => { this.seqTick() }, Math.round(1000 / this.seqFps))
   }
@@ -847,6 +857,7 @@ class PetWidget {
     window.clearInterval(this.tick)
     window.clearTimeout(this.blinkTimer)
     window.clearTimeout(this.seqTimer)
+    this.upcoming.clear()
     document.removeEventListener('mousemove', this.onMouse)
     if (this.onReset !== undefined) window.removeEventListener(PET_RESET_EVENT, this.onReset)
     if (this.gazeRaf !== 0) cancelAnimationFrame(this.gazeRaf)

@@ -220,6 +220,48 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
   '--dsw-specific-tip': { light: '#F9ECCA', dark: '#2E241A' },
 }
 
+const failures = new Set<string>()
+const status = new EventTarget()
+
+export function subscribeStardewAssets(notify: () => void): () => void {
+  status.addEventListener('change', notify)
+  return () => status.removeEventListener('change', notify)
+}
+
+export function stardewAssetError(): string {
+  return [...failures].join('、')
+}
+
+function setFailure(path: string, failed: boolean): void {
+  if (failed) failures.add(path)
+  else failures.delete(path)
+  status.dispatchEvent(new Event('change'))
+}
+
+async function loadAsset(path: string, signal: AbortSignal, load: (url: string) => Promise<void>): Promise<void> {
+  const attempts = [[0, ''], [200, '&retry=1'], [600, '&bundled=1']] as const
+  for (const [delay, suffix] of attempts) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+    signal.throwIfAborted()
+    let timer: number | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error(`Timed out loading ${path}`)), 8000)
+    })
+    try {
+      await Promise.race([load(`${path}?v=${ASSET_VERSION}${suffix}`), timeout])
+      return
+    } catch (error) {
+      signal.throwIfAborted()
+      if (suffix === '&bundled=1') {
+        setFailure(path.slice(ASSET.length + 1), true)
+        throw error
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
 /**
  * Everything the token layer cannot express. Class hooks target the stable
  * local-name half of DSH's CSS-module names — the app build emits
@@ -228,8 +270,22 @@ export const STARDEW_TOKENS: Record<string, { light: string; dark: string }> = {
  * other pipelines emit); the user bubble is disambiguated from the tooltip
  * bubble by its `_userStack` parent.
  */
-function companionCss(): string {
-  return buildCss().replaceAll(".png'", `.png?v=${ASSET_VERSION}'`)
+async function companionCss(images: Map<string, HTMLImageElement>, signal: AbortSignal): Promise<string> {
+  const css = buildCss()
+  const png = new RegExp(`${ASSET}/[\\w.-]+\\.png`, 'g')
+  // Use the same decoded URLs for CSS, including retries. A failed CSS background
+  // otherwise hides its native glyph even after the server becomes available.
+  const paths = new Set(css.match(png))
+  await Promise.all(Array.from(paths, async path => {
+    const image = new Image()
+    images.set(path, image)
+    await loadAsset(path, signal, url => {
+      image.src = url
+      return image.decode()
+    })
+  }))
+  signal.throwIfAborted()
+  return css.replace(png, path => images.get(path)!.src)
 }
 
 const recommendationIcons = {
@@ -1526,24 +1582,6 @@ body[${ATTR}] .yp-seat-trigger[data-tier='prismatic'] .yp-seat-trigger-effort::b
    按下和松手各闪一次);档位滤镜照常用,移动由 --yp-p 即时跟随。 */
 body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-knob { transition: none; }
 body[${ATTR}] .yp-seat-slider.is-dragging .yp-seat-fill { transition: none; }
-/* 预加载全部星图:把手每档一张 PNG,靠 data-tier 换 background-image。第一次拖到
-   某档时浏览器才去取那张图,取回前把手是空的——一趟拖过 11 档就空闪十来下。
-   座位一挂载就把它们全挂在这个 1px 伪元素上,换图时命中内存缓存,一帧不空。 */
-body[${ATTR}] .yp-seat::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-  background-image: url('${ASSET}/deco-nav-1.png'), url('${ASSET}/perm-auto.png'), url('${ASSET}/perm-view.png'),
-    url('${ASSET}/perm-write.png'), url('${ASSET}/perm-full.png'), url('${ASSET}/star-copper.png'), url('${ASSET}/star-silver.png'), url('${ASSET}/star-gold.png'),
-    url('${ASSET}/star-emerald.png'), url('${ASSET}/star-aquamarine.png'), url('${ASSET}/star-sapphire.png'),
-    url('${ASSET}/star-amethyst.png'), url('${ASSET}/star-ruby.png'), url('${ASSET}/star-iridium.png'),
-    url('${ASSET}/star-radioactive.png'), url('${ASSET}/star-prismatic-strip.png');
-}
 body[${ATTR}] .yp-seat-rider {
   display: block;
   position: absolute;
@@ -1994,6 +2032,36 @@ body[${ATTR}] :focus-visible { outline-color: #E08914; }
 `
 }
 
+/** Keep the stylesheet URL as the base for relative font chunks in custom profiles. */
+function installPixelFont(): () => void {
+  const path = `${ASSET}/font/index.css`
+  const controller = new AbortController()
+  const link = document.createElement('link')
+  link.id = FONT_LINK_ID
+  link.rel = 'stylesheet'
+  const load = async (url: string): Promise<void> => {
+    await new Promise<void>((resolve, reject) => {
+      link.onload = () => resolve()
+      link.onerror = () => reject(new Error('Stardew font stylesheet unavailable'))
+      link.href = url
+      document.head.appendChild(link)
+    })
+    const faces = await document.fonts.load('12px "Fusion Pixel 12px Proportional SC"')
+    if (!faces.length) throw new Error('Stardew font face missing')
+  }
+  void loadAsset(path, controller.signal, load).then(() => {
+    if (!controller.signal.aborted) document.body.setAttribute(FONT_ATTR, '')
+  }, error => {
+    if (!controller.signal.aborted) console.error('[ypuddin-dsh-tools] Stardew font failed to load', error)
+  })
+  return () => {
+    controller.abort()
+    link.remove()
+    document.body.removeAttribute(FONT_ATTR)
+    setFailure('font/index.css', false)
+  }
+}
+
 /**
  * Install the skin. Mounted and unmounted by the themes manager
  * (`./themes.ts`) — while mounted the skin is unconditionally on; only the
@@ -2008,33 +2076,33 @@ export function installStardewTheme(
   themeService: () => StardewThemeService | undefined,
 ): () => void {
   const body = document.body
-  body.toggleAttribute(ATTR, true)
-  document.getElementById(STYLE_ID)?.remove()
+  const tokenLayer = themeService()?.overrideTokens(SOURCE, STARDEW_TOKENS)
+  const images = new Map<string, HTMLImageElement>()
+  const controller = new AbortController()
   const style = document.createElement('style')
   style.id = STYLE_ID
-  style.textContent = companionCss()
-  document.head.appendChild(style)
-  const tokenLayer = themeService()?.overrideTokens(SOURCE, STARDEW_TOKENS)
-  const disposeIcons = installStardewIcons()
+  let disposeIcons: (() => void) | undefined
+  void companionCss(images, controller.signal).then(css => {
+    if (controller.signal.aborted) return
+    style.textContent = css
+    document.head.appendChild(style)
+    body.setAttribute(ATTR, '')
+    disposeIcons = installStardewIcons()
+  }, error => {
+    if (!controller.signal.aborted) console.error('[ypuddin-dsh-tools] Stardew images failed to load', error)
+  })
 
-  let fontLink: HTMLLinkElement | undefined
+  let disposeFont: (() => void) | undefined
   const sync = (): void => {
+    // The store snapshots its listener list before the theme manager unmounts us.
+    if (controller.signal.aborted) return
     const value = store.getSnapshot().value
-    const font = value?.themePixelFont === true
-    body.toggleAttribute(FONT_ATTR, font)
     body.toggleAttribute(CURSOR_ATTR, value?.themeCursor === true)
-    // The font css is a real <link> (not inline) so its relative url(./files/…)
-    // chunk references resolve against the stylesheet URL. Tied to the font
-    // flag so the 600KB CJK font never downloads while it is off.
-    if (font && fontLink === undefined) {
-      fontLink = document.createElement('link')
-      fontLink.id = FONT_LINK_ID
-      fontLink.rel = 'stylesheet'
-      fontLink.href = `${ASSET}/font/index.css`
-      document.head.appendChild(fontLink)
-    } else if (!font && fontLink !== undefined) {
-      fontLink.remove()
-      fontLink = undefined
+    if (value?.themePixelFont === true) {
+      disposeFont ??= installPixelFont()
+    } else {
+      disposeFont?.()
+      disposeFont = undefined
     }
   }
 
@@ -2042,12 +2110,16 @@ export function installStardewTheme(
   sync()
   return () => {
     unsubscribe()
-    disposeIcons()
+    controller.abort()
+    for (const image of images.values()) image.removeAttribute('src')
+    images.clear()
+    disposeIcons?.()
     tokenLayer?.()
     style.remove()
-    fontLink?.remove()
+    disposeFont?.()
     body.removeAttribute(ATTR)
-    body.removeAttribute(FONT_ATTR)
     body.removeAttribute(CURSOR_ATTR)
+    failures.clear()
+    status.dispatchEvent(new Event('change'))
   }
 }

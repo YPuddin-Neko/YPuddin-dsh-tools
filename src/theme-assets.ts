@@ -6,10 +6,9 @@
  * URLs let the browser resolve those without any rewriting.
  *
  * Assets live under one subdirectory per theme id (`theme-assets/stardew/…`)
- * so future skins never collide. The game art itself is copyrighted, so it
- * never ships with the plugin: the repo carries only
- * `scripts/stardew-theme-assets.py`, which crops a locally owned game copy
- * into this directory. Answers 404 while the theme feature is off; same
+ * and profile overrides take priority over the package. The final retry
+ * can explicitly request bundled files when an override is unreadable.
+ * Answers 404 while the theme feature is off; same
  * trust-tier gate as every other toolbox route.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/theme-assets
@@ -61,10 +60,8 @@ async function handleThemeAsset(
     return
   }
   const relParts = rel.split('/')
-  const candidates = [
-    join(profileDir(), 'theme-assets', ...relParts),
-    join(PLUGIN_ROOT, 'theme-assets', ...relParts),
-  ]
+  const candidates = [join(PLUGIN_ROOT, 'theme-assets', ...relParts)]
+  if (!url.searchParams.has('bundled')) candidates.unshift(join(profileDir(), 'theme-assets', ...relParts))
   let data: Buffer | undefined
   for (const file of candidates) {
     try {
@@ -75,6 +72,11 @@ async function handleThemeAsset(
   if (data === undefined) {
     respondJson(res, 404, { error: 'not found' })
     return
+  }
+  // A new stylesheet URL alone would still reuse the failed font resource.
+  if (rel === 'stardew/font/index.css' && (url.searchParams.has('retry') || url.searchParams.has('bundled'))) {
+    const suffix = url.searchParams.has('bundled') ? '?bundled=1' : '?retry=1'
+    data = Buffer.from(data.toString().replace(/\.woff2?(?=['")])/g, match => match + suffix))
   }
   // Font chunks are immutable-ish; an hour of cache keeps reloads cheap and
   // a hard reload still bypasses it while iterating on art.

@@ -23,7 +23,7 @@ import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { resolveSessionCwd } from './git.ts'
-import { listDeliverables, sessionEvents } from './workbench.ts'
+import { listDeliverables, sessionEvents, workspaceRelativeFile } from './workbench.ts'
 import { denied, respondJson } from './manage-shared.ts'
 import type { ToolsSettings } from './settings.ts'
 
@@ -100,6 +100,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
   const visibleProcesses = new Set<string>()
   const jobControls = new Map<string, { name: string; id?: string }>()
   let maxSeq = 0
+  let remoteHost = false
   let directory = originalRoot
   for (const raw of events) {
     const ev = raw as LogEvent
@@ -107,8 +108,9 @@ export function extractActivity(events: readonly unknown[], root: string | undef
     const seq = typeof ev.seq === 'number' ? ev.seq : 0
     if (seq > maxSeq) maxSeq = seq
     const time = typeof ev.time === 'number' ? ev.time : null
-    if (ev.type === 'working-directory/change') {
-      const cwd = (ev.data as { cwd?: unknown } | undefined)?.cwd
+    if (ev.type === 'workspace-root/change') {
+      const { cwd, host } = ev.data as { cwd?: unknown; host?: unknown } ?? {}
+      remoteHost = host !== undefined
       if (typeof cwd === 'string' && isAbsolute(cwd)) directory = cwd
       continue
     }
@@ -166,7 +168,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
         })
         continue
       }
-      if (READ_TOOLS.has(call.name)) {
+      if (!remoteHost && READ_TOOLS.has(call.name)) {
         const given = call.args.file_path ?? call.args.path
         if (typeof given !== 'string' || given.length === 0) continue
         const path = directory === undefined ? given : resolve(directory, given)
@@ -257,7 +259,7 @@ export function extractActivity(events: readonly unknown[], root: string | undef
     sources: [...sourcesByPath.entries()]
       .map(([path, row]): SourceItem => ({
         path,
-        rel: root !== undefined && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : null,
+        rel: root === undefined ? null : workspaceRelativeFile(root, path),
         count: row.count,
         lastSeq: row.lastSeq,
         lastTime: row.lastTime,

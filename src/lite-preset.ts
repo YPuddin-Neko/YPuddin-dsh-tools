@@ -1,7 +1,7 @@
 /**
- * 「轻量模式」：DSH 0.3.0 的精简原生工具预设。
+ * 「轻量模式」：DSH 0.4.0 的精简原生工具预设。
  * 保留文件、检索、Shell、任务收尾、产物交付、按需 Office 文档处理、时间与提醒、技能、目标、网页、计划、
- * 子代理和工作流；不加入全套交互终端、LSP或需要额外索引后端的历史检索工具。
+ * 子代理和进度提示；不加入全套交互终端、LSP或需要额外索引后端的历史检索工具。
  * 缩短的是默认提示和工具输出预算，不承诺固定的token节省比例。
  *
  * 宿主不扫描旧预设目录。插件保存可编辑YAML，并通过agentPresets注册；
@@ -125,17 +125,17 @@ export async function resetDefaultPresetIfLite(
 }
 
 /** 所有权标记。内容变了就升版本号,插件据此判断要不要重写。 */
-const MANAGED_MARK = 'yp-managed: v11'
+const MANAGED_MARK = 'yp-managed: v12'
 const isManagedPresetFile = (value: string): boolean => /^# yp-managed: v\d+\b/.test(value)
 const HEADER = `# ${MANAGED_MARK} — 由 @ypuddin-neko/ypuddin-dsh-tools 维护。想手改就删掉这一行,插件从此不再覆盖。\n`
 
-/** Build a complete DSH 0.3.0 composition; platform selection requires no YAML JS tags. */
+/** Build a complete DSH 0.4.0 composition; platform selection requires no YAML JS tags. */
 export const litePresetComposition = (
   platform: NodeJS.Platform = process.platform,
   bundledSkillDir?: string,
   hasProfileContext = true,
-): string => `${HEADER}# 轻量模式：对齐 DSH 0.3.0 standard 预设工具集，保留较短提示与更紧的上下文/工具输出预算。
-# 人工修改前删除第一行yp-managed标记；原始参考为 web-app/presets/standard.patch.yml（DSH 0.3.0）。
+): string => `${HEADER}# 轻量模式：对齐 DSH 0.4.0 standard 预设工具集，保留较短提示与更紧的上下文/工具输出预算。
+# 人工修改前删除第一行yp-managed标记；原始参考为 web-app/presets/standard.patch.yml（DSH 0.4.0）。
 
 - id: persona
   name: '@deepseek-ai/dsh-persona'
@@ -148,6 +148,9 @@ export const litePresetComposition = (
       a next step, take it in the same response unless approval is needed.
 
       ${WORKSPACE_GUIDANCE.replaceAll('\n', '\n      ')}
+
+- id: progress-updates
+  name: '@deepseek-ai/dsh-progress-updates'
 
 # 工作区里的 AGENTS.md / CLAUDE.md;上限压到 16KB,小模型吃不下 64KB 的项目说明。
 - id: agent-instructions
@@ -257,45 +260,27 @@ export const litePresetComposition = (
 
               When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
 
-# 委派与工作流:与 DSH 0.3.0 standard 预设保持同一 delegation 分组结构，
-# 包含子代理控制(send_message/list_agents/wait_agent)、spawn/fork 委派与 PTC 工作流。
-# modelSelection + modelDiscovery 开启以遵循 DSH 原生「插件 → 子智能体」模型设置与本插件默认思考档位。
-- id: delegation
-  name: cordis:group
-  group: true
-  isolate:
-    workflowEngine: true
+# 子代理遵循宿主的模型选择与深度设置。
+- id: tool-subagent-control
+  name: '@deepseek-ai/dsh-tool-subagent-control'
   config:
-    - id: tool-subagent-control
-      name: '@deepseek-ai/dsh-tool-subagent-control'
-      config:
-        interrupt: false
+    interrupt: false
 
-    - id: tool-subagent
-      name: '@deepseek-ai/dsh-tool-subagent'
-      config:
-        provider: spawn
-        toolName: subagent
-        modelSelection: true
-        modelDiscovery: true
+- id: tool-subagent
+  name: '@deepseek-ai/dsh-tool-subagent'
+  config:
+    provider: spawn
+    toolName: subagent
+    modelSelection: true
+    modelDiscovery: true
 
-    - id: tool-subagent-fork
-      name: '@deepseek-ai/dsh-tool-subagent'
-      config:
-        provider: fork
-        toolName: subagent_fork
+- id: tool-subagent-fork
+  name: '@deepseek-ai/dsh-tool-subagent'
+  config:
+    provider: fork
+    toolName: subagent_fork
 
-    - id: workflow-ptc
-      name: '@deepseek-ai/dsh-workflow-ptc'
-      config:
-        provider: spawn
-
-    - id: tool-workflow
-      name: '@deepseek-ai/dsh-tool-workflow'
-
-# 压缩与工具结果裁剪:为高 maxTokens / 中等 contextWindow 的本地模型保留可用压力预算；
-# 0.7阈值、0.2近期窗口、4KB工具裁剪。headroom/maxTokens 显式设置，避免官方默认
-# headroom(65536) 与 100K 输出上限叠加后没有压力预算，导致自动压缩只记录 warning 不执行。
+# 压缩阈值与摘要预算独立于模型输出上限。
 - id: compaction
   name: cordis:group
   group: true
@@ -321,7 +306,7 @@ export const litePresetComposition = (
 `
 
 const METADATA = `${HEADER}name: 轻量模式
-description: 面向第三方 / 本地模型：对齐 DSH 0.3.0 标准工具集（文件、检索、Shell 与后台任务、产物交付、按需文档、时间提醒、技能、目标、网页、计划、子代理、工作流、运行时检查与插件管理），保留较短提示和更紧的上下文/工具输出预算。
+description: 面向第三方 / 本地模型：对齐 DSH 0.4.0 标准工具集（文件、检索、Shell 与后台任务、产物交付、按需文档、时间提醒、技能、目标、网页、计划、子代理、进度提示、运行时检查与插件管理），保留较短提示和更紧的上下文/工具输出预算。
 order: 2
 `
 
@@ -382,7 +367,7 @@ async function apply(
   ]
   if (on) {
     await mkdir(dir, { recursive: true })
-    log('lite-preset: 更新 DSH 0.3.0 轻量组装（对齐 standard 工具集：后台任务、产物交付、按需文档、时间提醒、子代理、工作流、运行时检查与插件管理）')
+    log('lite-preset: 更新 DSH 0.4.0 轻量组装（对齐 standard 工具集：后台任务、产物交付、按需文档、时间提醒、子代理、进度提示、运行时检查与插件管理）')
     for (const [path, content] of files) {
       const result = await reconcileFile(path, content)
       if (result === 'written') log(`lite-preset: 写入 ${path}`)

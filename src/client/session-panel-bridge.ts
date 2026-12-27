@@ -16,6 +16,7 @@ import type {
   SessionPanelActivityItem,
 } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { RemoteAccessStore, Slots } from './store.ts'
+import { sessionFileAddress } from './workbench.ts'
 import type { ActivityFeed } from './activity.ts'
 
 const ACTIVITY_ROUTE = '/ypuddin/activity'
@@ -36,15 +37,6 @@ interface FeedResponse {
 
 interface SidebarRightOpener {
   openResource?(address: string): void
-}
-
-function encodeSegment(segment: string): string {
-  return encodeURIComponent(segment).replace(/%3A/gi, ':')
-}
-
-function sessionFileAddress(sessionId: string, rel: string): string {
-  const normalized = rel.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
-  return `dsh-resource://file/session/${encodeSegment(sessionId)}/${normalized.split('/').map(encodeSegment).join('/')}`
 }
 
 function ArtifactsIcon(): ReactNode {
@@ -93,9 +85,9 @@ export function installSessionPanelBridge(
 
     const channels = new Map<string, SessionChannel>()
 
-    const openWorkspaceFile = (sessionId: string, rel: string): void => {
+    const openWorkspaceFile = (sessionId: string, path: string): void => {
       const sidebar = scope.get('sidebarRight') as SidebarRightOpener | undefined
-      sidebar?.openResource?.(sessionFileAddress(sessionId, rel))
+      sidebar?.openResource?.(sessionFileAddress(sessionId, path))
     }
 
     const pollSession = async (sessionId: string, ch: SessionChannel): Promise<void> => {
@@ -125,7 +117,7 @@ export function installSessionPanelBridge(
               text: label,
               time: row.lastTime ?? null,
               action: exists && row.rel !== null
-                ? { kind: 'goto', onClick: () => { openWorkspaceFile(sessionId, row.rel!) } }
+                ? { kind: 'goto', onClick: () => { openWorkspaceFile(sessionId, row.path) } }
                 : undefined,
               details: {
                 title: label,
@@ -147,7 +139,7 @@ export function installSessionPanelBridge(
               text: label,
               time: row.count !== undefined && row.count > 1 ? `${String(row.count)}次` : (row.lastTime ?? null),
               action: row.rel !== null
-                ? { kind: 'goto', onClick: () => { openWorkspaceFile(sessionId, row.rel!) } }
+                ? { kind: 'goto', onClick: () => { openWorkspaceFile(sessionId, row.path) } }
                 : undefined,
               details: {
                 title: label,

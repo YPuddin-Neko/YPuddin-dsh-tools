@@ -49,7 +49,7 @@ type SessionModelDirectory = {
 export type ModelDirectoriesService = { directoryFor(sessionId: string): SessionModelDirectory }
 /** `ctx.sessions` 里本组件用到的一角。 */
 export type SessionsForSeat = { subagentAddress?(sessionId: string): unknown }
-/** 0.2.2+ 智能体团队协作开关写回接口(null=成功,string=错误文案)。 */
+/** 团队开关先更新当前会话，返回的提示仅针对新会话默认值。 */
 export type SelectTeamMode = (sessionId: string, enabled: boolean) => Promise<string | null>
 /** `remote.agentTeams` 可用态的订阅源。 */
 export type TeamModeStore = {
@@ -75,7 +75,7 @@ type ModelSeatRuntimeProps = {
   useSessions?: <T>(selector: (state: { byId: Record<string, { origin?: string } | undefined> }) => T) => T
 }
 
-const TEAM_MODE_DESC = '通过共享任务板协调多个智能体的分工与进度，复杂任务表现更佳，token 开销也相应更高。'
+const TEAM_MODE_DESC = '同时设置新会话的默认值。通过共享任务板协调多个智能体的分工与进度，复杂任务表现更佳，token 开销也相应更高。'
 
 const EMPTY_STATE: DirectoryState = { current: null, routable: null, groups: [], failures: [], status: 'idle', error: null }
 const EMPTY_STORE = { getSnapshot: (): DirectoryState => EMPTY_STATE, subscribe: (): (() => void) => () => {} }
@@ -593,9 +593,9 @@ function RootTeamModeSlot(props: {
   const apply = (enabled: boolean): void => {
     setPending(true)
     setError(null)
-    void props.selectTeamMode(props.sessionId, enabled).then((failure) => {
-      if (failure === null) setConfirmDisable(false)
-      else setError(`无法确认智能体团队协作设置已保存，请重试：${failure}`)
+    void props.selectTeamMode(props.sessionId, enabled).then((warning) => {
+      setConfirmDisable(false)
+      setError(warning)
     }, (err: unknown) => {
       setError(`无法确认智能体团队协作设置已保存，请重试：${err instanceof Error ? err.message : String(err)}`)
     }).finally(() => { setPending(false) })
@@ -680,6 +680,7 @@ function TeamModeSlot(props: {
     })
   }
   return h(RootTeamModeSlot, {
+    key: props.sessionId,
     sessionId: props.sessionId,
     locked: props.locked,
     selectTeamMode,

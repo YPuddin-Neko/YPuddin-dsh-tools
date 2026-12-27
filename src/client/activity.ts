@@ -1,21 +1,16 @@
 /**
  * 当前会话"正在干什么"——宠物与主题轮次状态条共用的一份推导。
  *
- * DSH 0.1.5 把助手流内嵌进 `assistant/attempt`,顺手把 `SessionSnapshot` 瘦成了
- * running / queue / openState / lastAgentError 这几样:原先宠物读的 `partial.blocks`
- * (思考 vs 出字)、`runningCalls`(正在跑的工具)、`pending`(审批 / 提问等待)三个字段
- * 都不在上面了——所以 0.1.5 上宠物整轮都是"思考",工具姿势和等待态也一起失效。
- * 它们搬去了:
- *   - `ctx.uiConversation.binding(id).target('chat')` → ChatSnapshot,`legacy.partial` /
- *     `legacy.runningCalls` 是官方留给 StatsPills 的兼容投影(流式期间逐块更新);
- *   - `ctx.uiSession.pendingInteractions` → Map<sessionId, 待办交互>(审批 / 提问)。
- * 旧宿主(≤0.1.3)这些仍在快照上;这里两处都读,谁有值用谁,不挑版本。
+ * DSH 0.4 按轮次发布聊天节点。只读当前轮的工具和助手消息，避免流式更新时扫描历史。
+ * 审批和提问等待状态来自 uiSession。
  *
  * 工具姿势有 1.5s 的保持:两次工具调用之间有几十到几百毫秒的空档,不保持的话每次
  * 调用都会思考↔工具来回闪。
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/activity
  */
+
+import type { ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
 
 /** Minimal observable store face (matches DSH's ObservableSnapshot). */
 export interface Obs<T> { getSnapshot(): T; subscribe(callback: () => void): () => void }
@@ -25,25 +20,13 @@ export type Activity =
   | 'thinking' | 'answering'
   | 'tool-read' | 'tool-edit' | 'tool-run' | 'tool-web' | 'tool-agent' | 'tool'
 
-/** 会话快照里和活动相关的字段(≤0.1.3 有 partial / runningCalls / pending,0.1.5 只剩 running)。 */
 export interface ActivitySnapLike {
   running?: boolean
-  partial?: { blocks?: { kind?: string }[] } | null
-  runningCalls?: { name?: string }[]
-  pending?: { kind?: string }[]
 }
 
 /** 0.1.7 Session face also exposes projections on the selected binding. */
 export interface ActivitySessionSource extends Obs<ActivitySnapLike> {
   projections?: { faceOf(key: string): Obs<unknown> | undefined }
-}
-
-/** 0.1.5 ChatSnapshot 里的兼容投影(只关心这两项)。 */
-export interface ChatLegacyLike {
-  legacy?: {
-    partial?: { blocks?: { kind?: string }[] } | null
-    runningCalls?: { name?: string }[]
-  }
 }
 
 /** 推导要用到的服务(全部可选——缺哪个就少哪种信号,不报错)。 */
@@ -55,7 +38,7 @@ export interface ActivitySources {
   /** DSH 0.1.7's selected Session binding. */
   currentBinding?: Obs<{ key?: string; hooks?: { session?: ActivitySessionSource } }>
   /** `ctx.uiConversation`(0.1.5+)。 */
-  conversation?: { binding(id: string): { target(name: 'chat'): Obs<ChatLegacyLike | undefined> } }
+  conversation?: { binding(id: string): { target(name: 'chat'): Obs<ChatSnapshot | undefined> } }
   /** `ctx.uiSession.pendingInteractions`(0.1.5+)。 */
   pendingInteractions?: Obs<ReadonlyMap<string, unknown>>
   /** DSH 0.1.7's unified running/pending status projection. */
@@ -96,7 +79,7 @@ export class ActivityFeed implements Obs<ActivityState> {
   private state: ActivityState = { sessionId: '', running: false, waiting: false, activity: undefined, toolName: undefined }
   private boundSession = ''
   private session: Obs<ActivitySnapLike> | undefined
-  private chat: Obs<ChatLegacyLike | undefined> | undefined
+  private chat: Obs<ChatSnapshot | undefined> | undefined
   private unsubs: (() => void)[] = []
   private rootUnsubs: (() => void)[] = []
   private lastBucket: Activity | undefined
@@ -175,19 +158,20 @@ export class ActivityFeed implements Obs<ActivityState> {
     this.rebind()
     const now = Date.now()
     const snap = this.session?.getSnapshot()
-    const legacy = this.chat?.getSnapshot()?.legacy
     const status = this.sources.sessionStatus?.getSnapshot().get(this.boundSession)
     const running = snap?.running === true || status?.running === true
     const pendingMap = this.sources.pendingInteractions?.getSnapshot()
-    const waiting = (snap?.pending?.length ?? 0) > 0
-      || status?.pendingInteraction !== undefined
+    const waiting = status?.pendingInteraction !== undefined
       || (pendingMap !== undefined && this.boundSession.length > 0 && pendingMap.has(this.boundSession))
     let activity: Activity | undefined
     let toolName: string | undefined
     if (running) {
-      const calls = snap?.runningCalls ?? legacy?.runningCalls ?? []
-      const last = calls[calls.length - 1]
-      if (last?.name !== undefined) {
+      const chat = this.chat?.getSnapshot()
+      const turn = chat?.timeline.turnOrder.at(-1)
+      const active = chat && turn !== undefined && chat.timeline.turns.get(turn)?.status === 'open'
+      const calls = active ? chat.nodes.turnDataSource(turn, 'tool-call').getSnapshot() : []
+      const last = calls.findLast(({ root }) => !('kind' in root))?.root
+      if (last?.name) {
         activity = toolBucket(last.name)
         toolName = last.name
         this.lastBucket = activity
@@ -199,8 +183,8 @@ export class ActivityFeed implements Obs<ActivityState> {
           this.holdTimer = window.setTimeout(() => { this.holdTimer = undefined; this.recompute() }, TOOL_HOLD_MS - (now - this.lastBucketAt) + 20)
         }
       } else {
-        const blocks = snap?.partial?.blocks ?? legacy?.partial?.blocks ?? []
-        activity = blocks[blocks.length - 1]?.kind === 'text' ? 'answering' : 'thinking'
+        const step = active ? chat.nodes.turnDataSource(turn, 'assistant-step').getSnapshot().at(-1) : undefined
+        activity = step?.status === 'running' && step.blocks.at(-1)?.kind === 'text' ? 'answering' : 'thinking'
       }
     } else {
       this.lastBucket = undefined

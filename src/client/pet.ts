@@ -10,9 +10,7 @@
  *  - `sessions.binding(current).session` — the session face: `running`,
  *    `lastAgentError`;
  *  - `ActivityFeed`(activity.ts)— thinking vs answering、tool name → action
- *    bucket、approval/question waits。0.1.5 把这些从会话快照挪进了 chat 视图的
- *    legacy 投影和 uiSession.pendingInteractions,推导集中在那一个模块里,主题的
- *    轮次状态条也用同一份;
+ *    bucket、approval/question waits。与主题轮次状态条共用当前轮的聊天节点。
  *  - `session.projections.faceOf('contextPressure')` — context percent;
  *  - `connection.hostDescription` — undefined ⟺ host disconnected.
  *

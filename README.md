@@ -18,13 +18,13 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**：插件 0.108.6 适配 DSH `0.3.0-rc.4`（适配 0.3.0 原生右侧栏扩展槽、原生会话面板扩展槽、原生子智能体默认模型双向同步、原生 `mcp-manager` 直连同步、轻量预设 v11 与标准预设工具对齐、Cordis 4.2 `Context.root`、路由认证与网页目录选择器），`engines.dsh` 与 DSH peer 范围均为 `>=0.3.0-rc.2 <0.3.1-0`。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**　插件 0.109.0 适配 DSH [0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)，要求 `>=0.4.0-rc.1 <0.4.1-0`。升级前备份整个 DSH_HOME。保留 DSH 0.3.0 的部署请使用插件 0.108.6。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
 本版同时适配当前会话 `uiSession.adapter.current`、审批等待 `sessionStatus`、v4 工具结果、冷会话预设作用域、原生工作过程折叠条及右侧栏深浅主题。记忆来源使用独立的 `ypuddin-memory` 标记；三类 mem0 凭据在官方配置描述接口中也声明为 secret。
 
-子代理默认模型直接与 DSH 0.3.0 原生「插件 → 子智能体」设置（`subagent-model-selection-settings`）双向同步；旧版写入预设的模型字段会在启动时迁移到原生设置并清理旧补丁。本插件独有的子代理默认思考档位仍通过官方配置编辑器写入预设（仅作用于新建会话），原配置恢复记录保存在 `<profile>/ypuddin-sub-tune.json`，撤销调优时仅恢复仍与插件写入值一致的字段。配置变化引起的后续写入离开原 HMR 事务后执行，避免嵌套事务拒绝。
+子代理默认模型直接与 DSH 0.4.0 原生「插件 → 子智能体」设置（`subagent-model-selection-settings`）双向同步；旧版写入预设的模型字段会在启动时迁移到原生设置并清理旧补丁。本插件独有的子代理默认思考档位仍通过官方配置编辑器写入预设（仅作用于新建会话），原配置恢复记录保存在 `<profile>/ypuddin-sub-tune.json`，撤销调优时仅恢复仍与插件写入值一致的字段。配置变化引起的后续写入离开原 HMR 事务后执行，避免嵌套事务拒绝。 模型菜单的团队协作开关同时更新当前会话和新会话默认值。
 
 开发入口：[代码与文件分布](docs/repository-layout.md) · [升级流程与功能矩阵](docs/upgrade-process.md)。
 
@@ -44,7 +44,7 @@
   dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools
 
   # 或安装已下载或自行打包的本地 .tgz 文件
-  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.108.6.tgz
+  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.109.0.tgz
   ```
 
 安装启用后按提示刷新或重启一次 DSH 即可生效；「轻量模式」预设默认开启，新建会话时在模式菜单里直接选用即可。后续版本可直接在 **设置 → YPuddin DSH Tools**（或 **插件 → `@ypuddin-neko/ypuddin-dsh-tools`**）卡片底部点 **检查更新 / 一键更新**（带实时下载进度、SHA-256 校验与失败自动回滚）。
@@ -101,7 +101,7 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit`（以�
 对 DSH 原生行为的替代与修饰集合(设置字段沿用 `uiOptimize`):
 
 - **工作区目录选择网页化**:DSH 默认的目录选择是宿主机上的原生弹窗(macOS `osascript` / Linux zenity)——从远程浏览器点「添加工作区」时,弹窗出现在宿主机屏幕上,网页端只能干等。开启本功能后,客户端将目录选择流程槽位切换到上游自带的网页目录浏览对话框,并由宿主确保文件系统原语可用,本地与远端统一在网页里选目录,关闭功能即恢复原生弹窗。
-- **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 在 DSH 0.3.0 中默认单张图片上限为 50MiB（单边 65535px）,单条消息总图片上限为 200MiB。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把像素/尺寸/单条消息聚合上限对齐(`maxImageDimension` 65535、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数与 200MiB 取大,确保不触发 0.3.0 默认 300MiB 请求体容量校验)。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复宿主默认上限。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行,**装配级变更,改后需重启一次 DSH。**
+- **解锁发送图片大小上限**:`@deepseek-ai/dsh-attachment-local` 在 DSH 0.4.0 中默认单张图片上限为 50MiB（单边 65535px）,单条消息总图片上限为 200MiB。设置页填入更大的 MB 值(设置字段 `imageMaxMb`,上限 200),即覆盖 `attachment-local` 挂载的 `config.maxImageBytes`;同时把像素/尺寸/单条消息聚合上限对齐(`maxImageDimension` 65535、`maxImagePixels` 5 亿、`maxMessageImageBytes` = 单张字节数与 200MiB 取大,确保不触发 0.4.0 默认 300MiB 请求体容量校验)。填 0 或关闭本功能都会**逐字节**撤掉这行覆盖、恢复宿主默认上限。实现为 cordis.patch.yml 的 `{id: attachment-local, config}` 覆盖行,**装配级变更,改后需重启一次 DSH。**
 - **标准模式工作区提示**（原生功能优化启用时默认开启）：提醒模型只在会话工作区执行写操作，越界先征得用户同意。不更改 DSH 权限；需要强制限制时选择「工作区内修改」，不要选择「完全控制」。
 - **渲染图文字对比**（默认关）：开启后提供 `compare_render_png`。迭代检查时让 DSH 传入当前渲染图和同尺寸参考 PNG 的路径。本机只读计算透明边界、像素变化位置及比例，只返回文字，不给对话增加图片，不需要额外模型或并发。可只传一张检查是否空白。需要看差异时传 `preview: true`：自动裁出两版的变化区，左旧右新拼成一张 PNG，只返回本地文件路径。无变化不生成；需要视觉判断时再用原生读图打开该文件。
 - **超长粘贴转附件**:粘贴的文字超过阈值(默认 4000 字,可调,下限 500)就自动变成 `pasted-<时间戳>.txt` 附件。值得做的原因在原生机制里:DSH 给模型的**文件附件从不带内容**,只有一行句柄——`[File "x.txt" (N bytes, sha256:…): verbatim read-only copy saved at "/path". Read that path with your file tools…]`(`@deepseek-ai/dsh-llm` 的 `fileHandleText`),而粘贴进输入框的文字是 `text` 部分、原封不动进上下文。同一段两万字:直接粘=立刻吃掉上下文,转附件=一行句柄 + agent 按需分块读。实现上不碰原生代码:document 捕获阶段拦 paste(原生粘贴挂在 Lexical 编辑器的冒泡阶段),合成 File 塞进 composer 那个隐藏的 `<input type="file" multiple>` 再派发 change,后面完全走原生通路(后台 Worker 上传、附件芯片、失败提示都是官方的)。剪贴板里带文件时整个让给原生;拿不到那个 input 就原样放过——宁可不转,也不吞用户粘的东西。
@@ -120,20 +120,20 @@ DSH 在挂载了受限沙盒时会给 `bash` / `pwsh` / `write` / `edit`（以�
 
 ## 轻量模式预设（面向第三方 / 本地模型）
 
-轻量模式与 DSH 0.3.0 标准预设工具集保持同步。保留文件读写与编辑、检索、Shell、按需文档处理（`tool-document`）、Cordis 运行时检查（`tool-cordis`）、插件管理（`tool-plugin-manager`，仅在宿主有 profile 上下文时启用）、时间与提醒、技能、目标、网页、计划、统一委派分组（子代理 + 工作流）与内置 DSH 文档技能，并补齐两个完整流程：
+轻量模式与 DSH 0.4.0 标准预设工具集保持同步。保留文件读写与编辑、检索、Shell、按需文档处理（`tool-document`）、Cordis 运行时检查（`tool-cordis`）、插件管理（`tool-plugin-manager`，仅在宿主有 profile 上下文时启用）、时间与提醒、技能、目标、网页、计划、子代理、进度提示与内置 DSH 文档技能，并补齐两个完整流程：
 
 - **后台 Shell 管理**：`job_list`、`job_output`、`job_kill` 配合 Bash/PowerShell 的后台运行与超时转后台，模型可以读取结果和停止自己启动的任务。
 - **产物交付**：`present` 把已存在的文件声明为交付产物，一次最多4个；文件的普通编辑和保存无需额外调用它。
 
-与 0.3.0 标准预设一致，轻量模式注入当前时间，提供 `schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit` 四个提醒工具（宿主没有提醒服务时不注册），并挂载按需激活的 `tool-document`（仅在加载文档技能后进入工具清单，常态零开销）。
+与 0.4.0 标准预设一致，轻量模式注入当前时间，提供 `schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit` 四个提醒工具（宿主没有提醒服务时不注册），并挂载按需激活的 `tool-document`（仅在加载文档技能后进入工具清单，常态零开销）。
 
-spawn/fork 子代理与工作流统一归入 `delegation` 分组（启用 `isolate: { workflowEngine: true }`），使用 `subagent` / `subagent_fork` 并立即返回名称，结束后通过宿主通知交付结果；`tool-subagent-control` 提供 `send_message`、`list_agents`、`wait_agent`（`interrupt` 照标准预设关闭），与内建的 Agent Team 共享任务板（`team_task_*`）无冲突。委派深度跟随 DSH 的子代理深度设置（默认1），开启 `modelSelection` 与 `modelDiscovery`。工作流使用原生 PTC 引擎；macOS/Linux使用Bash，Windows生成PowerShell配置。
+轻量模式直接注册子代理工具，使用 `subagent` / `subagent_fork` 并立即返回名称，结束后通过宿主通知交付结果；`tool-subagent-control` 提供 `send_message`、`list_agents`、`wait_agent`（`interrupt` 照标准预设关闭），与内建的 Agent Team 共享任务板（`team_task_*`）无冲突。委派深度跟随 DSH 的子代理深度设置（默认1），开启 `modelSelection` 与 `modelDiscovery`。新版已移除 PTC 工作流。macOS/Linux使用Bash，Windows生成PowerShell配置。
 
-轻量取舍仍在：面向小模型的执行提示（包括多步任务先用 `create_goal` 建立目标、说出下一步就在同一回复里调用工具），禁用 `applyPatch`、串行优先 `allowParallelInProgress: false`、工作区说明上限16KB、工具结果超过4KB时保留头2KB和尾512B、压缩阈值0.7、近期对话保留比例0.2。轻量预设显式给自动压缩设置4096 token headroom和8192 token摘要上限，避免模型把100K输出上限和131K上下文叠加后耗尽压缩预算。工具数和请求大小会受宿主配置、插件、权限和技能目录影响，不再承诺固定的token节省比例。
+轻量取舍仍在：面向小模型的执行提示（包括多步任务先用 `create_goal` 建立目标、说出下一步就在同一回复里调用工具），禁用 `applyPatch`、串行优先 `allowParallelInProgress: false`、工作区说明上限16KB、工具结果超过4KB时保留头2KB和尾512B、压缩阈值0.7、近期对话保留比例0.2。轻量预设显式给自动压缩设置4096 token headroom和8192 token摘要上限。DSH 0.4 按上下文窗口计算压缩触发点，生成摘要时再按剩余空间限制输出。工具数和请求大小会受宿主配置、插件、权限和技能目录影响，不再承诺固定的token节省比例。
 
 会话全文检索需要额外启用索引后端；LSP、完整交互终端和文档运行环境也有各自的宿主依赖，因此不默认加入轻量预设。已经由宿主或插件注册的全局工具仍会继承。
 
-预设保存在 `<DSH_HOME>/.agent-presets/yp-lite/`，由插件通过 `agentPresets` 注册，官方不扫描这个旧目录。受管文件自动更新到 `yp-managed: v11`；想手改时先删除第一行标记，之后插件保留用户版本。关闭功能只移除仍带标记的生成文件，额外用户文件保留。运行中的会话持有当前预设版本；新建会话采用更新后的组装，只有空会话能直接切换预设。
+预设保存在 `<DSH_HOME>/.agent-presets/yp-lite/`，由插件通过 `agentPresets` 注册，官方不扫描这个旧目录。受管文件自动更新到 `yp-managed: v12`；想手改时先删除第一行标记，之后插件保留用户版本。关闭功能只移除仍带标记的生成文件，额外用户文件保留。运行中的会话持有当前预设版本；新建会话采用更新后的组装，只有空会话能直接切换预设。
 
 ## 思考强度的档位文案:星巴克杯型
 
@@ -167,7 +167,7 @@ pi-ai 七档 `off / minimal / low / medium / high / xhigh / max` 显示为 **关
 
 ## 活动面板（接入原生会话面板）
 
-DSH 0.3.0 原生「会话面板」（`ui-session-panel`）已经提供环境、子智能体、共享任务、后台任务和电脑操作。本插件不再在顶部角钮处叠放独立抽屉，而是通过 `ctx.sessionPanelActivities.register(...)` 直接向原生会话面板补充两个独有分栏：
+DSH 0.4.0 原生「会话面板」（`ui-session-panel`）已经提供环境、子智能体、共享任务、后台任务和电脑操作。本插件不再在顶部角钮处叠放独立抽屉，而是通过 `ctx.sessionPanelActivities.register(...)` 直接向原生会话面板补充两个独有分栏：
 
 - **产物**（`yp-artifacts`）：本会话写入/修改/交付过的文件列表；
 - **来源**（`yp-sources`）：模型读过/搜过的文件列表（`read`/`grep`/`glob` 等参数推导）。
@@ -184,9 +184,11 @@ DSH 0.3.0 原生「会话面板」（`ui-session-panel`）已经提供环境、�
 
 ## 工作台融入原生右侧栏(0.3.0+)
 
-切换右侧标签或会话后，重新打开同一文件会回到原来的编辑标签，保留未保存的草稿。刷新页面后，编辑器从磁盘重新读取文件。关闭标签或刷新前请先保存。DSH 0.3.0-rc.4 的聊天模式仅开放网页搜索与抓取，浏览器工具开关只对支持该工具的预设生效。
+工作台和 Git 跟随会话的本地工作区根目录。切换到远程执行环境后，远程工具路径不会被当成本地文件打开。切换右侧标签或会话后，重新打开同一文件会回到原来的编辑标签，保留未保存的草稿。刷新页面后，编辑器从磁盘重新读取文件。关闭标签、刷新或升级前请先保存。旧版编辑标签没有记录工作区根目录，升级后需从文件预览重新打开。
 
-DSH 0.3.0 的原生右侧栏（`ui-sidebar-right` + `ui-dockkit`）已原生提供文件树、多格式文档预览、真实 PTY 终端、Diff 审阅和子智能体会话。插件不再顶替顶栏角钮或弹出第二层右栏抽屉，而是通过原生 `ctx.sidebarRightTabs.register(...)` 和文档操作槽位将插件独有能力无缝接入：
+DSH 0.4.0-rc.1 的聊天模式仅开放网页搜索与抓取，浏览器工具开关只对支持该工具的预设生效。
+
+DSH 0.4.0 的原生右侧栏（`ui-sidebar-right` + `ui-dockkit`）已原生提供文件树、多格式文档预览、真实 PTY 终端、Diff 审阅和子智能体会话。插件不再顶替顶栏角钮或弹出第二层右栏抽屉，而是通过原生 `ctx.sidebarRightTabs.register(...)` 和文档操作槽位将插件独有能力无缝接入：
 
 - **无头浏览器**（`yp-browser`）：在原生右侧栏新建标签页打开多标签无头浏览器（带登录态持久化与智能体同源操控）；
 - **Git 工作区**（`yp-git`）：提供暂存/取消暂存、着色 Unified Diff、仅提交已暂存以及最近 60 条提交历史 Diff，并与改动文件胶囊联动；
@@ -200,7 +202,7 @@ DSH 0.3.0 的原生右侧栏（`ui-sidebar-right` + `ui-dockkit`）已原生提�
 
 **插件管理**——在原生「插件」管理页之外提供面向 `cordis.patch.yml` 直接子插件 id 的搜索、启停与 `pnpm add/remove` 管理入口。注意：启停针对的是**本地 id**（如 `tool-web`），不是 `include:` 全名。
 
-**MCP 管理**——直接读写 DSH 0.3.0 原生 `mcp-manager` 设置命名空间（`servers.<name>`），并与原生 `ctx.mcpManager` 运行时状态实时同步：支持增删 `stdio` / `streamable-http` 服务器、启停开关（`enabled`）、按需加载模式（`eager` / `on-demand`）与单服重启（`restart`）。若检测到旧版 `cordis.patch.yml` 中的 `yp-mcp-*` 条目，面板提供一键迁移至原生配置。
+**MCP 管理**——直接读写 DSH 0.4.0 原生 `mcp-manager` 设置命名空间（`servers.<name>`），并与原生 `ctx.mcpManager` 运行时状态实时同步：支持增删 `stdio` / `streamable-http` 服务器、启停开关（`enabled`）、按需加载模式（`eager` / `on-demand`）与单服重启（`restart`）。若检测到旧版 `cordis.patch.yml` 中的 `yp-mcp-*` 条目，面板提供一键迁移至原生配置。
 
 **Skills 管理**——管理 `~/.agents/skills`:上传单文件技能(`.md`,frontmatter 必须带 `name` + `description`)或**目录包**(顶层必须有 `SKILL.md`,可携资源文件);也可删除。包内路径逐段白名单校验(拒绝绝对路径、`.`/`..`、越界解析),单次上传上限 16MB。删除按技能名整目录移除,名称同样过白名单。
 

@@ -171,7 +171,7 @@ export function UiOptimizePage(props: Props) {
       }),
       h(SwitchRow, {
         store: props.store, field: 'litePresetEnabled', label: '轻量模式预设',
-        hint: '给模式下拉加一个「轻量模式」：对齐 DSH 0.3.0 standard 工具集（含后台任务、产物交付、按需文档、时间提醒、子代理、工作流、运行时检查与插件管理），保留较短提示与更紧的上下文/工具输出预算。'
+        hint: '给模式下拉加一个「轻量模式」：对齐 DSH 0.4.0 standard 工具集（含后台任务、产物交付、按需文档、时间提醒、子代理、进度提示、运行时检查与插件管理），保留较短提示与更紧的上下文/工具输出预算。'
           + '文件在 <DSH_HOME>/.agent-presets/yp-lite，删掉文件头标记即归你手改。',
         onError: setErr,
       }),
@@ -230,7 +230,7 @@ export function UiOptimizePage(props: Props) {
           onChange: (event: { currentTarget: { value: string } }) => { setDirty(true); setDraft(event.currentTarget.value) },
         }),
         h('p', { className: 'yp-hint' },
-          'DSH 0.3.0 默认单张 50MB 且入库压缩；填 MB 值解锁并保留原图，填 0 恢复默认(≤200MB)。')),
+          'DSH 0.4.0 默认单张 50MB 且入库压缩；填 MB 值解锁并保留原图，填 0 恢复默认(≤200MB)。')),
       h('label', { className: 'yp-field' },
         h('span', { className: 'yp-label' }, '模型超时(秒)'),
         h('input', {

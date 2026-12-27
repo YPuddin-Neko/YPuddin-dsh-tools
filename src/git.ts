@@ -148,14 +148,14 @@ export function recordedSessionCwd(original: unknown, events: readonly unknown[]
   let cwd = validCwd(original) ? original : undefined
   for (const raw of events) {
     const event = raw as { type?: unknown; data?: { cwd?: unknown } } | null
-    if (event?.type === 'working-directory/change' && validCwd(event.data?.cwd)) cwd = event.data.cwd
+    if (event?.type === 'workspace-root/change' && validCwd(event.data?.cwd)) cwd = event.data.cwd
   }
   return cwd
 }
 
 /**
  * Resolve a session's working directory from the host's own records — the
- * effective directory, including 0.2.1 working-directory changes. Tries the attached
+ * effective directory, including 0.4 workspace root changes. Tries the attached
  * session store, then the live agent registry, then cold persistence.
  * (冷读走 sessionQuery.readSession:sessionPersistence.inspect 在 0.1.2 的句柄化
  * 重构里被删了,挂它会静默吞错——冷会话永远拿到 undefined,工作台对没打开的

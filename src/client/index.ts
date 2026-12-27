@@ -191,9 +191,6 @@ export function apply(ctx: Context): void {
   // The pet reads the same sessions service (plus the connection handle) with
   // its own structural face — richer fields, all optional. Getters keep the
   // reads lazy (the pet's own tick loop re-reads them every beat).
-  // 0.1.5 起思考/出字、工具调用、审批等待不在会话快照上,分别来自 uiConversation
-  // 的 chat 视图与 uiSession.pendingInteractions(activity.ts 两处都读,旧宿主拿不到
-  // 这两个服务就退回快照字段)。
   const activitySessions: PetSources['sessions'] = {
     list: {
       getSnapshot: () => ({
@@ -207,7 +204,7 @@ export function apply(ctx: Context): void {
   const petSources: PetSources = {
     sessions: activitySessions,
     get currentBinding() { return currentBinding() },
-    get sessionStatus() { return ctx.get('uiSession.sessionStatus') as PetSources['sessionStatus'] },
+    get sessionStatus() { return ctx.get('uiSession:sessionStatus') as PetSources['sessionStatus'] },
     get connection() { return ctx.get('connection') as PetSources['connection'] },
     get conversation() { return ctx.get('uiConversation') as PetSources['conversation'] },
     get pendingInteractions() {
@@ -237,13 +234,14 @@ export function apply(ctx: Context): void {
   }, FeatureCard))
 
   // 0.3.0+ web-app always registers the `directory.browser.web` Component Factory, while
-  // directory-picker-auto's client half occupies the three workspace directoryFlow single
-  // slots. When uiOptimize pins the Host to directory-picker-browse, shadow those three
+  // directory-picker-auto's client half occupies the workspace directoryFlow single
+  // slots. When uiOptimize pins the Host to directory-picker-browse, shadow those
   // single slots at priority -100 to route straight to `directory.browser.web`.
   const DIRECTORY_FLOW_SLOTS = [
     'conversation.hero.workspace.directoryFlow',
     'sidebar.workspaces.directoryFlow',
     'workspace.picker.directoryFlow',
+    'workspace.dialogs.directoryFlow',
   ] as const
   const BrowseDirectoryOutlet = ({
     open, busy, onPicked, onCancel, onError, renderFactorySlot,
@@ -290,7 +288,7 @@ export function apply(ctx: Context): void {
       return () => { teamModeListeners.delete(listener) }
     },
   }
-  ctx.inject(['remote', 'remote.agentTeams'], (scope: Context) => {
+  ctx.inject(['remote', 'remote:agentTeams'], (scope: Context) => {
     const remote = scope.get('remote') as {
       agentTeams?: {
         setEnabled(sessionId: string, enabled: boolean): Promise<{ ok: true } | { ok: false; error: { message: string } }>
@@ -301,7 +299,13 @@ export function apply(ctx: Context): void {
       ? undefined
       : async (sessionId: string, enabled: boolean): Promise<string | null> => {
           const response = await api.setEnabled(sessionId, enabled)
-          return response.ok ? null : response.error.message
+          if (!response.ok) throw new Error(response.error.message)
+          const settings = scope.get('configForms')?.get('agent-team')
+          const saved = await settings?.set('defaultEnabled', enabled).catch((error: unknown) => {
+            scope.logger.warn(error)
+            return false
+          })
+          return saved === false ? '当前会话已切换，但未能确认新会话的默认值已保存。' : null
         }
     notifyTeamMode()
     return () => {
@@ -311,11 +315,11 @@ export function apply(ctx: Context): void {
   })
   // 模型+思考强度座:以 priority -100 顶替原生 conversation.input.model 单占位
   // (升序、最低者渲染;原生为 0 被遮蔽但仍在,注销即回来)。
-  // 必须在声明了 sessions/remote/remote.session 的 scope 里调 directoryFor:cordis
+  // 必须在声明了 sessions/remote/remote:session 的 scope 里调 directoryFor:cordis
   // 服务方法跑在调用方 ctx 下,首次为会话建目录要摸 ctx.remote.session,缺注入
   // 即抛 "cannot get property without inject"(原生座在时它先建好、我们命中缓存
   // 才侥幸不炸)。ctx.inject 同时解决 0.1.2 的服务晚注册:依赖齐了才执行。
-  ctx.inject(['sessions', 'remote', 'remote.session', 'modelDirectories'], (scope: Context) => {
+  ctx.inject(['sessions', 'remote', 'remote:session', 'modelDirectories'], (scope: Context) => {
     const scopedSlots = scope.get('slots') as Slots | undefined
     if (scopedSlots === undefined) return
     scopedSlots.inject('conversation.input.model', () => {

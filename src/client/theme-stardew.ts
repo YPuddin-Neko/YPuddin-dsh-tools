@@ -298,6 +298,10 @@ const actionIcons = [
   ["[data-testid='task-manager-page']", 'search', 'search'],
   ["[data-testid='task-manager-page']", 'clock', 'coffee'],
   ["button[class*='_launcher']", 'gauge', 'sliders'],
+  ['[data-session-panel-environment]', 'cube', 'panel'],
+  ['[data-session-panel-environment]', 'settings', 'gear'],
+  ["[role='dialog']:has([data-project-folder]) [class*='_addFolder']", 'plus', 'plus'],
+  ['[data-project-folder]', 'close', 'stop'],
   ['[data-agent-preset-id]', 'browse', 'command'],
   ['[data-plugin-panel]', 'info', 'excl'],
   ["[data-row-key^='session:']", 'archive', 'chest'],
@@ -936,12 +940,13 @@ body[${ATTR}][data-ds-dark-theme] nav:has([class*='_marks']) [class*='_markPrevi
    「span._folder 包 svg」,空态名牌(HeroShell)把 _folder 直接标在
    svg 上——所以必须用 color:transparent 隐形(svg 走 currentColor,
    两种形态都熄灭),display:none 只能盖住前者,名牌会原生叠箱子花屏 ---- */
-body[${ATTR}] [class*='_folder']:not([data-session-panel] *) {
+body[${ATTR}] :is(svg[class*='_folder'], [role='treeitem'] [class*='_slot'][class*='_folder']),
+body[${ATTR}] [data-project-folder]:not([data-unavailable]) [class*='_folderIcon'] {
   color: transparent;
   background: url('${ASSET}/deco-chest.png') center / auto 13px no-repeat;
   image-rendering: pixelated;
 }
-body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_folder']:not([data-session-panel] *) {
+body[${ATTR}] [role='treeitem'][aria-expanded='true'] [class*='_slot'][class*='_folder'] {
   /* 开盖帧更高:让盖子"立起来"而不是同高缩窄 */
   background-image: url('${ASSET}/deco-chest-open.png');
   background-size: auto 15px;
@@ -965,8 +970,8 @@ body[${ATTR}][data-ds-dark-theme] [data-session-panel] {
   background-clip: padding-box;
   box-shadow: 8px 8px 0 rgba(0, 0, 0, .45);
 }
-body[${ATTR}] [data-session-panel-project] [data-row-part='icon'] > svg { display: none; }
-body[${ATTR}] [data-session-panel-project] [data-row-part='icon']::before {
+body[${ATTR}] :is([data-session-panel-project], [data-session-panel-folder]):not([data-unavailable]) [data-row-part='icon'] > svg { display: none; }
+body[${ATTR}] :is([data-session-panel-project], [data-session-panel-folder]):not([data-unavailable]) [data-row-part='icon']::before {
   content: '';
   display: block;
   width: 14px;

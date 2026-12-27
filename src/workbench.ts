@@ -727,6 +727,12 @@ function viewLocations(view: unknown): string[] {
   return paths
 }
 
+export function workspaceRelativeFile(root: string, path: string): string | null {
+  const rel = relative(root, path)
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null
+  return rel.split(sep).join('/')
+}
+
 /**
  * List every file the session's tool calls produced, by replaying the
  * session's own event log through DSH's presenter registry (`ctx.tools`) —
@@ -759,16 +765,19 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
   await using presentation = await presenterScope(ctx, sessionId, agentPreset)
   const scope = presentation.key
   const calls = new Map<string, { name: string; args: unknown; directory: string }>()
+  let remoteHost = false
   let directory = await resolveSessionCwd(ctx, sessionId, true) ?? root
   const byPath = new Map<string, { count: number; lastSeq: number; lastTime: number | null }>()
   for (const raw of events as { type?: unknown; seq?: unknown; time?: unknown; data?: unknown }[]) {
     if (raw === null || typeof raw !== 'object' || typeof raw.data !== 'object' || raw.data === null) continue
-    if (raw.type === 'working-directory/change') {
-      const cwd = (raw.data as { cwd?: unknown }).cwd
+    if (raw.type === 'workspace-root/change') {
+      const { cwd, host } = raw.data as { cwd?: unknown; host?: unknown }
+      remoteHost = host !== undefined
       if (typeof cwd === 'string' && isAbsolute(cwd)) directory = cwd
       continue
     }
     if (raw.type === 'tool/call') {
+      if (remoteHost) continue
       const data = raw.data as { callId?: unknown; name?: unknown; arguments?: unknown }
       if (typeof data.callId !== 'string' || typeof data.name !== 'string' || typeof data.arguments !== 'string') continue
       try {
@@ -811,8 +820,6 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
   }
   const items: DeliverableItem[] = []
   for (const [path, entry] of byPath) {
-    const relPath = relative(root, path)
-    const inside = relPath.length > 0 && !relPath.startsWith('..') && !isAbsolute(relPath)
     let exists = false
     try {
       await stat(path)
@@ -820,7 +827,7 @@ export async function listDeliverables(ctx: Context, sessionId: string, root: st
     } catch { /* deleted since */ }
     items.push({
       path,
-      rel: inside ? relPath.split(sep).join('/') : null,
+      rel: workspaceRelativeFile(root, path),
       count: entry.count,
       lastSeq: entry.lastSeq,
       lastTime: entry.lastTime,

@@ -20,7 +20,7 @@ import { useStore } from './store.ts'
 import type { Props } from './store.ts'
 import type { ActivityFeed, ActivityState } from './activity.ts'
 import type { Obs } from './activity.ts'
-import { WB_OPEN_PAGE_EVENT } from './workbench.ts'
+import { WB_OPEN_PAGE_EVENT, sessionFileAddress } from './workbench.ts'
 
 /** 面板要吃的注入:插件设置 store + 会话活动源(和宠物同一份推导) + 原生右侧栏控制器。 */
 export interface ActivityNativeSidebar {
@@ -75,15 +75,6 @@ const STATUS_LABEL: Record<string, string> = {
 
 function statusPill(status: string): ReactNode {
   return h('span', { className: `yp-act-pill yp-act-pill-${status}` }, STATUS_LABEL[status] ?? status)
-}
-
-function encodeSegment(segment: string): string {
-  return encodeURIComponent(segment).replace(/%3A/gi, ':')
-}
-
-function sessionFileAddress(sessionId: string, rel: string): string {
-  const normalized = rel.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
-  return `dsh-resource://file/session/${encodeSegment(sessionId)}/${normalized.split('/').map(encodeSegment).join('/')}`
 }
 
 function readChromeTop(): number {
@@ -165,7 +156,7 @@ function computePanelGeom(btn: HTMLElement | null): PanelGeom {
 
 /** 文件行:名字 + 目录 + 时间。工作区内的文件点击拉到工作台或右侧栏打开;
  * 区外的(粘贴附件等)点击复制绝对路径并在行内短暂反馈。 */
-function FileLine(props: { row: FileRow; openTarget?: 'workbench' | 'sidebar'; onOpenFile?: (rel: string) => boolean }): ReactNode {
+function FileLine(props: { row: FileRow; openTarget?: 'workbench' | 'sidebar'; onOpenFile?: (rel: string, path: string) => boolean }): ReactNode {
   const { row } = props
   const [copied, setCopied] = useState(false)
   const shown = row.rel ?? row.path
@@ -181,7 +172,7 @@ function FileLine(props: { row: FileRow; openTarget?: 'workbench' | 'sidebar'; o
     className: 'yp-act-filerow',
     title: openable ? `${row.path}\n${openHint}` : `${row.path}\n${row.rel === null ? '不在工作区内,' : ''}点击复制绝对路径`,
     onClick: () => {
-      if (openable && props.onOpenFile?.(row.rel as string) === true) return
+      if (openable && props.onOpenFile?.(row.rel as string, row.path) === true) return
       void navigator.clipboard?.writeText(row.path).then(() => {
         setCopied(true)
         window.setTimeout(() => { setCopied(false) }, 1200)
@@ -502,9 +493,9 @@ export function ActivityCorner(props: ActivityCornerProps): ReactNode {
   const openFile = workbenchEnabled
     ? (rel: string): boolean => { jumpTo('files', rel); return true }
     : canOpenNativeFile
-      ? (rel: string): boolean => {
+      ? (_rel: string, path: string): boolean => {
           try {
-            props.nativeSidebar?.()?.openResource?.(sessionFileAddress(sessionId, rel))
+            props.nativeSidebar?.()?.openResource?.(sessionFileAddress(sessionId, path))
             close(true)
             return true
           } catch {

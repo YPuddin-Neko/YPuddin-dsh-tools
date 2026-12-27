@@ -60,6 +60,16 @@ type WbRead = { rootPath: string } & (
 /** How one open tab renders. */
 type TabKind = 'text' | 'image' | 'pdf' | 'video' | 'audio' | 'binary' | 'too-large' | 'loading'
 
+function encodeSegment(segment: string): string {
+  return encodeURIComponent(segment).replace(/%3A/gi, ':')
+}
+
+/** DSH 0.4 workspaceFiles resolves a session address from its absolute path. */
+export function sessionFileAddress(sessionId: string, absolutePath: string): string {
+  const normalized = absolutePath.replace(/\\/g, '/')
+  return `dsh-resource://file/session/${encodeSegment(sessionId)}/${normalized.split('/').map(encodeSegment).join('/')}`
+}
+
 interface TabRec {
   rel: string
   rootPath: string

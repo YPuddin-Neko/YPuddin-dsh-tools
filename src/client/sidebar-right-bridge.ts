@@ -125,8 +125,7 @@ function GitGuideIcon(): ReactNode {
     h('path', { d: 'M4.5 5.1v5.8M11.5 8.1c0 2.2-2.1 2.9-7 2.9', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' }))
 }
 
-function relFromAbsolute(absPath: string, cwd: string | undefined): string | undefined {
-  if (!cwd) return undefined
+function relFromAbsolute(absPath: string, cwd: string): string | undefined {
   const normAbs = absPath.replace(/\\/g, '/')
   const normCwd = cwd.replace(/\\/g, '/').replace(/\/+$/, '')
   if (normAbs === normCwd) return undefined
@@ -196,13 +195,15 @@ function NativeGitTabBody(props: TabSlotProps & { getDirectory: () => string | u
 
 // DSH restores a tab's resource address after reload, but not navigation.params.
 function editorPrefix(sessionId: SessionId): string {
-  return `dsh-resource://yp-editor/session/${encodeURIComponent(sessionId)}/`
+  return `dsh-resource://yp-editor/root/${encodeURIComponent(sessionId)}/`
 }
 
 function NativeEditorTabBody(props: TabSlotProps): ReactNode {
   const { address } = props.useTabInfo().tab.navigation
   const prefix = editorPrefix(props.sessionId)
-  const rel = address.startsWith(prefix) ? decodeURIComponent(address.slice(prefix.length)) : ''
+  const [encodedRoot, ...segments] = address.startsWith(prefix) ? address.slice(prefix.length).split('/') : []
+  const expectedRoot = decodeURIComponent(encodedRoot ?? '')
+  const rel = segments.map(decodeURIComponent).join('/')
   const [content, setContent] = useState('')
   const [savedContent, setSavedContent] = useState('')
   const [loading, setLoading] = useState(false)
@@ -220,7 +221,7 @@ function NativeEditorTabBody(props: TabSlotProps): ReactNode {
       const res = await fetch(WORKBENCH_ROUTE, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ op: 'read', sessionId: props.sessionId, rel }),
+        body: JSON.stringify({ op: 'read', sessionId: props.sessionId, rel, expectedRoot }),
       })
       const data = await res.json().catch(() => ({})) as { kind?: string; content?: string; error?: string }
       if (seq !== loadSeqRef.current) return
@@ -235,7 +236,7 @@ function NativeEditorTabBody(props: TabSlotProps): ReactNode {
     } finally {
       if (seq === loadSeqRef.current) setLoading(false)
     }
-  }, [props.sessionId, rel])
+  }, [props.sessionId, expectedRoot, rel])
 
   useEffect(() => { void load() }, [load])
 
@@ -247,7 +248,7 @@ function NativeEditorTabBody(props: TabSlotProps): ReactNode {
       const res = await fetch(WORKBENCH_ROUTE, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ op: 'write', sessionId: props.sessionId, rel, content }),
+        body: JSON.stringify({ op: 'write', sessionId: props.sessionId, rel, expectedRoot, content }),
       })
       const data = await res.json().catch(() => ({})) as { error?: string }
       if (!res.ok) throw new Error(data.error ?? `HTTP ${String(res.status)}`)
@@ -258,7 +259,7 @@ function NativeEditorTabBody(props: TabSlotProps): ReactNode {
     } finally {
       setSaving(false)
     }
-  }, [props.sessionId, rel, content, saving])
+  }, [props.sessionId, expectedRoot, rel, content, saving])
 
   const dirty = content !== savedContent
 
@@ -300,19 +301,23 @@ function NativeEditorTabBody(props: TabSlotProps): ReactNode {
 
 function DocumentEditAction(props: {
   absolutePath?: string
+  hostId?: string
   sessionId?: SessionId
   getDirectory: () => string | undefined
-  openEditor: (sessionId: SessionId, rel: string) => void
+  openEditor: (sessionId: SessionId, root: string, rel: string) => void
 }): ReactNode {
-  if (!props.absolutePath || !props.sessionId) return null
-  const rel = relFromAbsolute(props.absolutePath, props.getDirectory())
+  const { absolutePath, sessionId, hostId } = props
+  if (hostId !== undefined || !absolutePath || !sessionId) return null
+  const root = props.getDirectory()
+  if (!root) return null
+  const rel = relFromAbsolute(absolutePath, root)
   if (!rel) return null
   return h('button', {
     type: 'button',
     className: 'yp-sr-doc-edit',
     'data-yp-doc-edit': '',
     title: '在右侧栏编辑并保存此文件',
-    onClick: () => { props.openEditor(props.sessionId!, rel) },
+    onClick: () => { props.openEditor(sessionId, root, rel) },
   }, '编辑')
 }
 
@@ -344,8 +349,8 @@ export function installSidebarRightBridge(
     const clearWb = (): void => { for (const d of wbDisposers) d(); wbDisposers = [] }
     const clearGit = (): void => { for (const d of gitDisposers) d(); gitDisposers = [] }
 
-    const openEditor = (sessionId: SessionId, rel: string): void => {
-      const address = editorPrefix(sessionId) + rel.split('/').map(encodeURIComponent).join('/')
+    const openEditor = (sessionId: SessionId, root: string, rel: string): void => {
+      const address = editorPrefix(sessionId) + encodeURIComponent(root) + '/' + rel.split('/').map(encodeURIComponent).join('/')
       sidebarRight.openResourceIn(sessionId, address, { kind: 'yp-editor' })
     }
 

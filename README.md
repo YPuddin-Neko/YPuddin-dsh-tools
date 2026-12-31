@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**　插件 0.109.3 适配 DSH [0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)，要求 `>=0.4.0-rc.1 <0.4.1-0`。升级前备份整个 DSH_HOME。保留 DSH 0.3.0 的部署请使用插件 0.108.6。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**　插件 0.109.4 适配 DSH [0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)，要求 `>=0.4.0-rc.1 <0.4.1-0`。升级前备份整个 DSH_HOME。保留 DSH 0.3.0 的部署请使用插件 0.108.6。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -44,7 +44,7 @@
   dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools
 
   # 或安装已下载或自行打包的本地 .tgz 文件
-  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.109.3.tgz
+  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.109.4.tgz
   ```
 
 安装启用后按提示刷新或重启一次 DSH 即可生效；「轻量模式」预设默认开启，新建会话时在模式菜单里直接选用即可。后续版本可直接在 **设置 → YPuddin DSH Tools**（或 **插件 → `@ypuddin-neko/ypuddin-dsh-tools`**）卡片底部点 **检查更新 / 一键更新**（带实时下载进度、SHA-256 校验与失败自动回滚）。
@@ -262,11 +262,9 @@ DSH 0.4.0 的原生右侧栏（`ui-sidebar-right` + `ui-dockkit`）已原生提�
 
 ### 终端
 
-**真 PTY 交互终端**(xterm 渲染,内联进 bundle;零原生依赖——宿主用系统 python3 的 `pty.fork` 起你的登录 shell,颜色/交互程序/提示符主题全都真实)。多终端标签、+ 新建、× 关闭;shell 工作目录=当前会话工作区;输出走 SSE(断线重连回放最近 256KB),输入按帧合并;**面板拖宽/切换回来自动重排尺寸**(xterm FitAddon + fd3 控制管道 `TIOCSWINSZ`+`SIGWINCH`,不需要 node-pty)。
+DSH 0.4 的右侧栏由宿主管理手动终端和 Agent 终端。开启文件工作台后，插件会在首次打开终端时读取 macOS「终端」默认描述文件的字体名称。浏览器已安装该字体时直接使用。你在「设置 → 通用设置 → 更多字体设置」中指定的终端字体始终优先，字号也由 DSH 控制。清空终端字体可恢复自动选择。
 
-**shell 由宿主决定、进程由宿主持有**(0.92.0,对齐 0.1.6 原生终端侧栏的三件事):「+ 新终端」点开是宿主已安装 shell 的选单(`GET ?op=shells` = `/etc/shells` ∩ 可执行,`$SHELL` 排第一;`create` 只接受这份名单里的路径,浏览器给不出的字串到不了 `exec`);**双击页签改名**(`PUT rename`,名字存宿主侧);**关掉工作台或刷新页面只是断开观看,shell 照跑**——下次打开终端页先 `GET ?op=list` 把还活着的 shell 全部接回(环形缓冲回放屏幕、名字照旧),只有页签上的 × 才结束进程。默认页签名 = shell 名 + 序号(`zsh 1` / `bash 1`)。
-
-**Nerd Font 提示符图标**(powerlevel10k 之类的  分支 /  三角分隔):字体栈优先用浏览器本机已装的 Nerd Font(MesloLGS NF / JetBrainsMono NF 等按名回落),没有就通过 `@font-face` 从**宿主机直供**其安装的 `MesloLGS NF`(`GET ?op=font`,固定候选路径、无浏览器输入进文件系统)——远程浏览器(手机等)也能渲染出真图标而不是空方框;开终端前会等字体就绪(封顶 2.5s)再让 xterm 量格宽,宿主一个 Nerd Font 都没有时按普通等宽字体降级。**限制**:仅 macOS/Linux 宿主;DSH 退出时所有终端随之结束。
+**Nerd Font 提示符**　浏览器缺少 MesloLGS NF 时，插件可通过工作台的 `/ypuddin/terminal?op=font` 加载宿主已安装的 MesloLGS NF Regular，补齐分支、目录和 Powerline 分隔符。只读取 macOS 和 Linux 的固定候选路径，不传输其他系统字体。两端都没有可用的 Nerd Font 时，部分图标仍可能缺字。关闭文件工作台会恢复原生字体栈，插件不会改写 DSH 的字体设置。
 
 > 仍然不做的:Office 三件套预览、拖拽分栏/底部双工作台。需要它们直接装 better-sidebar,与本插件可共存。
 

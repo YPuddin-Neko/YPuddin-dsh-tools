@@ -33,7 +33,7 @@ YPuddin-dsh-tools/
 | 原生优化/思考强度 | `native-optimize.ts`、`model-probe.ts`、`effort-route.ts`、`turn-times.ts` | `ui-optimize.ts`、`model-seat.ts`、`paste-file.ts`、`turn-status.ts` |
 | 第三方模型/视觉/预设 | `sandbox-escalation.ts`、`windows-sandbox-acl.ts`、`vision-retirement.ts`、`model-catalog.ts`、`sub-tune.ts`、`lite-preset.ts` | `ui-optimize-page.ts` |
 | 插件/MCP/Skills | `plugins.ts`、`mcp.ts`、`skills.ts`、`manage-shared.ts` | `*-page.ts`、`manage-client.ts` |
-| Git/文件/产物/终端 | `git.ts`、`workbench.ts`、`terminal.ts` | `git-ui.ts`、`git-graph.ts`、`diff-pill.ts`、`workbench*.ts` |
+| Git/文件/产物/终端 | `git.ts`、`workbench.ts`、`terminal.ts` | `git-ui.ts`、`git-graph.ts`、`diff-pill.ts`、`workbench*.ts`、`sidebar-right-bridge.ts`、`terminal-font.ts` |
 | 活动/归档 | `activity-feed.ts`、`job-output.ts`、`session-result.ts`、`archive-delete.ts` | `activity.ts`、`activity-panel.ts`、`agent-pip.ts`、`archive-delete.ts` |
 | 浏览器/搜索/远程 | `browser-host.ts`、`agent-browser.ts`、`web-search-bing.ts`、`remote-access.ts`、`hostnames.ts` | `workbench-web.ts`、`remote-access.ts` |
 | 主题/宠物 | `theme-assets.ts`、`pet-assets.ts` | `theme-stardew.ts`、`stardew-icons.ts`、`themes.ts`、`pet.ts` |

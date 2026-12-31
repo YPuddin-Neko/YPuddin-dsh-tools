@@ -16,6 +16,7 @@ import type {
   ISidebarRight, SidebarRightNavigator, SidebarRightTabDefinition, UseSidebarRightTabInfo,
 } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteAccessStore, Slots } from './store.ts'
+import { installTerminalFont } from './terminal-font.ts'
 import { buildGitPanel } from './workbench-git.ts'
 import { buildWebPanel } from './workbench-web.ts'
 import { WB_OPEN_PAGE_EVENT, ensureWorkbenchStyles } from './workbench.ts'
@@ -336,6 +337,7 @@ export function installSidebarRightBridge(
     const slots = scope.get('slots') as Slots | undefined
     if (tabs === undefined || sidebarRight === undefined || slots === undefined) return
 
+    const removeTerminalFont = installTerminalFont(slots, store)
     const removeWbStyles = ensureWorkbenchStyles()
     document.getElementById(BRIDGE_STYLE_ID)?.remove()
     const styleEl = document.createElement('style')
@@ -451,6 +453,7 @@ export function installSidebarRightBridge(
       clearWb()
       clearGit()
       if (styleEl.isConnected) styleEl.remove()
+      removeTerminalFont()
       removeWbStyles()
     }
   })

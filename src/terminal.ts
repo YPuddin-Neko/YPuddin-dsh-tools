@@ -29,15 +29,14 @@
  * @module @ypuddin-neko/ypuddin-dsh-tools/terminal
  */
 
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { access, readFile } from 'node:fs/promises'
-import { constants as fsConstants } from 'node:fs'
-import { basename } from 'node:path'
+import { constants as fsConstants, existsSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsScope } from './settings-compat.ts'
 // Activates the webServer Context merge (route registration).
@@ -70,6 +69,29 @@ const FONT_CANDIDATES = (): string[] => [
   '/usr/local/share/fonts/MesloLGS NF Regular.ttf',
   '/usr/share/fonts/truetype/meslo/MesloLGS NF Regular.ttf',
 ]
+
+// Read the default Terminal.app profile without launching Terminal or exporting its settings.
+const MAC_TERMINAL_FONT = `
+ObjC.import('AppKit')
+function run() {
+  const prefs = $.NSUserDefaults.standardUserDefaults.persistentDomainForName('com.apple.Terminal')
+  const profile = prefs.objectForKey('Default Window Settings')
+  if (!profile.js) return ''
+  const data = prefs.objectForKey('Window Settings').objectForKey(profile).objectForKey('Font')
+  if (!data.js) return ''
+  const font = $.NSKeyedUnarchiver.unarchivedObjectOfClassFromDataError($.NSFont, data, null)
+  return font.familyName.js || ''
+}`
+
+function terminalFontFamily(): Promise<string> {
+  if (process.platform !== 'darwin') return Promise.resolve('')
+  return new Promise(resolve => {
+    execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_TERMINAL_FONT], { timeout: 2000 }, (error, stdout) => {
+      if (error) console.warn('[ypuddin-dsh-tools] Cannot read Terminal.app font:', error.message)
+      resolve(error ? '' : stdout.trim())
+    })
+  })
+}
 
 /** Serve the host's Nerd Font file, or 404 when none of the candidates exist. */
 async function serveFont(res: ServerResponse): Promise<void> {
@@ -238,6 +260,7 @@ function sse(res: ServerResponse, event: string, data: string): void {
  */
 export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings>): () => void {
   const terminals = new Map<string, TerminalRecord>()
+  let fontLookup: Promise<string> | undefined
 
   const push = (record: TerminalRecord, chunk: Buffer): void => {
     record.ring.push(chunk)
@@ -318,6 +341,12 @@ export function installTerminal(ctx: Context, scope: SettingsScope<ToolsSettings
 
     if (req.method === 'GET') {
       const url = new URL(req.url ?? '/', 'http://localhost')
+      if (url.searchParams.get('op') === 'font-info') {
+        res.setHeader('cache-control', 'private, no-store')
+        fontLookup ??= terminalFontFamily().finally(() => { fontLookup = undefined })
+        respondJson(res, 200, { family: await fontLookup, meslo: FONT_CANDIDATES().some(existsSync) })
+        return
+      }
       if (url.searchParams.get('op') === 'font') {
         await serveFont(res)
         return

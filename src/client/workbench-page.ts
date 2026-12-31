@@ -1,8 +1,6 @@
 /**
- * 工作台设置 settings page — the panel's user-tunable knobs: which host
- * browser the 浏览器 tab drives (auto-detected dropdown), the terminal font
- * size (live-applied to open shells), and a reset for the drag-remembered
- * panel width. Registered only while the 文件工作台 feature is on.
+ * 工作台设置 — browser integration and session panel options. DSH's
+ * general settings own the terminal font and size.
  *
  * @module @ypuddin-neko/ypuddin-dsh-tools/client/workbench-page
  */
@@ -72,7 +70,6 @@ function BrowserPickerRow(props: { store: RemoteAccessStore; onError: (message: 
         ...[...found, ...extra].map(b => h('option', { key: b.path, value: b.path }, `${b.name} — ${b.path}`))))
 }
 
-/** The terminal-font slider: local value while dragging, saved on release. */
 /**
  * The agent-browser-tool switch: registers/unregisters the model-facing
  * `browser` tool (still gated under the workbench feature). An old host that

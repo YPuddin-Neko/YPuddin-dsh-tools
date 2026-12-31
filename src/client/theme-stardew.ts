@@ -293,6 +293,32 @@ const recommendationIcons = {
   topicTracking: 'command', branchCleanup: 'hammer', weather: 'star', workout: 'nav-1',
 }
 
+const pluginIcons = {
+  subagent: 'team', 'web-search': 'search', 'agent-loop': 'coffee', shell: 'panel',
+  'ui-cua': 'hammer', 'auxiliary-model:session-title': 'command',
+  '@ypuddin-neko/ypuddin-dsh-tools': 'junimo',
+  '@deepseek-ai/dsh-experimental-voice-input-bundle': 'nav-1',
+  '@deepseek-ai/dsh-read-aloud-bundle': 'command',
+  '@deepseek-ai/dsh-experimental-plugin-market-bundle': 'chest-open',
+  '@deepseek-ai/dsh-experimental-auto-review': 'star',
+  '@deepseek-ai/dsh-experimental-forge-bundle': 'hammer',
+  '@deepseek-ai/dsh-client-ui-connectors': 'mail',
+  '@deepseek-ai/dsh-experimental-inspector-profile': 'gear',
+  '@deepseek-ai/dsh-timeline': 'coffee',
+  '@deepseek-ai/dsh-experimental-terminal-bundle': 'panel',
+  '@deepseek-ai/dsh-experimental-cot-translation-bundle': 'attach',
+  '@deepseek-ai/dsh-experimental-session-search': 'search',
+  '@deepseek-ai/dsh-experimental-session-titles-bundle': 'command',
+  '@deepseek-ai/dsh-experimental-badge-skill-bundle': 'star',
+  '@deepseek-ai/dsh-session-auto-resume': 'chest-open',
+  '@deepseek-ai/dsh-subagent-codex': 'team',
+  '@deepseek-ai/dsh-subagent-claude-code': 'team',
+}
+
+const viewOption = "[role='menu'][class*='_viewOptionsMenu'] [class*='_itemIcon']"
+const contextAction = "[data-context-menu] [class*='_itemIcon']:not([data-yp-sv-icon])"
+const folderAction = ":is([data-files-entry='directory'], [data-files-navigator-toggle], [role='dialog'] [role='listitem'])"
+const disclosureIcon = ":is([data-disclosure-row] > [class*='_leading'], [data-step-process-icon])"
 const actionIcons = [
   [":is([data-testid='task-manager-page'], [data-plugin-panel], [role='dialog']:has([class*='_navList']))", 'plus', 'plus'],
   ["[data-testid='task-manager-page']", 'search', 'search'],
@@ -304,6 +330,44 @@ const actionIcons = [
   ['[data-project-folder]', 'close', 'stop'],
   ['[data-agent-preset-id]', 'browse', 'command'],
   ['[data-plugin-panel]', 'info', 'excl'],
+  ['[data-plugin-panel]', 'refresh', 'sliders'],
+  ['[data-plugin-panel]', 'search', 'search'],
+  [viewOption, 'folder-close', 'chest', 'regular'],
+  [viewOption, 'workspace-tree', 'chest-open'],
+  [viewOption, 'flat-list', 'command'],
+  [viewOption, 'chevrons-up-down', 'sliders'],
+  [viewOption, 'clock', 'coffee'],
+  [viewOption, 'archive-off', 'stop'],
+  [viewOption, 'queue', 'panel'],
+  [viewOption, 'archive-check', 'chest'],
+  [contextAction, 'edit', 'hammer'],
+  [contextAction, 'folder-open', 'chest-open'],
+  [contextAction, 'archive', 'chest'],
+  [folderAction, 'folder-open', 'chest-open', 'regular'],
+  [folderAction, 'folder-close', 'chest', 'regular'],
+  ['[data-sidebar-opener]', 'panel-left', 'panel'],
+  [":is([data-shell-leading], [data-row-key^='workspace:'])", 'new-chat', 'plus'],
+  [":is([data-row-key^='session:'], [class*='_searchResultRow'], [class*='_panelUnpin'])", 'pin', 'star', 'fill-regular'],
+  [":is([data-row-key^='session:'], [class*='_searchResultRow'])", 'unarchive', 'chest-open'],
+  ['[data-clock]', 'copy', 'attach'],
+  ['[data-clock]', 'branch', 'team'],
+  ['[data-clock]', 'database', 'tokens'],
+  [disclosureIcon, 'browse', 'command'],
+  [disclosureIcon, 'context-injection', 'mail'],
+  [disclosureIcon, 'think', 'coffee'],
+  [disclosureIcon, 'edit', 'hammer'],
+  [disclosureIcon, 'api', 'panel'],
+  [disclosureIcon, 'search', 'search'],
+  [disclosureIcon, 'agents', 'team'],
+  [disclosureIcon, 'checklist', 'attach'],
+  [disclosureIcon, 'question', 'excl'],
+  [disclosureIcon, 'clock', 'coffee'],
+  [disclosureIcon, 'skill', 'star'],
+  [disclosureIcon, 'cordis-plugin', 'gear'],
+  [disclosureIcon, 'code', 'panel'],
+  [disclosureIcon, 'globe', 'search'],
+  [disclosureIcon, 'plan', 'attach'],
+  [disclosureIcon, 'sparkle', 'star', 'regular'],
   ["[data-row-key^='session:']", 'archive', 'chest'],
   ["[data-row-key^='session:']", 'pin', 'star'],
 ]
@@ -397,6 +461,7 @@ body[${ATTR}] [role='dialog'] [role='listbox'] {
   box-shadow: none;
   background: transparent;
 }
+body[${ATTR}] [data-shortcut-modal='settings'] { box-sizing: border-box; }
 body[${ATTR}] [role='dialog']:not(:has(> [class*='_stage'] > [class*='_mask'])):not([class*='_overlay']) {
   border: 12px solid transparent;
   border-image: url('${ASSET}/frame-menu.png') 40 32 32 32 / 12px stretch;
@@ -480,23 +545,15 @@ body[${ATTR}] [class*='_centerCol']:has([class*='_hero']) > * > * > * {
   background-color: transparent;
 }
 
-/* ---- 当前会话行:金星标记(行内左缘,落在标题缩进的空档里) ---- */
-body[${ATTR}] [class*='_sessionRow'][aria-selected='true'] { position: relative; }
-body[${ATTR}] [class*='_sessionRow'][aria-selected='true']::before {
+/* 行本身的伪元素留给拖放指示线。仅在状态槽空闲时显示金星。 */
+body[${ATTR}] [data-row-key^='session:'][aria-selected='true'] > [class*='_slot']:first-child:not(:has([data-state], [data-slot-item] > *, [data-session-schedule-mark], [data-liveshare-fork-marker]))::before {
   content: '';
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  transform: translateY(-50%);
   width: 13px;
   height: 13px;
   background: url('${ASSET}/deco-star.png') center / contain no-repeat;
   image-rendering: pixelated;
   pointer-events: none;
 }
-
-/* 金星让位于运行中、等待审批和出错状态。 */
-body[${ATTR}] [class*='_sessionRow'][aria-selected='true']:has([data-state='ongoing'], [data-state='warning'], [data-state='error'])::before { display: none; }
 body[${ATTR}] [class*='_matrix'][data-state='ongoing'] { --dsh-state-ongoing: #E08914; }
 
 /* 0.3.0-rc.4 的 StateDot 在慢帧后会暂停三层动画并重设相位。
@@ -527,20 +584,16 @@ body[${ATTR}] button[class*='_newSession']:not(:has([class*='_newSessionLabel'])
   image-rendering: pixelated;
 }
 
-/* ---- composer 发送键:巨型木箭头(转正向上);_primary 是 composer 的
-   主操作钮,限定在 data-composer-card 卡片里避免误伤别处 ---- */
-body[${ATTR}] [data-composer-card] button[class*='_primary'] svg { display: none; }
-body[${ATTR}] [data-composer-card] button[class*='_primary']::before {
+/* 仅替换发送箭头与停止方块，保留宿主的发送进度和继续按钮。 */
+body[${ATTR}] [data-composer-card] button[class*='_primary'] > svg:has(> rect, > path:only-child) { display: none; }
+body[${ATTR}] [data-composer-card] button[class*='_primary']:has(> svg > :where(path:only-child, rect))::before {
   content: '';
   width: 17px;
   height: 19px;
   background: url('${ASSET}/deco-send.png') center / contain no-repeat;
   image-rendering: pixelated;
 }
-/* agent 运行时这颗钮切换成停止态(aria-label 发送消息→「停止生成」,
-   原生图标换圆角方块)——箭头跟着换成游戏的红 X,不然状态变化被主题
-   盖没;用前缀匹配容忍文案微调 */
-body[${ATTR}] [data-composer-card] button[class*='_primary'][aria-label^='停止']::before {
+body[${ATTR}] [data-composer-card] button[class*='_primary']:has(> svg > rect)::before {
   background-image: url('${ASSET}/deco-stop.png');
   width: 15px;
   height: 15px;
@@ -823,7 +876,7 @@ body[${ATTR}][data-ds-dark-theme] .yp-act-pill-completed { color: #8ab4e0; }
 body[${ATTR}] .yp-act-pill-failed, body[${ATTR}] .yp-act-pill-killed { background: rgba(190, 60, 40, .22); color: #b3402e; }
 body[${ATTR}][data-ds-dark-theme] .yp-act-pill-failed, body[${ATTR}][data-ds-dark-theme] .yp-act-pill-killed { color: #e08070; }
 /* 改动提示牌:奶油底木框边的小胶囊;暗色深棕底琥珀字 */
-body[${ATTR}] .yp-diffpill { background: #fdf3d8; border: 2px solid #a0774a; box-shadow: 3px 3px 0 rgba(60, 30, 20, .22); color: #7A4632; }
+body[${ATTR}] .yp-diffpill { border-radius: 0; background: #fdf3d8; border: 2px solid #a0774a; box-shadow: 3px 3px 0 rgba(60, 30, 20, .22); color: #7A4632; }
 body[${ATTR}] .yp-diffpill:hover { background: #f6e9c6; color: #5a3a24; }
 body[${ATTR}] .yp-diffpill-add { color: #2f7a1e; }
 body[${ATTR}] .yp-diffpill-del { color: #b3402e; }
@@ -852,7 +905,9 @@ body[${ATTR}] [data-presented-file] { border-color: #D1A66B; }
 body[${ATTR}] [data-changed-files] [class*='header'],
 body[${ATTR}] [data-changed-files] [class*='tile'],
 body[${ATTR}] [data-presented-file] [class*='fileIcon'] { background: #F8E7BC; color: #5B2B2A; }
-body[${ATTR}] [data-changed-files] [class*='tileMark'] { background: #4A86F0; color: #FFF4D2; }
+body[${ATTR}] [data-changed-files] [class*='_tile'],
+body[${ATTR}] [data-presented-file] [class*='_fileIcon'] { border-radius: 0; }
+body[${ATTR}] [data-tool] [data-terminal] { --dsl-terminal-radius: 0px; }
 body[${ATTR}] [data-changed-files] [class*='title'],
 body[${ATTR}] [data-presented-file] [class*='fileName'] { color: #5B2B2A; font-weight: 700; }
 body[${ATTR}] [data-changed-files] [class*='stat'],
@@ -1332,6 +1387,23 @@ body[${ATTR}] [data-testid='task-manager-page'] button[id$='-date'] svg[class*='
   background: url('${ASSET}/deco-command.png') center / contain no-repeat;
   image-rendering: pixelated;
 }
+body[${ATTR}] [data-plugin-empty-artwork] {
+  background: url('${ASSET}/deco-chest-open.png') center / 72px auto no-repeat;
+  image-rendering: pixelated;
+}
+/* 按内置配置 id 和官方包名匹配，第三方插件保留自己的图标。 */
+${Object.entries(pluginIcons).map(([id, icon]) => `
+body[${ATTR}] [data-plugin-scroll-list] [data-plugin-${id.startsWith('@') ? 'package' : 'item'}='${id}'] button > [class*='_icon']:not([data-icon-loading]) {
+  background: url('${ASSET}/deco-${icon}.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  & > :is(svg, img) { visibility: hidden; }
+}`).join('\n')}
+/* 窄屏下将诊断浮钮的默认位置移出输入卡的发送区。 */
+@media (max-width: 640px) {
+  body[${ATTR}]:has([data-composer-card]) [class*='_track']:has(> button[class*='_launcher'] > svg[data-icon='dsw-icon-gauge-outline-regular']) {
+    bottom: min(32vh, 240px);
+  }
+}
 /* 开启官方诊断浮钮时，给创建和保存按钮留出点击区。 */
 body[${ATTR}]:has(button[class*='_launcher'] > svg[data-icon='dsw-icon-gauge-outline-regular'])
   [data-testid='task-manager-page'] footer[class*='_saveFooter'] { padding-inline-end: 64px; }
@@ -1359,10 +1431,9 @@ body[${ATTR}] [data-testid='schedule-recommendations'] button[aria-describedby*=
 }`).join('\n')}
 
 /* 只替换这些操作的图形，保留宿主的点击区域和辅助标签。 */
-${actionIcons.map(([scope, name, icon]) => `
-body[${ATTR}] ${scope} svg[data-icon='dsw-icon-${name}-outline-regular'] {
-  width: 16px;
-  height: 16px;
+${actionIcons.map(([scope, name, icon, variant = 'outline-regular']) => `
+body[${ATTR}] ${scope} svg[data-icon='dsw-icon-${name}-${variant}'] {
+  ${scope === disclosureIcon || scope === '[data-clock]' ? '' : 'width: 16px; height: 16px;'}
   color: transparent;
   background: url('${ASSET}/deco-${icon}.png') center / contain no-repeat;
   image-rendering: pixelated;
@@ -1862,9 +1933,13 @@ body[${ATTR}] [class*='_rightbarCol'] [class*='_toolOn'] {
   background: rgba(224, 137, 20, .2);
   box-shadow: inset 0 0 0 1px #E08914;
 }
-/* 文件树的文件夹/文件图标沿用主题的箱子与卷轴,盖掉原生线框图标 */
-body[${ATTR}] [class*='_rightbarCol'] [class*='_fileIcon'] svg,
-body[${ATTR}] [class*='_rightbarCol'] [class*='_entryIcon'] svg { color: #C8892E; }
+/* 只换通用灰色文件图标，保留宿主的文件类型标识。 */
+body[${ATTR}] :is([data-changed-files], [data-presented-file], [data-files-entry='file'], [data-dockkit-tab])
+  svg[viewBox='0 0 28 28']:has(> path[fill='var(--dsw-static-neutral-400)']):not(:has([data-file-type-mark])) {
+  background: url('${ASSET}/deco-attach.png') center / contain no-repeat;
+  image-rendering: pixelated;
+  & > path { display: none; }
+}
 
 /* ---- 窄列紧凑:侧栏展开后对话列可能只剩 ~400px,这个座位比它顶替掉的原生
    模型座宽,会把 composer 的控件行挤到第二排。组件自己量 composer 卡片宽度、
@@ -2019,16 +2094,66 @@ body[${ATTR}][data-ds-dark-theme] [data-open-target] { box-shadow: inset 0 0 0 1
 /* ---- 原生表单控件:滑块与复选框跟随星露谷暖琥珀色,避免系统亮蓝/纯白突兀 ---- */
 body[${ATTR}] :is(input[type='range'], input[type='checkbox'], input[type='radio']) { accent-color: #E08914; }
 body[${ATTR}][data-ds-dark-theme] :is(input[type='range'], input[type='checkbox'], input[type='radio']) { accent-color: #FFB84D; }
-body[${ATTR}] input[type='checkbox']:not(:checked) {
-  appearance: none;
-  -webkit-appearance: none;
-  border: 1.5px solid #8A5A3C;
-  border-radius: 0;
-  background: #F9E6BA;
+/* 保留通用复选框的原生尺寸。模型候选行不依赖浏览器提供的默认宽高。 */
+body[${ATTR}] :is([class*='_candidateLabel'], label[class*='_model']:has([class*='_modelName'])) > input[type='checkbox'] {
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: inherit;
 }
-body[${ATTR}][data-ds-dark-theme] input[type='checkbox']:not(:checked) {
-  border-color: #B5874F;
-  background: #2A2018;
+body[${ATTR}] [class*='_fetchDialog'] {
+  max-height: 100%;
+  & > [class*='_content'] { min-height: 0; overflow-y: auto; }
+  & [class*='_body'] { min-height: 0; }
+  & :is(button, input, li) { border-radius: 0; }
+  & [class*='_candidateToolbar'] { flex: none; }
+  & [class*='_candidateSearch'] {
+    border: 1px solid var(--dsw-alias-label-secondary);
+    box-shadow: inset 2px 2px var(--dsw-alias-border-l2);
+    background: var(--dsw-alias-bg-layer-1);
+    &:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 1px; }
+  }
+  & [class*='_candidateList'] { gap: 0; }
+  & [class*='_candidateLabel'] { box-sizing: border-box; min-height: 32px; }
+  & [class*='_candidateLabel']:has(:checked) { background: var(--dsw-alias-bg-layer-2); }
+  & [class*='_candidateLabel']:is(:hover, :focus-within) { background: var(--dsw-alias-interactive-bg-hover); }
+  & :is([class*='_candidateToolbar'], [class*='_footer']) button {
+    flex: none;
+    border: 4px solid transparent;
+    border-image: url('${ASSET}/frame-mini.png') 40 / 4px stretch;
+    padding: 0 8px;
+    background: var(--dsw-alias-bg-layer-1) padding-box;
+    color: var(--dsw-alias-label-primary);
+  }
+  & [class*='_footer'] { flex-wrap: wrap; }
+  & [class*='_footer'] button:last-child:enabled {
+    background-color: var(--dsw-alias-button-primary-fill);
+    color: var(--dsw-alias-label-primary-foreground);
+  }
+  & button:enabled:hover { filter: brightness(1.12); }
+  & [class*='_footer'] button:disabled { opacity: .55; }
+}
+@media (forced-colors: none) {
+  body[${ATTR}] [class*='_fetchDialog'] [class*='_candidateLabel'] > input[type='checkbox'] {
+    appearance: none;
+    border: 2px solid var(--dsw-alias-label-secondary);
+    background: var(--dsw-alias-bg-layer-1);
+  }
+  body[${ATTR}] [class*='_fetchDialog'] [class*='_candidateLabel'] > input[type='checkbox']:checked {
+    background: #FFB84D;
+    &::before {
+      content: '';
+      display: block;
+      width: 4px;
+      height: 8px;
+      margin: 0 auto;
+      border: solid #44121C;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+  }
 }
 
 /* ---- 点睛 ---- */

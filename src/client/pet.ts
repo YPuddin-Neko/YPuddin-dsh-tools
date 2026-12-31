@@ -116,6 +116,8 @@ const STYLE_ID = 'ypuddin-pet-style'
 /** localStorage key for the dragged position. */
 export const PET_POS_KEY = 'ypuddin-pet-pos'
 const POS_KEY = PET_POS_KEY
+/** Last reply actions (32px) and their gap to the sticky composer (16px). */
+const REPLY_ACTIONS_HEIGHT = 48
 /** Window event the settings page fires to snap the pet back to its default corner. */
 export const PET_RESET_EVENT = 'yp-pet-reset'
 /** Idle this long → sleeping. */
@@ -363,7 +365,7 @@ class PetWidget {
       this.rigEl.style.height = `${String(size)}px`
       this.rigEl.style.width = `${String(Math.round(size * aspect))}px`
     }
-    this.keepClearOfComposer()
+    this.keepClearOfComposer(composer)
   }
 
   private mainComposerCard(): HTMLElement | null {
@@ -374,12 +376,13 @@ class PetWidget {
   }
 
   private composerBounds(): { top: number; bottom: number; left: number; right: number } | undefined {
-    const card = this.mainComposerCard()?.getBoundingClientRect()
-    if (card === undefined) return undefined
-    const bar = document.querySelector<HTMLElement>('.yp-gitcard')?.getBoundingClientRect()
-    return bar !== undefined && bar.height > 0 && bar.left < card.right && bar.right > card.left
-      ? { top: Math.min(card.top, bar.top), bottom: card.bottom, left: Math.min(card.left, bar.left), right: Math.max(card.right, bar.right) }
-      : card
+    const card = this.mainComposerCard()
+    if (card === null) return undefined
+    const bounds = card.getBoundingClientRect()
+    // RC2 measures the entire sticky input stack. Keep its last reply actions clear too.
+    const seat = card.closest('[data-composer-seat]')
+    const top = seat === null ? bounds.top : seat.getBoundingClientRect().top - (card.dataset.composerSession ? REPLY_ACTIONS_HEIGHT : 0)
+    return { top, bottom: bounds.bottom, left: bounds.left, right: bounds.right }
   }
 
   private defaultRightLimit(): number {
@@ -403,14 +406,13 @@ class PetWidget {
   }
 
   /** Fit restored positions to the real artwork bounds and keep the composer usable. */
-  private keepClearOfComposer(): void {
+  private keepClearOfComposer(composer = this.composerBounds()): void {
     if (this.dragging) return
     const minTop = this.chromeTop() + 8
     const rect = this.root.getBoundingClientRect()
     const rightLimit = this.positioned ? window.innerWidth : Math.max(rect.width + 32, this.defaultRightLimit())
     const x = Math.max(8, Math.min(this.positioned ? rect.left : rightLimit - rect.width - 24, window.innerWidth - rect.width - 8))
     let y = Math.max(minTop, Math.min(this.positioned ? rect.top : window.innerHeight - rect.height - 110, window.innerHeight - rect.height - 8))
-    const composer = this.composerBounds()
     if (composer !== undefined && x < composer.right && x + rect.width > composer.left
       && y < composer.bottom && y + rect.height > composer.top) y = Math.max(minTop, composer.top - rect.height - 12)
     this.root.style.left = `${String(x)}px`

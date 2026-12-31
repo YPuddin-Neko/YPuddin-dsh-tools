@@ -2038,7 +2038,7 @@ body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after {
     #F3E2B6 66%, #F3E2B6 100%);
 }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
-body[${ATTR}] [data-yp-turn-status][data-yp-activity='thinking']::before { background-image: url('${ASSET}/deco-think.png'); animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='thinking']::before { animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-edit.png'); }

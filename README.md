@@ -18,7 +18,7 @@
 
 一般功能开关**即改即生效**；子代理默认模型随新会话使用新的预设版本，装配级设置以对应页面说明为准。0.2.1 支持可替换插件的代码热更新；更新后按宿主提示刷新或重启。插件卡片会核对宿主与客户端版本，版本不一致时提示「重启 DSH 后生效」。
 
-**兼容性**　插件 0.109.0 适配 DSH [0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)，要求 `>=0.4.0-rc.1 <0.4.1-0`。升级前备份整个 DSH_HOME。保留 DSH 0.3.0 的部署请使用插件 0.108.6。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
+**兼容性**　插件 0.109.1 适配 DSH [0.4.0-rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)，要求 `>=0.4.0-rc.1 <0.4.1-0`。升级前备份整个 DSH_HOME。保留 DSH 0.3.0 的部署请使用插件 0.108.6。仍运行 0.2.2 的部署请保留插件 0.107.9；运行 0.2.1 的部署请保留插件 0.106.3；运行 0.2.0 的部署请保留插件 0.105.0；运行 0.1.7 的部署请保留插件 0.104.0。其他版本按[升级流程](docs/upgrade-process.md)验证。
 
 0.101.0 的配置改为 Cordis `Config` volatile 字段，持久化由官方 `settings` / `configEditor` 服务负责。DSH 首启会将旧 `settings.yaml` 导入 profile 的 `cordis.patch.yml` 并保留 `.imported` 文件。升级前应备份整个 DSH_HOME，在隔离 profile 完成迁移后再切生产。
 
@@ -44,7 +44,7 @@
   dsh plugin --profile web add https://github.com/YPuddin-Neko/YPuddin-dsh-tools
 
   # 或安装已下载或自行打包的本地 .tgz 文件
-  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.109.0.tgz
+  dsh plugin --profile web add ./ypuddin-neko-ypuddin-dsh-tools-0.109.1.tgz
   ```
 
 安装启用后按提示刷新或重启一次 DSH 即可生效；「轻量模式」预设默认开启，新建会话时在模式菜单里直接选用即可。后续版本可直接在 **设置 → YPuddin DSH Tools**（或 **插件 → `@ypuddin-neko/ypuddin-dsh-tools`**）卡片底部点 **检查更新 / 一键更新**（带实时下载进度、SHA-256 校验与失败自动回滚）。
@@ -186,7 +186,7 @@ DSH 0.4.0 原生「会话面板」（`ui-session-panel`）已经提供环境、�
 
 工作台和 Git 跟随会话的本地工作区根目录。切换到远程执行环境后，远程工具路径不会被当成本地文件打开。切换右侧标签或会话后，重新打开同一文件会回到原来的编辑标签，保留未保存的草稿。刷新页面后，编辑器从磁盘重新读取文件。关闭标签、刷新或升级前请先保存。旧版编辑标签没有记录工作区根目录，升级后需从文件预览重新打开。
 
-DSH 0.4.0-rc.1 的聊天模式仅开放网页搜索与抓取，浏览器工具开关只对支持该工具的预设生效。
+DSH 0.4.0-rc.2 的聊天模式仅开放网页搜索与抓取，浏览器工具开关只对支持该工具的预设生效。
 
 DSH 0.4.0 的原生右侧栏（`ui-sidebar-right` + `ui-dockkit`）已原生提供文件树、多格式文档预览、真实 PTY 终端、Diff 审阅和子智能体会话。插件不再顶替顶栏角钮或弹出第二层右栏抽屉，而是通过原生 `ctx.sidebarRightTabs.register(...)` 和文档操作槽位将插件独有能力无缝接入：
 
@@ -222,6 +222,8 @@ DSH 0.4.0 的原生右侧栏（`ui-sidebar-right` + `ui-dockkit`）已原生提�
 0.91.0 删除。DSH 0.1.6 自带了「已归档会话」设置页(`ui-settings-unarchive-sessions`:按工作区 / 最近活动列出、可搜索、逐行取消归档),覆盖了这页当初要补的洞——本功能靠结构化探测注册表内部状态实现释放,每次升级都有断掉的风险,用户也反馈问题不少,故按统计行 / chat-nav 的先例退役而不重写。"删除并回收磁盘"以「原生功能优化 → 已归档会话可删除」的形式回来了(0.93.0,补在原生页的行里,见上)。旧配置里的 `archivedEnabled` 键会被 schema 丢弃,不报错。
 
 ## 文件工作台
+
+在 macOS 和 Linux 上，工作台新建文本和空文件时请求 `0644` 权限，上传新文件时请求 `0600`。宿主的 `umask` 可以进一步收紧权限。覆盖已有文件时保留原有读、写和执行权限。
 
 对标 [`DSH-better-sidebar`](https://github.com/omdsh-dev/DSH-better-sidebar) 的右缘工作台,五个页面一个抽屉(拉手「工作台」,宽度 320–980px 可拖、开合与宽度记忆,跟随**当前会话及其工作目录**；目录一律由宿主解析，与 Git 工具同一安全契约)。切换目录时保留原目录的未保存缓冲，旧文件的保存请求不会写入新目录的同名文件。UI 采用 better-sidebar 同款设计语言:顶部扁平标签条(活动填充 + 细分隔线)、28px 圆形图标钮、34px 行高文件树、圆角悬停行、沙箱状态线,全部配色走 DSH 原生 `--dsw-alias-*` 交互/状态令牌,深浅色同等可读。
 

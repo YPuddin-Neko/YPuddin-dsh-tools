@@ -610,7 +610,7 @@ async function readEntry(path: string): Promise<
 }
 
 /** Atomic write: a unique temp sibling receives the bytes, then renames over the target. */
-async function writeBytes(path: string, bytes: Buffer): Promise<{ size: number }> {
+async function writeBytes(path: string, bytes: Buffer, createMode: number): Promise<{ size: number }> {
   const before = await lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined
     throw error
@@ -619,7 +619,7 @@ async function writeBytes(path: string, bytes: Buffer): Promise<{ size: number }
   if (before !== undefined && !before.isFile()) throw new Error('目标不是普通文件')
   const tmp = join(dirname(path), `.${basename(path)}.yp-save-${randomUUID()}.tmp`)
   try {
-    await writeFile(tmp, bytes, { flag: 'wx', mode: before === undefined ? 0o666 : before.mode & 0o777 })
+    await writeFile(tmp, bytes, { flag: 'wx', mode: before === undefined ? createMode : 0o600 })
     if (before !== undefined) await chmod(tmp, before.mode & 0o777)
     const current = await lstat(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return undefined
@@ -641,7 +641,7 @@ async function writeBytes(path: string, bytes: Buffer): Promise<{ size: number }
 async function writeEntry(path: string, content: string): Promise<{ size: number }> {
   const bytes = Buffer.from(content, 'utf8')
   if (bytes.length > MAX_TEXT_BYTES) throw new Error(`文件超过 ${String(MAX_TEXT_BYTES / 1024)}KB 上限`)
-  return writeBytes(path, bytes)
+  return writeBytes(path, bytes, 0o644)
 }
 
 // ---------- 产物 (session deliverables) ----------
@@ -979,7 +979,7 @@ async function handleWorkbenchRoute(
         if (exists) { respondJson(res, 409, { error: '目标已存在', exists: true }); return }
       }
       await mkdir(dirname(path), { recursive: true })
-      respondJson(res, 200, { ok: true, ...(await writeBytes(path, bytes)) })
+      respondJson(res, 200, { ok: true, ...(await writeBytes(path, bytes, 0o600)) })
       return
     }
     if (body.op === 'write' && typeof body.content === 'string') {
@@ -992,7 +992,7 @@ async function handleWorkbenchRoute(
       const path = resolveRelPath(root, body.rel)
       if (path === root) throw new Error('缺少名称')
       if (body.dir === true) await mkdir(path, { recursive: true })
-      else await writeFile(path, '', { flag: 'wx' })
+      else await writeFile(path, '', { flag: 'wx', mode: 0o644 })
       respondJson(res, 200, { ok: true })
       return
     }

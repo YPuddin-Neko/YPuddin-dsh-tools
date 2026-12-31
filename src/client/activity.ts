@@ -63,8 +63,8 @@ const TOOL_HOLD_MS = 1_500
 /** Map a model-facing tool name onto an action bucket. */
 export function toolBucket(name: string): Activity {
   if (/^(read|read_image|grep|glob)$/.test(name)) return 'tool-read'
-  if (/^(edit|write|str_replace_editor)$/.test(name)) return 'tool-edit'
-  if (/^(bash|pwsh)$/.test(name)) return 'tool-run'
+  if (/^(edit|write|apply_patch|str_replace_editor)$/.test(name)) return 'tool-edit'
+  if (/^(bash|pwsh|exec_command|write_stdin)$/.test(name) || /^(user_)?terminal_/.test(name)) return 'tool-run'
   if (/^web_/.test(name)) return 'tool-web'
   if (/agent|send_message|workflow/.test(name)) return 'tool-agent'
   return 'tool'

@@ -37,7 +37,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 31
+const ASSET_VERSION = 32
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -343,7 +343,7 @@ const actionIcons = [
   [viewOption, 'archive-off', 'stop'],
   [viewOption, 'queue', 'attach'],
   [viewOption, 'archive-check', 'chest'],
-  [contextAction, 'edit', 'hammer'],
+  [contextAction, 'edit', 'edit'],
   [contextAction, 'folder-open', 'chest-open'],
   [contextAction, 'archive', 'chest'],
   [folderAction, 'folder-open', 'chest-open', 'regular'],
@@ -357,8 +357,8 @@ const actionIcons = [
   ['[data-clock]', 'database', 'tokens'],
   [disclosureIcon, 'browse', 'command'],
   [disclosureIcon, 'context-injection', 'mail'],
-  [disclosureIcon, 'think', 'coffee'],
-  [disclosureIcon, 'edit', 'hammer'],
+  [disclosureIcon, 'think', 'think'],
+  [disclosureIcon, 'edit', 'edit'],
   // RC2 的命令行用 api，终端详情用 code，terminal_send 等通用行用 sparkle。
   [disclosureIcon, 'api', 'terminal'],
   [disclosureIcon, 'code', 'code'],
@@ -377,7 +377,8 @@ const actionIcons = [
   [disclosureIcon, 'deliver-doc', 'attach', 'regular'],
   [disclosureIcon, 'globe', 'search'],
   [disclosureIcon, 'plan', 'attach'],
-  [disclosureIcon, 'sparkle', 'gear', 'regular'],
+  [disclosureIcon, 'sparkle', 'tool', 'regular'],
+  [disclosureIcon, 'info', 'unknown'],
   ["[data-row-key^='session:']", 'archive', 'chest'],
   ["[data-row-key^='session:']", 'pin', 'star'],
 ]
@@ -716,6 +717,7 @@ body[${ATTR}] [data-yp-sv-icon='deco-coffee']::before { background-image: url('$
 body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon='deco-coffee']::before { width: 18px; height: 18px; flex-basis: 18px; }
 body[${ATTR}] [data-yp-sv-icon='deco-tokens']::before { background-image: url('${ASSET}/deco-tokens.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-hammer']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] [data-yp-sv-icon='deco-edit']::before { background-image: url('${ASSET}/deco-edit.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-attach']::before { background-image: url('${ASSET}/deco-attach.png'); }
 body[${ATTR}] [data-yp-sv-icon='deco-mail']::before { background-image: url('${ASSET}/deco-mail.png'); }
 body[${ATTR}] [class*='_panelGlyph'][data-yp-sv-icon='deco-mail']::before { width: 18px; height: 18px; flex-basis: 18px; }
@@ -2036,17 +2038,17 @@ body[${ATTR}][data-ds-dark-theme] [data-yp-turn-status][data-yp-label]::after {
     #F3E2B6 66%, #F3E2B6 100%);
 }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity]::before { animation: yp-turn-icon-bob 1.2s steps(2, end) infinite; }
-body[${ATTR}] [data-yp-turn-status][data-yp-activity='thinking']::before { animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='thinking']::before { background-image: url('${ASSET}/deco-think.png'); animation: yp-turn-star-twinkle 1s steps(2, end) infinite; }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='answering']::before { background-image: url('${ASSET}/deco-attach.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
-body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-edit.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-run']::before {
   background-image: url('${ASSET}/deco-terminal.png');
   animation: yp-turn-icon-bob 1.6s ease-in-out infinite;
 }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
-body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-gear.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-tool.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
   background-image: url('${ASSET}/deco-excl.png');
   animation: yp-turn-icon-bob 0.6s steps(2, end) infinite;

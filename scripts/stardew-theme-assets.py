@@ -143,6 +143,87 @@ def main() -> None:
             rect(px, x, y, x + 1, y, (50, 50, 110, 255))
             rect(px, 12 - x, y, 13 - x, y, (50, 50, 110, 255))
 
+    # 会话行按原生 14px 画。每个字符对应一个像素，点号留透明。
+    inks = {
+        "#": OUTLINE, "o": ORANGE, "y": LIGHT,
+        "w": (255, 251, 218, 255), "g": (255, 226, 62, 255),
+        "s": (176, 216, 232, 255), "b": (90, 136, 174, 255),
+        "d": (42, 69, 113, 255), "r": (230, 78, 63, 255),
+    }
+
+    def glyph(name, rows):
+        def paint(px):
+            for y, row in enumerate(rows):
+                for x, ink in enumerate(row):
+                    if ink != ".":
+                        px[x, y] = inks[ink]
+        draw_icon(f"deco-{name}.png", paint, 14)
+
+    glyph("think", [
+        "......oo......",
+        ".o..........o.",
+        "..o..####..o..",
+        "....#wggy#....",
+        "...#wwwggo#...",
+        "...#wwgggo#...",
+        "oo.#gggggo#.oo",
+        "...#ygoogo#...",
+        "....#ogoo#....",
+        ".o..#yggo#..o.",
+        "....######....",
+        "....#wssb#....",
+        ".....#bd#.....",
+        "......##......",
+    ])
+    glyph("tool", [
+        "........###...",
+        ".......#ws#...",
+        "......#ws#..#.",
+        "......#ws#.#s#",
+        "......#ss##sb#",
+        ".....#wssssbb#",
+        "....#wsbbbbb#.",
+        "...#wsbb####..",
+        "..#wsbb#......",
+        ".#wsbb#.......",
+        "#wsbb#........",
+        "#s#b#.........",
+        "#sb#..........",
+        ".##...........",
+    ])
+    glyph("edit", [
+        ".........##...",
+        "........#yr#..",
+        ".......##rrr#.",
+        "......#ws#rrr#",
+        ".....#ggsb#r#.",
+        "....#wggob##..",
+        "...#wggoo#....",
+        "..#wggoo#.....",
+        ".#wggoo#......",
+        ".##goo#.......",
+        ".#w#o#........",
+        "#wwy#.........",
+        "##y#..........",
+        "###...........",
+    ])
+    glyph("unknown", [
+        "....######....",
+        "..##ygggyo##..",
+        ".#ygddddddyo#.",
+        ".#yddwwwwddo#.",
+        "#ygdwwddwwddo#",
+        "#ygdddddwwddo#",
+        "#ygddddwwdddo#",
+        "#yodddwwddddo#",
+        "#yodddwwddddo#",
+        "#yodddddddddo#",
+        ".#odddwwdddo#.",
+        ".#yoddddddoo#.",
+        "..##oooooo##..",
+        "....######....",
+    ])
+
     def workspace(px):
         # 红瓦小屋代表工作区，下一行的目录仍用宝箱。
         rect(px, 2, 7, 13, 14, OUTLINE)

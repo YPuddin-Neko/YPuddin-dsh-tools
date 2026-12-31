@@ -37,7 +37,7 @@ const ASSET = '/ypuddin/theme-asset/stardew'
  * normal reloads — v3 grass under v2 cache made "did you even look at it"
  * literally true for the user while tests (fresh profiles) looked perfect.
  */
-const ASSET_VERSION = 30
+const ASSET_VERSION = 31
 /** Body attribute the companion stylesheet is scoped under. */
 const ATTR = 'data-yp-stardew'
 const FONT_ATTR = 'data-yp-stardew-font'
@@ -294,7 +294,7 @@ const recommendationIcons = {
 }
 
 const pluginIcons = {
-  subagent: 'team', 'web-search': 'search', 'agent-loop': 'coffee', shell: 'panel',
+  subagent: 'team', 'web-search': 'search', 'agent-loop': 'coffee', shell: 'terminal',
   'ui-cua': 'hammer', 'auxiliary-model:session-title': 'command',
   '@ypuddin-neko/ypuddin-dsh-tools': 'junimo',
   '@deepseek-ai/dsh-experimental-voice-input-bundle': 'nav-1',
@@ -305,7 +305,7 @@ const pluginIcons = {
   '@deepseek-ai/dsh-client-ui-connectors': 'mail',
   '@deepseek-ai/dsh-experimental-inspector-profile': 'gear',
   '@deepseek-ai/dsh-timeline': 'coffee',
-  '@deepseek-ai/dsh-experimental-terminal-bundle': 'panel',
+  '@deepseek-ai/dsh-experimental-terminal-bundle': 'terminal',
   '@deepseek-ai/dsh-experimental-cot-translation-bundle': 'attach',
   '@deepseek-ai/dsh-experimental-session-search': 'search',
   '@deepseek-ai/dsh-experimental-session-titles-bundle': 'command',
@@ -318,13 +318,16 @@ const pluginIcons = {
 const viewOption = "[role='menu'][class*='_viewOptionsMenu'] [class*='_itemIcon']"
 const contextAction = "[data-context-menu] [class*='_itemIcon']:not([data-yp-sv-icon])"
 const folderAction = ":is([data-files-entry='directory'], [data-files-navigator-toggle], [role='dialog'] [role='listitem'])"
-const disclosureIcon = ":is([data-disclosure-row] > [class*='_leading'], [data-step-process-icon])"
+const rowIcon = "[data-disclosure-row] > [class*='_leading']"
+const disclosureIcon = `:is(${rowIcon}, [data-step-process-icon])`
+const terminalRowIcon = `:is([data-tool^='terminal_'], [data-tool^='user_terminal_'], [data-tool='exec_command'], [data-tool='write_stdin']) ${rowIcon}`
+const triggerIcon = '[data-turn-trigger] > button'
 const actionIcons = [
   [":is([data-testid='task-manager-page'], [data-plugin-panel], [role='dialog']:has([class*='_navList']))", 'plus', 'plus'],
   ["[data-testid='task-manager-page']", 'search', 'search'],
   ["[data-testid='task-manager-page']", 'clock', 'coffee'],
   ["button[class*='_launcher']", 'gauge', 'sliders'],
-  ['[data-session-panel-environment]', 'cube', 'panel'],
+  ['[data-session-panel-environment]', 'cube', 'workspace'],
   ['[data-session-panel-environment]', 'settings', 'gear'],
   ["[role='dialog']:has([data-project-folder]) [class*='_addFolder']", 'plus', 'plus'],
   ['[data-project-folder]', 'close', 'stop'],
@@ -338,7 +341,7 @@ const actionIcons = [
   [viewOption, 'chevrons-up-down', 'sliders'],
   [viewOption, 'clock', 'coffee'],
   [viewOption, 'archive-off', 'stop'],
-  [viewOption, 'queue', 'panel'],
+  [viewOption, 'queue', 'attach'],
   [viewOption, 'archive-check', 'chest'],
   [contextAction, 'edit', 'hammer'],
   [contextAction, 'folder-open', 'chest-open'],
@@ -356,7 +359,13 @@ const actionIcons = [
   [disclosureIcon, 'context-injection', 'mail'],
   [disclosureIcon, 'think', 'coffee'],
   [disclosureIcon, 'edit', 'hammer'],
-  [disclosureIcon, 'api', 'panel'],
+  // RC2 的命令行用 api，终端详情用 code，terminal_send 等通用行用 sparkle。
+  [disclosureIcon, 'api', 'terminal'],
+  [disclosureIcon, 'code', 'code'],
+  [terminalRowIcon, 'code', 'terminal'],
+  [terminalRowIcon, 'sparkle', 'terminal', 'regular'],
+  [disclosureIcon, 'terminal', 'terminal'],
+  [triggerIcon, 'terminal', 'terminal'],
   [disclosureIcon, 'search', 'search'],
   [disclosureIcon, 'agents', 'team'],
   [disclosureIcon, 'checklist', 'attach'],
@@ -364,10 +373,11 @@ const actionIcons = [
   [disclosureIcon, 'clock', 'coffee'],
   [disclosureIcon, 'skill', 'star'],
   [disclosureIcon, 'cordis-plugin', 'gear'],
-  [disclosureIcon, 'code', 'panel'],
+  [disclosureIcon, 'hub', 'code'],
+  [disclosureIcon, 'deliver-doc', 'attach', 'regular'],
   [disclosureIcon, 'globe', 'search'],
   [disclosureIcon, 'plan', 'attach'],
-  [disclosureIcon, 'sparkle', 'star', 'regular'],
+  [disclosureIcon, 'sparkle', 'gear', 'regular'],
   ["[data-row-key^='session:']", 'archive', 'chest'],
   ["[data-row-key^='session:']", 'pin', 'star'],
 ]
@@ -1250,7 +1260,7 @@ body[${ATTR}] .yp-wb-navtab[data-page]::before {
 body[${ATTR}] .yp-wb-navtab[data-page='files']::before { background-image: url('${ASSET}/deco-attach.png'); }
 body[${ATTR}] .yp-wb-navtab[data-page='git']::before { background-image: url('${ASSET}/deco-hammer.png'); }
 body[${ATTR}] .yp-wb-navtab[data-page='web']::before { background-image: url('${ASSET}/deco-search.png'); }
-body[${ATTR}] .yp-wb-navtab[data-page='term']::before { background-image: url('${ASSET}/deco-command.png'); }
+body[${ATTR}] .yp-wb-navtab[data-page='term']::before { background-image: url('${ASSET}/deco-terminal.png'); }
 body[${ATTR}] .yp-wb-navtab[data-page='dlv']::before { background-image: url('${ASSET}/deco-chest.png'); }
 body[${ATTR}] .yp-wb-navtab:hover,
 body[${ATTR}] .yp-wb-btn:not(.yp-wb-btn-primary):hover { color: #44121C; background: rgba(224, 137, 20, .16); }
@@ -1433,7 +1443,7 @@ body[${ATTR}] [data-testid='schedule-recommendations'] button[aria-describedby*=
 /* 只替换这些操作的图形，保留宿主的点击区域和辅助标签。 */
 ${actionIcons.map(([scope, name, icon, variant = 'outline-regular']) => `
 body[${ATTR}] ${scope} svg[data-icon='dsw-icon-${name}-${variant}'] {
-  ${scope === disclosureIcon || scope === '[data-clock]' ? '' : 'width: 16px; height: 16px;'}
+  ${[disclosureIcon, terminalRowIcon, triggerIcon, '[data-clock]'].includes(scope) ? '' : 'width: 16px; height: 16px;'}
   color: transparent;
   background: url('${ASSET}/deco-${icon}.png') center / contain no-repeat;
   image-rendering: pixelated;
@@ -1800,7 +1810,7 @@ body[${ATTR}] [class*='_rightbarCol'] :is(
   image-rendering: pixelated;
 }
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='files'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-chest.png'); }
-body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='terminal'] :is([class*='_entryIcon'], [class*='_icon'])::before { background-image: url('${ASSET}/deco-command.png'); }
+body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='terminal'] :is([class*='_entryIcon'], [class*='_icon'])::before { background-image: url('${ASSET}/deco-terminal.png'); }
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='browser'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-search.png'); }
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='yp-git'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-hammer.png'); }
 body[${ATTR}] [class*='_rightbarCol'] [data-sidebar-right-guide-entry='yp-browser'] [class*='_entryIcon']::before { background-image: url('${ASSET}/deco-search.png'); }
@@ -2031,12 +2041,12 @@ body[${ATTR}] [data-yp-turn-status][data-yp-activity='answering']::before { back
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-read']::before { background-image: url('${ASSET}/deco-search.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-edit']::before { background-image: url('${ASSET}/deco-hammer.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-run']::before {
-  background-image: url('${ASSET}/deco-hammer.png');
+  background-image: url('${ASSET}/deco-terminal.png');
   animation: yp-turn-icon-bob 1.6s ease-in-out infinite;
 }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-web']::before { background-image: url('${ASSET}/deco-mail.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool-agent']::before { background-image: url('${ASSET}/deco-junimo.png'); }
-body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-chest.png'); }
+body[${ATTR}] [data-yp-turn-status][data-yp-activity='tool']::before { background-image: url('${ASSET}/deco-gear.png'); }
 body[${ATTR}] [data-yp-turn-status][data-yp-activity='waiting']::before {
   background-image: url('${ASSET}/deco-excl.png');
   animation: yp-turn-icon-bob 0.6s steps(2, end) infinite;

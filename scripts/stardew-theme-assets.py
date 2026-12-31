@@ -87,11 +87,11 @@ def main() -> None:
     # 现成款,页签里的都烙死在不透明底上抠不出来
     OUTLINE, WOOD, ORANGE, LIGHT = (68, 18, 28, 255), (91, 43, 42, 255), (224, 137, 20, 255), (255, 201, 110, 255)
 
-    def draw_icon(name, painter):
-        img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    def draw_icon(name, painter, size=16):
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         painter(img.load())
-        img.resize((80, 80), Image.NEAREST).save(out / name)
-        print(f"{name}: 80x80")
+        img.resize((size * 5, size * 5), Image.NEAREST).save(out / name)
+        print(f"{name}: {size * 5}x{size * 5}")
 
     def rect(px, x0, y0, x1, y1, c):
         for yy in range(y0, y1 + 1):
@@ -122,9 +122,55 @@ def main() -> None:
         rect(px, 2, 3, 6, 12, ORANGE)
         rect(px, 7, 3, 7, 12, OUTLINE)
 
+    # 命令行和源码按会话的 14px 网格画，避免缩小时提示符丢一列。
+    def terminal(px):
+        rect(px, 1, 1, 12, 12, OUTLINE)
+        rect(px, 0, 2, 13, 11, OUTLINE)
+        rect(px, 1, 2, 12, 11, ORANGE)
+        rect(px, 1, 2, 11, 2, LIGHT)
+        rect(px, 2, 3, 11, 10, (35, 34, 58, 255))
+        for y, x in enumerate((3, 4, 5, 4, 3), 4):
+            rect(px, x, y, x + 1, y, (255, 244, 203, 255))
+        rect(px, 7, 9, 10, 9, (133, 248, 158, 255))
+
+    def code(px):
+        rect(px, 1, 0, 12, 13, OUTLINE)
+        rect(px, 0, 1, 13, 12, OUTLINE)
+        rect(px, 1, 1, 12, 12, LIGHT)
+        rect(px, 1, 2, 12, 10, (255, 244, 203, 255))
+        rect(px, 1, 12, 12, 12, ORANGE)
+        for y, x in enumerate((4, 3, 2, 3, 4), 4):
+            rect(px, x, y, x + 1, y, (50, 50, 110, 255))
+            rect(px, 12 - x, y, 13 - x, y, (50, 50, 110, 255))
+
+    def workspace(px):
+        # 红瓦小屋代表工作区，下一行的目录仍用宝箱。
+        rect(px, 2, 7, 13, 14, OUTLINE)
+        rect(px, 3, 9, 12, 13, LIGHT)
+        rect(px, 4, 9, 7, 13, WOOD)
+        rect(px, 5, 10, 6, 13, (172, 79, 40, 255))
+        px[6, 12] = LIGHT
+        rect(px, 8, 9, 11, 12, WOOD)
+        rect(px, 9, 10, 10, 11, (79, 162, 217, 255))
+        px[9, 10] = (183, 246, 255, 255)
+        rect(px, 10, 2, 12, 5, OUTLINE)
+        rect(px, 11, 3, 11, 4, ORANGE)
+        rect(px, 0, 8, 15, 8, OUTLINE)
+        for y in range(1, 8):
+            rect(px, 8 - y, y, 7 + y, y, OUTLINE)
+            if y > 1:
+                rect(px, 9 - y, y, 6 + y, y, (202, 56, 36, 255))
+                px[9 - y, y] = (255, 131, 61, 255)
+                px[6 + y, y] = (140, 41, 35, 255)
+        for x, y in ((6, 4), (7, 4), (4, 6), (5, 6), (9, 6), (10, 6)):
+            px[x, y] = (238, 86, 42, 255)
+
     draw_icon("deco-gear.png", gear)
     draw_icon("deco-sliders.png", sliders)
     draw_icon("deco-panel.png", panel)
+    draw_icon("deco-terminal.png", terminal, 14)
+    draw_icon("deco-code.png", code, 14)
+    draw_icon("deco-workspace.png", workspace)
 
     # 绿加号:有色像素实测 bbox = x2–14 / y412–424(旧配方 x1–13 把右缘描边
     # 切掉了一列,加号不对称);再剥掉游戏自带的灰色投影——按钮上不需要
